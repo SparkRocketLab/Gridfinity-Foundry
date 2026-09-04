@@ -12,6 +12,7 @@ import {
   clampGridSizeMm,
   clampUnitCount,
   splitBaseplatePlan,
+  unitsFromDrawerMm,
 } from "@gridfinity-studio/gridfinity";
 import {
   baseplateExportFilename,
@@ -20,6 +21,14 @@ import {
 import type { EvaluationResult } from "@gridfinity-studio/geometry";
 import { createStudioGeometryKernel } from "./geometry/createKernel";
 import { BaseplateViewport } from "./geometry/BaseplateViewport";
+import {
+  type LengthUnit,
+  displayToMm,
+  lengthBound,
+  lengthLabel,
+  lengthStep,
+  mmToDisplay,
+} from "./units";
 
 function createInitialSession(): DocumentSession {
   const doc = createEmptyDocument({ title: "Baseplate" });
@@ -43,14 +52,30 @@ export function App() {
   const kernel = useMemo(() => createStudioGeometryKernel(), []);
   const skipDebounce = useRef(true);
   const [doc, setDoc] = useState(session.Document);
+  const [lengthUnit, setLengthUnit] = useState<LengthUnit>("mm");
   const [gridSize, setGridSize] = useState(42);
   const [columns, setColumns] = useState(3);
   const [rows, setRows] = useState(2);
+  const [sizeByDrawer, setSizeByDrawer] = useState(false);
+  const [drawerWidth, setDrawerWidth] = useState(126);
+  const [drawerDepth, setDrawerDepth] = useState(84);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const unit = lengthLabel(lengthUnit);
+
+  const drawerFit = useMemo(
+    () =>
+      unitsFromDrawerMm(
+        drawerWidth,
+        drawerDepth,
+        clampGridSizeMm(gridSize),
+      ),
+    [drawerWidth, drawerDepth, gridSize],
+  );
 
   const plate = doc.features.find((f) => f.kind === "baseplate");
   const plan =
@@ -67,6 +92,14 @@ export function App() {
   const outer = plate
     ? baseplateOuterSizeMm(plate.unitsX, plate.unitsY, doc.gridfinity)
     : null;
+
+  useEffect(() => {
+    if (!sizeByDrawer) {
+      return;
+    }
+    setColumns(drawerFit.unitsX);
+    setRows(drawerFit.unitsY);
+  }, [sizeByDrawer, drawerFit.unitsX, drawerFit.unitsY]);
 
   useEffect(() => {
     if (skipDebounce.current) {
@@ -122,6 +155,10 @@ export function App() {
       setRows(base.unitsY);
       setBuildPlateWidth(base.buildPlateWidthMm);
       setBuildPlateDepth(base.buildPlateDepthMm);
+      if (sizeByDrawer) {
+        setDrawerWidth(base.unitsX * next.gridfinity.gridSizeMm);
+        setDrawerDepth(base.unitsY * next.gridfinity.gridSizeMm);
+      }
     }
   };
 
@@ -129,6 +166,21 @@ export function App() {
     const next = session.undo();
     skipDebounce.current = true;
     syncFromDoc(next);
+  };
+
+  const toggleSizeByDrawer = (enabled: boolean) => {
+    if (enabled) {
+      setDrawerWidth(columns * clampGridSizeMm(gridSize));
+      setDrawerDepth(rows * clampGridSizeMm(gridSize));
+    }
+    setSizeByDrawer(enabled);
+  };
+
+  const setLengthFromDisplay = (
+    displayValue: number,
+    setMm: (mm: number) => void,
+  ) => {
+    setMm(displayToMm(displayValue, lengthUnit));
   };
 
   const download = async () => {
@@ -165,32 +217,106 @@ export function App() {
     (plan != null && plan.segments.length > 1);
   const downloadLabel = multiPart ? "Download ZIP" : "Download STL";
 
+  const formatPair = (aMm: number, bMm: number, digits = 1) => {
+    const a = mmToDisplay(aMm, lengthUnit);
+    const b = mmToDisplay(bMm, lengthUnit);
+    const fixed = lengthUnit === "in" ? 3 : digits;
+    return `${a.toFixed(fixed)} × ${b.toFixed(fixed)} ${unit}`;
+  };
+
+  const formatTriple = (wMm: number, dMm: number, hMm: number) => {
+    const fixed = lengthUnit === "in" ? 3 : 1;
+    return `${mmToDisplay(wMm, lengthUnit).toFixed(fixed)} × ${mmToDisplay(dMm, lengthUnit).toFixed(fixed)} × ${mmToDisplay(hMm, lengthUnit).toFixed(fixed)} ${unit}`;
+  };
+
   return (
     <div className="shell studio">
       <header className="hero compact">
         <p className="eyebrow">Gridfinity Studio</p>
         <h1>Baseplate generator</h1>
         <p className="lede">
-          Set the total grid and your printer bed. Oversized plates split into
-          printable segments automatically.
+          Size the grid by columns and rows, or by your drawer opening. Oversized
+          plates split to fit your printer bed.
         </p>
       </header>
 
       <div className="studio-layout">
         <aside className="controls panel">
           <section>
+            <h2>Units</h2>
+            <div className="unit-toggle" role="group" aria-label="Length units">
+              <button
+                type="button"
+                className={lengthUnit === "mm" ? "active" : undefined}
+                aria-pressed={lengthUnit === "mm"}
+                onClick={() => setLengthUnit("mm")}
+              >
+                mm
+              </button>
+              <button
+                type="button"
+                className={lengthUnit === "in" ? "active" : undefined}
+                aria-pressed={lengthUnit === "in"}
+                onClick={() => setLengthUnit("in")}
+              >
+                in
+              </button>
+            </div>
+          </section>
+
+          <section>
             <h2>Grid</h2>
             <label className="field">
-              <span>Grid size (mm)</span>
+              <span>Grid size ({unit})</span>
               <input
                 type="number"
-                min={10}
-                max={100}
-                step={0.5}
-                value={gridSize}
-                onChange={(e) => setGridSize(Number(e.target.value))}
+                min={lengthBound(10, lengthUnit)}
+                max={lengthBound(100, lengthUnit)}
+                step={lengthStep(lengthUnit, 0.5)}
+                value={mmToDisplay(gridSize, lengthUnit)}
+                onChange={(e) =>
+                  setLengthFromDisplay(Number(e.target.value), setGridSize)
+                }
               />
             </label>
+            <label className="field checkbox">
+              <input
+                type="checkbox"
+                checked={sizeByDrawer}
+                onChange={(e) => toggleSizeByDrawer(e.target.checked)}
+              />
+              <span>Size by drawer</span>
+            </label>
+            {sizeByDrawer ? (
+              <>
+                <label className="field">
+                  <span>Drawer width ({unit})</span>
+                  <input
+                    type="number"
+                    min={lengthBound(10, lengthUnit)}
+                    max={lengthBound(2000, lengthUnit)}
+                    step={lengthStep(lengthUnit, 1)}
+                    value={mmToDisplay(drawerWidth, lengthUnit)}
+                    onChange={(e) =>
+                      setLengthFromDisplay(Number(e.target.value), setDrawerWidth)
+                    }
+                  />
+                </label>
+                <label className="field">
+                  <span>Drawer depth ({unit})</span>
+                  <input
+                    type="number"
+                    min={lengthBound(10, lengthUnit)}
+                    max={lengthBound(2000, lengthUnit)}
+                    step={lengthStep(lengthUnit, 1)}
+                    value={mmToDisplay(drawerDepth, lengthUnit)}
+                    onChange={(e) =>
+                      setLengthFromDisplay(Number(e.target.value), setDrawerDepth)
+                    }
+                  />
+                </label>
+              </>
+            ) : null}
             <label className="field">
               <span>Columns</span>
               <input
@@ -199,6 +325,8 @@ export function App() {
                 max={50}
                 step={1}
                 value={columns}
+                readOnly={sizeByDrawer}
+                disabled={sizeByDrawer}
                 onChange={(e) => setColumns(Number(e.target.value))}
               />
             </label>
@@ -210,6 +338,8 @@ export function App() {
                 max={50}
                 step={1}
                 value={rows}
+                readOnly={sizeByDrawer}
+                disabled={sizeByDrawer}
                 onChange={(e) => setRows(Number(e.target.value))}
               />
             </label>
@@ -218,39 +348,51 @@ export function App() {
           <section>
             <h2>Build plate</h2>
             <label className="field">
-              <span>Width (mm)</span>
+              <span>Width ({unit})</span>
               <input
                 type="number"
-                min={40}
-                max={600}
-                step={1}
-                value={buildPlateWidth}
-                onChange={(e) => setBuildPlateWidth(Number(e.target.value))}
+                min={lengthBound(40, lengthUnit)}
+                max={lengthBound(600, lengthUnit)}
+                step={lengthStep(lengthUnit, 1)}
+                value={mmToDisplay(buildPlateWidth, lengthUnit)}
+                onChange={(e) =>
+                  setLengthFromDisplay(
+                    Number(e.target.value),
+                    setBuildPlateWidth,
+                  )
+                }
               />
             </label>
             <label className="field">
-              <span>Depth (mm)</span>
+              <span>Depth ({unit})</span>
               <input
                 type="number"
-                min={40}
-                max={600}
-                step={1}
-                value={buildPlateDepth}
-                onChange={(e) => setBuildPlateDepth(Number(e.target.value))}
+                min={lengthBound(40, lengthUnit)}
+                max={lengthBound(600, lengthUnit)}
+                step={lengthStep(lengthUnit, 1)}
+                value={mmToDisplay(buildPlateDepth, lengthUnit)}
+                onChange={(e) =>
+                  setLengthFromDisplay(
+                    Number(e.target.value),
+                    setBuildPlateDepth,
+                  )
+                }
               />
             </label>
           </section>
 
           <section>
             <h2>Dimensions</h2>
-            {outer ? (
-              <p>
-                Total {outer.widthMm.toFixed(1)} × {outer.depthMm.toFixed(1)} ×{" "}
-                {outer.heightMm.toFixed(1)} mm
-              </p>
-            ) : (
+            {outer ? <p>Plate {formatTriple(outer.widthMm, outer.depthMm, outer.heightMm)}</p> : (
               <p>No baseplate yet</p>
             )}
+            {sizeByDrawer &&
+            (drawerFit.leftoverWidthMm > 0 || drawerFit.leftoverDepthMm > 0) ? (
+              <p>
+                Leftover {formatPair(drawerFit.leftoverWidthMm, drawerFit.leftoverDepthMm)}{" "}
+                unused
+              </p>
+            ) : null}
             {plan ? (
               <p>
                 {plan.segments.length} segment

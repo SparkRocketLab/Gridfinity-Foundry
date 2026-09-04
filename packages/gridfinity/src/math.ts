@@ -148,3 +148,43 @@ export function clampUnitCount(value: number, max = 50): number {
   }
   return Math.min(max, Math.max(1, Math.round(value)));
 }
+
+export function clampDrawerMm(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    return DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+  }
+  return Math.min(2000, Math.max(10, value));
+}
+
+/**
+ * Fit as many grid units as possible into a drawer opening.
+ * Leftover is unused space after packing whole cells.
+ */
+export function unitsFromDrawerMm(
+  widthMm: number,
+  depthMm: number,
+  gridSizeMm: number,
+): {
+  unitsX: number;
+  unitsY: number;
+  usedWidthMm: number;
+  usedDepthMm: number;
+  leftoverWidthMm: number;
+  leftoverDepthMm: number;
+} {
+  const pitch = clampGridSizeMm(gridSizeMm);
+  const width = clampDrawerMm(widthMm);
+  const depth = clampDrawerMm(depthMm);
+  const unitsX = clampUnitCount(Math.floor(width / pitch));
+  const unitsY = clampUnitCount(Math.floor(depth / pitch));
+  const usedWidthMm = unitsX * pitch;
+  const usedDepthMm = unitsY * pitch;
+  return {
+    unitsX,
+    unitsY,
+    usedWidthMm,
+    usedDepthMm,
+    leftoverWidthMm: Math.max(0, width - usedWidthMm),
+    leftoverDepthMm: Math.max(0, depth - usedDepthMm),
+  };
+}

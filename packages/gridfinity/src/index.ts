@@ -3,6 +3,7 @@ export {
   baseplateOuterSizeMm,
   baseplateSizeMm,
   cellCenterMm,
+  clampDrawerMm,
   clampGridSizeMm,
   clampUnitCount,
   footprintMm,
@@ -10,6 +11,7 @@ export {
   magnetCentersInCell,
   socketTaperWidthMm,
   socketVerticalMm,
+  unitsFromDrawerMm,
 } from "./math.js";
 
 export {

@@ -10,6 +10,7 @@ import {
   heightMm,
   socketTaperWidthMm,
   socketVerticalMm,
+  unitsFromDrawerMm,
 } from "./index.js";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 
@@ -60,6 +61,17 @@ describe("gridfinity math", () => {
     expect(clampUnitCount(3.7)).toBe(4);
     expect(clampUnitCount(0)).toBe(1);
     expect(clampUnitCount(99)).toBe(50);
+  });
+
+  it("fits whole grid units into a drawer opening", () => {
+    expect(unitsFromDrawerMm(250, 180, 42)).toEqual({
+      unitsX: 5,
+      unitsY: 4,
+      usedWidthMm: 210,
+      usedDepthMm: 168,
+      leftoverWidthMm: 40,
+      leftoverDepthMm: 12,
+    });
   });
 });
 
