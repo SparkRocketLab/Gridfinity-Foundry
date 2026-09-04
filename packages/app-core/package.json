@@ -19,7 +19,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@gridfinity-studio/document": "0.1.0"
+    "@gridfinity-studio/document": "0.1.0",
+    "@gridfinity-studio/gridfinity": "0.1.0"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

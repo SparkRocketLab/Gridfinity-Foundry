@@ -6,6 +6,7 @@
   --ink: #e8efe9;
   --muted: #9aafa2;
   --accent: #c4a35a;
+  --danger: #d9897a;
   --line: rgba(232, 239, 233, 0.12);
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
     Georgia, serif;
@@ -33,17 +34,25 @@ body {
 }
 
 .shell {
-  max-width: 920px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: 3.5rem 1.5rem 4rem;
+  padding: 2.5rem 1.5rem 3rem;
+}
+
+.shell.studio {
+  max-width: 1200px;
 }
 
 .hero h1 {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(2.6rem, 6vw, 4rem);
+  font-size: clamp(2.2rem, 5vw, 3.2rem);
   letter-spacing: -0.02em;
   margin: 0.2rem 0 0.75rem;
+}
+
+.hero.compact {
+  margin-bottom: 1.5rem;
 }
 
 .eyebrow {
@@ -61,43 +70,69 @@ body {
   margin: 0;
 }
 
-.panel {
-  margin-top: 2.5rem;
+.studio-layout {
   display: grid;
-  gap: 1.25rem;
+  grid-template-columns: minmax(240px, 300px) 1fr;
+  gap: 1rem;
+  min-height: 520px;
 }
 
-.panel section {
+@media (max-width: 840px) {
+  .studio-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel,
+.controls {
   padding: 1.25rem 1.35rem;
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg-2) 80%, transparent);
   backdrop-filter: blur(8px);
 }
 
-.panel h2 {
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.panel h2,
+.controls h2 {
   font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   margin: 0 0 0.85rem;
 }
 
 .panel p,
-.panel li {
+.controls p {
   color: var(--muted);
   line-height: 1.5;
+  margin: 0.35rem 0;
 }
 
-.label {
-  display: inline-block;
-  min-width: 4.5rem;
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.field input {
+  font: inherit;
   color: var(--ink);
-  font-size: 0.85rem;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  padding: 0.55rem 0.65rem;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  margin-top: 1rem;
+  margin-top: auto;
 }
 
 button {
@@ -120,11 +155,23 @@ button:disabled {
 }
 
 .note {
-  margin-top: 0.85rem;
-  color: var(--accent);
+  color: var(--accent) !important;
+  font-size: 0.9rem;
 }
 
-ul {
-  margin: 0;
-  padding-left: 1.1rem;
+.error {
+  color: var(--danger) !important;
+}
+
+.viewport {
+  min-height: 480px;
+  border: 1px solid var(--line);
+  background: #141a17;
+  overflow: hidden;
+}
+
+.viewport canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
 }

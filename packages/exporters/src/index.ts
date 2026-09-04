@@ -1,4 +1,4 @@
-import type { EvaluationResult } from "@gridfinity-studio/geometry";
+import type { EvaluationResult, MeshPreview } from "@gridfinity-studio/geometry";
 
 export type ExportFormat = "stl" | "3mf" | "step" | "dxf" | "svg" | "pdf";
 
@@ -9,15 +9,156 @@ export type ExportResult = {
   bytes: Uint8Array;
 };
 
+export type ExportOptions = {
+  filename?: string;
+};
+
+function triangleNormal(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+): [number, number, number] {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abz = bz - az;
+  const acx = cx - ax;
+  const acy = cy - ay;
+  const acz = cz - az;
+  let nx = aby * acz - abz * acy;
+  let ny = abz * acx - abx * acz;
+  let nz = abx * acy - aby * acx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return [nx / len, ny / len, nz / len];
+}
+
+function meshTriangleCount(mesh: MeshPreview): number {
+  if (mesh.indices && mesh.indices.length > 0) {
+    return Math.floor(mesh.indices.length / 3);
+  }
+  return Math.floor(mesh.positions.length / 9);
+}
+
+function writeBinaryStl(meshes: MeshPreview[]): Uint8Array {
+  let triCount = 0;
+  for (const mesh of meshes) {
+    triCount += meshTriangleCount(mesh);
+  }
+
+  const buffer = new ArrayBuffer(84 + triCount * 50);
+  const view = new DataView(buffer);
+  const header = "Gridfinity Studio";
+  for (let i = 0; i < 80; i += 1) {
+    view.setUint8(i, i < header.length ? header.charCodeAt(i) : 0);
+  }
+  view.setUint32(80, triCount, true);
+
+  let offset = 84;
+  for (const mesh of meshes) {
+    const pos = mesh.positions;
+    const indices = mesh.indices;
+
+    const writeTri = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      cx: number,
+      cy: number,
+      cz: number,
+    ) => {
+      const [nx, ny, nz] = triangleNormal(ax, ay, az, bx, by, bz, cx, cy, cz);
+      view.setFloat32(offset, nx, true);
+      view.setFloat32(offset + 4, ny, true);
+      view.setFloat32(offset + 8, nz, true);
+      view.setFloat32(offset + 12, ax, true);
+      view.setFloat32(offset + 16, ay, true);
+      view.setFloat32(offset + 20, az, true);
+      view.setFloat32(offset + 24, bx, true);
+      view.setFloat32(offset + 28, by, true);
+      view.setFloat32(offset + 32, bz, true);
+      view.setFloat32(offset + 36, cx, true);
+      view.setFloat32(offset + 40, cy, true);
+      view.setFloat32(offset + 44, cz, true);
+      view.setUint16(offset + 48, 0, true);
+      offset += 50;
+    };
+
+    if (indices && indices.length > 0) {
+      for (let i = 0; i < indices.length; i += 3) {
+        const ia = indices[i]! * 3;
+        const ib = indices[i + 1]! * 3;
+        const ic = indices[i + 2]! * 3;
+        writeTri(
+          pos[ia]!,
+          pos[ia + 1]!,
+          pos[ia + 2]!,
+          pos[ib]!,
+          pos[ib + 1]!,
+          pos[ib + 2]!,
+          pos[ic]!,
+          pos[ic + 1]!,
+          pos[ic + 2]!,
+        );
+      }
+    } else {
+      for (let i = 0; i + 8 < pos.length; i += 9) {
+        writeTri(
+          pos[i]!,
+          pos[i + 1]!,
+          pos[i + 2]!,
+          pos[i + 3]!,
+          pos[i + 4]!,
+          pos[i + 5]!,
+          pos[i + 6]!,
+          pos[i + 7]!,
+          pos[i + 8]!,
+        );
+      }
+    }
+  }
+
+  return new Uint8Array(buffer);
+}
+
 /**
- * Exporters consume evaluated B-rep / curves from the geometry kernel —
- * never display meshes alone (except triangulated STL/3MF from B-rep).
+ * Exporters consume evaluated meshes/solids from the geometry kernel —
+ * never live UI scene graphs.
  */
 export async function exportModel(
-  _evaluation: EvaluationResult,
+  evaluation: EvaluationResult,
   format: ExportFormat,
+  options: ExportOptions = {},
 ): Promise<ExportResult> {
-  throw new Error(`Exporter for "${format}" is not implemented yet`);
+  if (format !== "stl") {
+    throw new Error(`Exporter for "${format}" is not implemented yet`);
+  }
+  if (evaluation.meshPreview.length === 0) {
+    throw new Error("No mesh available to export");
+  }
+
+  const bytes = writeBinaryStl(evaluation.meshPreview);
+  return {
+    format: "stl",
+    mimeType: "model/stl",
+    filename: options.filename ?? "baseplate.stl",
+    bytes,
+  };
+}
+
+export function baseplateStlFilename(
+  columns: number,
+  rows: number,
+  gridSizeMm: number,
+): string {
+  return `baseplate-${columns}x${rows}-${gridSizeMm}mm.stl`;
 }
 
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [

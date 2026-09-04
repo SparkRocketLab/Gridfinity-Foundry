@@ -1,128 +1,221 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DocumentSession,
-  setTitleCommand,
+  configureBaseplateCommand,
 } from "@gridfinity-studio/app-core";
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import {
+  baseplateOuterSizeMm,
   buildBaseplateFeature,
-  buildBinShellFeature,
-  footprintMm,
-  heightMm,
+  clampGridSizeMm,
+  clampUnitCount,
 } from "@gridfinity-studio/gridfinity";
-import { createGeometryKernel } from "@gridfinity-studio/geometry";
-import { SUPPORTED_EXPORT_FORMATS } from "@gridfinity-studio/exporters";
+import {
+  baseplateStlFilename,
+  exportModel,
+} from "@gridfinity-studio/exporters";
+import type { EvaluationResult } from "@gridfinity-studio/geometry";
+import { createStudioGeometryKernel } from "./geometry/createKernel";
+import { BaseplateViewport } from "./geometry/BaseplateViewport";
 
-export function App() {
-  const session = useMemo(
-    () =>
-      new DocumentSession(
-        createEmptyDocument({ title: "Gridfinity Studio" }),
-      ),
-    [],
-  );
-  const [doc, setDoc] = useState(session.Document);
-  const [kernelMessage, setKernelMessage] = useState<string | null>(null);
-
-  const demoBin = useMemo(
-    () =>
-      buildBinShellFeature({
-        unitsX: 2,
-        unitsY: 2,
-        heightUnits: 6,
-        id: "demo-bin",
-      }),
-    [],
-  );
-  const demoBaseplate = useMemo(
-    () =>
+function createInitialSession(): DocumentSession {
+  const doc = createEmptyDocument({ title: "Baseplate" });
+  return new DocumentSession({
+    ...doc,
+    features: [
       buildBaseplateFeature({
         unitsX: 3,
         unitsY: 2,
-        id: "demo-baseplate",
+        magnets: false,
+        id: "baseplate",
       }),
-    [],
-  );
+    ],
+  });
+}
 
-  const binFootprint =
-    demoBin.kind === "binShell"
-      ? footprintMm(demoBin.unitsX, demoBin.unitsY)
-      : null;
-  const binHeight =
-    demoBin.kind === "binShell" ? heightMm(demoBin.heightUnits) : null;
+export function App() {
+  const session = useMemo(() => createInitialSession(), []);
+  const kernel = useMemo(() => createStudioGeometryKernel(), []);
+  const skipDebounce = useRef(true);
+  const [doc, setDoc] = useState(session.Document);
+  const [gridSize, setGridSize] = useState(42);
+  const [columns, setColumns] = useState(3);
+  const [rows, setRows] = useState(2);
+  const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const rename = () => {
-    setDoc(session.dispatch(setTitleCommand("My First Layout")));
-  };
+  const plate = doc.features.find((f) => f.kind === "baseplate");
+  const outer = plate
+    ? baseplateOuterSizeMm(plate.unitsX, plate.unitsY, doc.gridfinity)
+    : null;
+
+  useEffect(() => {
+    if (skipDebounce.current) {
+      skipDebounce.current = false;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setDoc(
+        session.dispatch(
+          configureBaseplateCommand({
+            gridSizeMm: clampGridSizeMm(gridSize),
+            unitsX: clampUnitCount(columns),
+            unitsY: clampUnitCount(rows),
+            magnets: false,
+          }),
+        ),
+      );
+    }, 150);
+    return () => window.clearTimeout(handle);
+  }, [gridSize, columns, rows, session]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBusy(true);
+    setError(null);
+    void kernel
+      .evaluate(doc)
+      .then((result) => {
+        if (!cancelled) {
+          setEvaluation(result);
+          setBusy(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Evaluation failed");
+          setBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, kernel]);
 
   const undo = () => {
-    setDoc(session.undo());
+    const next = session.undo();
+    skipDebounce.current = true;
+    setDoc(next);
+    setGridSize(next.gridfinity.gridSizeMm);
+    const base = next.features.find((f) => f.kind === "baseplate");
+    if (base?.kind === "baseplate") {
+      setColumns(base.unitsX);
+      setRows(base.unitsY);
+    }
   };
 
-  const evaluateStub = async () => {
-    const kernel = createGeometryKernel();
-    const result = await kernel.evaluate(doc);
-    setKernelMessage(
-      result.diagnostics[0]?.message ?? "Evaluation complete",
-    );
+  const downloadStl = async () => {
+    if (!evaluation || !plate || plate.kind !== "baseplate") {
+      return;
+    }
+    try {
+      const file = await exportModel(evaluation, "stl", {
+        filename: baseplateStlFilename(
+          plate.unitsX,
+          plate.unitsY,
+          doc.gridfinity.gridSizeMm,
+        ),
+      });
+      const blob = new Blob([new Uint8Array(file.bytes)], {
+        type: file.mimeType,
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Export failed");
+    }
   };
 
   return (
-    <div className="shell">
-      <header className="hero">
-        <p className="eyebrow">Local-first parametric CAD</p>
-        <h1>Gridfinity Studio</h1>
+    <div className="shell studio">
+      <header className="hero compact">
+        <p className="eyebrow">Gridfinity Studio</p>
+        <h1>Baseplate generator</h1>
         <p className="lede">
-          Document-driven Gridfinity design. Geometry evaluates in a worker;
-          the viewport never owns the source of truth.
+          Choose grid pitch and plate size. Geometry stays document-driven; the
+          viewport only shows the evaluated mesh.
         </p>
       </header>
 
-      <main className="panel">
-        <section>
-          <h2>Active document</h2>
-          <p>
-            <span className="label">Title</span> {doc.meta.title}
-          </p>
-          <p>
-            <span className="label">Schema</span> v{doc.schemaVersion}
-          </p>
-          <p>
-            <span className="label">Grid</span> {doc.gridfinity.gridSizeMm} mm
-            · height unit {doc.gridfinity.heightUnitMm} mm
-          </p>
+      <div className="studio-layout">
+        <aside className="controls panel">
+          <section>
+            <h2>Parameters</h2>
+            <label className="field">
+              <span>Grid size (mm)</span>
+              <input
+                type="number"
+                min={10}
+                max={100}
+                step={0.5}
+                value={gridSize}
+                onChange={(e) => setGridSize(Number(e.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Columns</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={columns}
+                onChange={(e) => setColumns(Number(e.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Rows</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={rows}
+                onChange={(e) => setRows(Number(e.target.value))}
+              />
+            </label>
+          </section>
+
+          <section>
+            <h2>Dimensions</h2>
+            {outer ? (
+              <p>
+                {outer.widthMm.toFixed(1)} × {outer.depthMm.toFixed(1)} ×{" "}
+                {outer.heightMm.toFixed(1)} mm
+              </p>
+            ) : (
+              <p>No baseplate yet</p>
+            )}
+            <p className="note">
+              {busy ? "Updating mesh…" : "Mesh ready"}
+              {evaluation?.diagnostics[0]
+                ? ` · ${evaluation.diagnostics[0].message}`
+                : ""}
+            </p>
+            {error ? <p className="error">{error}</p> : null}
+          </section>
+
           <div className="actions">
-            <button type="button" onClick={rename}>
-              Rename project
-            </button>
             <button type="button" onClick={undo} disabled={!session.CanUndo}>
               Undo
             </button>
-            <button type="button" onClick={() => void evaluateStub()}>
-              Evaluate geometry
+            <button
+              type="button"
+              onClick={() => void downloadStl()}
+              disabled={!evaluation?.meshPreview.length}
+            >
+              Download STL
             </button>
           </div>
-          {kernelMessage ? <p className="note">{kernelMessage}</p> : null}
-        </section>
+        </aside>
 
-        <section>
-          <h2>Parametric preview (math only)</h2>
-          <ul>
-            <li>
-              Bin {demoBin.kind === "binShell" ? `${demoBin.unitsX}×${demoBin.unitsY}×${demoBin.heightUnits}U` : ""}{" "}
-              → {binFootprint?.widthMm.toFixed(1)} ×{" "}
-              {binFootprint?.depthMm.toFixed(1)} × {binHeight?.toFixed(1)} mm
-            </li>
-            <li>
-              Baseplate{" "}
-              {demoBaseplate.kind === "baseplate"
-                ? `${demoBaseplate.unitsX}×${demoBaseplate.unitsY}`
-                : ""}
-            </li>
-            <li>Export targets: {SUPPORTED_EXPORT_FORMATS.join(", ")}</li>
-          </ul>
-        </section>
-      </main>
+        <BaseplateViewport meshes={evaluation?.meshPreview ?? []} />
+      </div>
     </div>
   );
 }

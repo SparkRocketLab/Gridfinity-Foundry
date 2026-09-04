@@ -6,5 +6,6 @@
     "composite": true
   },
   "include": ["src/**/*"],
-  "references": [{ "path": "../document" }]
+  "exclude": ["src/**/*.test.ts"],
+  "references": [{ "path": "../document" }, { "path": "../gridfinity" }]
 }

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  baseplateOuterSizeMm,
   baseplateSizeMm,
   buildBinShellFeature,
+  cellCenterMm,
+  clampGridSizeMm,
+  clampUnitCount,
   footprintMm,
   heightMm,
+  socketTaperWidthMm,
+  socketVerticalMm,
 } from "./index.js";
+import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 
 describe("gridfinity math", () => {
   it("computes bin footprint with clearance", () => {
@@ -15,8 +22,44 @@ describe("gridfinity math", () => {
     expect(baseplateSizeMm(2, 3)).toEqual({ widthMm: 84, depthMm: 126 });
   });
 
+  it("computes lite outer size with socket height only", () => {
+    expect(baseplateOuterSizeMm(3, 2)).toEqual({
+      widthMm: 126,
+      depthMm: 84,
+      heightMm: 5,
+    });
+  });
+
+  it("matches Gridfinity socket profile derived lengths", () => {
+    expect(socketTaperWidthMm()).toBeCloseTo(3.2);
+    expect(socketVerticalMm()).toBeCloseTo(1.8);
+  });
+
+  it("scales with custom grid pitch", () => {
+    const profile = { ...DEFAULT_GRIDFINITY_PROFILE, gridSizeMm: 40 };
+    expect(baseplateSizeMm(2, 1, profile)).toEqual({
+      widthMm: 80,
+      depthMm: 40,
+    });
+    expect(cellCenterMm(0, 0, profile)).toEqual({ x: 20, y: 20 });
+    expect(cellCenterMm(1, 0, profile)).toEqual({ x: 60, y: 20 });
+  });
+
+  it("places cell centers on a 42 mm pitch", () => {
+    expect(cellCenterMm(0, 0)).toEqual({ x: 21, y: 21 });
+    expect(cellCenterMm(2, 1)).toEqual({ x: 105, y: 63 });
+  });
+
   it("computes height from units", () => {
     expect(heightMm(6)).toBe(42);
+  });
+
+  it("clamps generator inputs", () => {
+    expect(clampGridSizeMm(42)).toBe(42);
+    expect(clampGridSizeMm(0)).toBe(42);
+    expect(clampUnitCount(3.7)).toBe(4);
+    expect(clampUnitCount(0)).toBe(1);
+    expect(clampUnitCount(99)).toBe(50);
   });
 });
 

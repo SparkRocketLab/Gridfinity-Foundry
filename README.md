@@ -41,6 +41,8 @@ npm install
 npm run dev
 ```
 
+Open the baseplate generator: set grid size (default 42 mm), columns, and rows. Preview updates live; use **Download STL** for a printable file.
+
 ```bash
 npm test
 npm run build

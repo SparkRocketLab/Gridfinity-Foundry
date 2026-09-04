@@ -1,42 +1,22 @@
-import type { StudioDocument } from "@gridfinity-studio/document";
+export type {
+  EvaluationResult,
+  GeometryKernel,
+  MeshPreview,
+} from "./types.js";
 
-export type MeshPreview = {
-  positions: Float32Array;
-  normals?: Float32Array;
-  indices?: Uint32Array;
-};
+export { buildBaseplateMesh } from "./baseplate/buildBaseplateMesh.js";
+export type { BaseplateMeshParams } from "./baseplate/buildBaseplateMesh.js";
 
-export type EvaluationResult = {
-  solids: unknown[];
-  curves: unknown[];
-  diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
-  meshPreview: MeshPreview[];
-};
+export {
+  BaseplateMeshKernel,
+  evaluateDocumentMeshes,
+} from "./baseplate/kernel.js";
 
-/**
- * Geometry kernel boundary. Implementations must run OCCT work in a Web Worker.
- * This stub returns empty previews until the WASM worker is wired.
- */
-export interface GeometryKernel {
-  evaluate(document: StudioDocument): Promise<EvaluationResult>;
-}
+export { WorkerGeometryKernel } from "./baseplate/workerKernel.js";
 
-export class StubGeometryKernel implements GeometryKernel {
-  async evaluate(_document: StudioDocument): Promise<EvaluationResult> {
-    return {
-      solids: [],
-      curves: [],
-      diagnostics: [
-        {
-          message: "Geometry kernel not implemented yet",
-          severity: "warning",
-        },
-      ],
-      meshPreview: [],
-    };
-  }
-}
+import { BaseplateMeshKernel } from "./baseplate/kernel.js";
+import type { GeometryKernel } from "./types.js";
 
 export function createGeometryKernel(): GeometryKernel {
-  return new StubGeometryKernel();
+  return new BaseplateMeshKernel();
 }

@@ -13,7 +13,38 @@ export const GRIDFINITY = {
   magnetDepthMm: DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm,
   magnetPitchMm: 26,
   stackingLipHeightMm: 4.4,
+
+  /**
+   * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
+   * Lite plates use the upper 45° taper + vertical walls only (no lower taper).
+   * See https://gridfinity.xyz/specification/
+   */
+  socketHeightMm: 5,
+  /** Lower 45° chamfer on full bin bases (not used on lite baseplates). */
+  socketSmallTaperMm: 0.8,
+  /** Upper 45° chamfer height (and horizontal run) below the top rim. */
+  socketBigTaperMm: 2.4,
+  /**
+   * Extra floor thickness for weighted/solid baseplates only.
+   * Lite (default) plates are open-bottom and ignore this.
+   */
+  baseplateFloorMm: 1.2,
+  socketCornerRadiusMm: 4,
 } as const;
+
+/** Vertical wall height between the two 45° tapers. */
+export function socketVerticalMm(): number {
+  return (
+    GRIDFINITY.socketHeightMm -
+    GRIDFINITY.socketSmallTaperMm -
+    GRIDFINITY.socketBigTaperMm
+  );
+}
+
+/** Total horizontal inset of both tapers (big + small). */
+export function socketTaperWidthMm(): number {
+  return GRIDFINITY.socketSmallTaperMm + GRIDFINITY.socketBigTaperMm;
+}
 
 export function footprintMm(
   unitsX: number,
@@ -54,6 +85,41 @@ export function baseplateSizeMm(
   };
 }
 
+/**
+ * Outer envelope for a lite (open-bottom) baseplate.
+ * Height is socket profile only — no solid floor slab.
+ */
+export function baseplateOuterSizeMm(
+  columns: number,
+  rows: number,
+  profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+): { widthMm: number; depthMm: number; heightMm: number } {
+  const size = baseplateSizeMm(columns, rows, profile);
+  return {
+    ...size,
+    heightMm: GRIDFINITY.socketHeightMm,
+  };
+}
+
+/**
+ * Center of cell (col, row) in plate coordinates.
+ * Origin at the plate corner; X along columns, Y along rows; cell (0,0) is min X/Y.
+ */
+export function cellCenterMm(
+  col: number,
+  row: number,
+  profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+): { x: number; y: number } {
+  if (col < 0 || row < 0) {
+    throw new Error("Cell indices must be >= 0");
+  }
+  const pitch = profile.gridSizeMm;
+  return {
+    x: (col + 0.5) * pitch,
+    y: (row + 0.5) * pitch,
+  };
+}
+
 /** Magnet hole centers in the XY plane of one grid cell, origin at cell center. */
 export function magnetCentersInCell(
   profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
@@ -66,4 +132,19 @@ export function magnetCentersInCell(
     { x: -half, y: half },
     { x: half, y: half },
   ];
+}
+
+/** Clamp generator inputs used by UI and commands. */
+export function clampGridSizeMm(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    return DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+  }
+  return Math.min(100, Math.max(10, value));
+}
+
+export function clampUnitCount(value: number, max = 50): number {
+  if (!Number.isFinite(value)) {
+    return 1;
+  }
+  return Math.min(max, Math.max(1, Math.round(value)));
 }

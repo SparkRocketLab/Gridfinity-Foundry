@@ -1,9 +1,15 @@
 export {
   GRIDFINITY,
+  baseplateOuterSizeMm,
   baseplateSizeMm,
+  cellCenterMm,
+  clampGridSizeMm,
+  clampUnitCount,
   footprintMm,
   heightMm,
   magnetCentersInCell,
+  socketTaperWidthMm,
+  socketVerticalMm,
 } from "./math.js";
 
 export {
