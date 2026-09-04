@@ -1,0 +1,168 @@
+/** Document schema version. Bump when making incompatible changes; add a migrator. */
+export const DOCUMENT_SCHEMA_VERSION = 1 as const;
+
+export type Vec2 = { x: number; y: number };
+
+export type Transform2D = {
+  translation: Vec2;
+  /** Degrees, counter-clockwise. */
+  rotationDeg: number;
+  scale: Vec2;
+  mirrored: boolean;
+};
+
+export type DepthProfile =
+  | { kind: "constant"; depthMm: number }
+  | {
+      kind: "stepped";
+      steps: Array<{ outlineIndex: number; depthMm: number }>;
+    }
+  | {
+      kind: "variable";
+      /** Depth samples along a region; kernel interprets during pocketing. */
+      samples: Array<{ point: Vec2; depthMm: number }>;
+    };
+
+export type Polygon = {
+  id: string;
+  points: Vec2[];
+  holes?: Vec2[][];
+};
+
+export type AssetRef = {
+  id: string;
+  kind: "photo" | "svg" | "dxf" | "other";
+  /** Relative path or blob/object URL key in local persistence. */
+  uri: string;
+  mimeType?: string;
+  widthPx?: number;
+  heightPx?: number;
+};
+
+export type Calibration = {
+  id: string;
+  assetId: string;
+  /** Known real-world length of a measured segment, millimeters. */
+  referenceLengthMm: number;
+  referenceSegment: { a: Vec2; b: Vec2 };
+  /** Optional 3x3 row-major homography (image → world mm). */
+  homography?: number[];
+};
+
+export type Measurement = {
+  id: string;
+  assetId: string;
+  label?: string;
+  a: Vec2;
+  b: Vec2;
+  lengthMm?: number;
+};
+
+export type Tool = {
+  id: string;
+  name: string;
+  outlines: Polygon[];
+  transform: Transform2D;
+  depthProfile: DepthProfile;
+  sourceAssetId?: string;
+  clearanceMm?: number;
+};
+
+export type ArrangementPlacement = {
+  toolId: string;
+  transform: Transform2D;
+};
+
+export type Arrangement = {
+  id: string;
+  name: string;
+  /** Target bin or baseplate feature id this layout fills. */
+  targetFeatureId?: string;
+  placements: ArrangementPlacement[];
+  clearanceMm: number;
+};
+
+export type GridfinityProfile = {
+  gridSizeMm: number;
+  heightUnitMm: number;
+  magnetDiameterMm: number;
+  magnetDepthMm: number;
+};
+
+export type Feature =
+  | {
+      id: string;
+      kind: "baseplate";
+      unitsX: number;
+      unitsY: number;
+      magnets: boolean;
+    }
+  | {
+      id: string;
+      kind: "binShell";
+      unitsX: number;
+      unitsY: number;
+      heightUnits: number;
+      wallThicknessMm: number;
+      stackingLip: boolean;
+      magnets: boolean;
+    }
+  | {
+      id: string;
+      kind: "magnetHoles";
+      parentFeatureId: string;
+      diameterMm: number;
+      depthMm: number;
+    }
+  | {
+      id: string;
+      kind: "stackingLip";
+      parentFeatureId: string;
+    }
+  | {
+      id: string;
+      kind: "labelPlate";
+      parentFeatureId: string;
+      text: string;
+      heightMm: number;
+    }
+  | {
+      id: string;
+      kind: "cavitySubtract";
+      parentFeatureId: string;
+      toolId: string;
+      placementId?: string;
+    }
+  | {
+      id: string;
+      kind: "fingerNotch";
+      parentFeatureId: string;
+      diameterMm: number;
+      position: Vec2;
+    };
+
+export type ProjectMeta = {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  units: "mm";
+};
+
+export type StudioDocument = {
+  schemaVersion: typeof DOCUMENT_SCHEMA_VERSION;
+  id: string;
+  meta: ProjectMeta;
+  gridfinity: GridfinityProfile;
+  assets: AssetRef[];
+  calibrations: Calibration[];
+  measurements: Measurement[];
+  tools: Tool[];
+  arrangements: Arrangement[];
+  features: Feature[];
+};
+
+export type DocumentDiagnostic = {
+  path: string;
+  message: string;
+  severity: "error" | "warning";
+};

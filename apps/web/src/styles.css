@@ -1,0 +1,130 @@
+:root {
+  color-scheme: light;
+  --bg-0: #1c2420;
+  --bg-1: #243029;
+  --bg-2: #2e3c34;
+  --ink: #e8efe9;
+  --muted: #9aafa2;
+  --accent: #c4a35a;
+  --line: rgba(232, 239, 233, 0.12);
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
+    Georgia, serif;
+  --font-body: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, #3a4f43 0%, transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, #2a3830 0%, transparent 50%),
+    linear-gradient(160deg, var(--bg-0), var(--bg-1) 45%, #18201c);
+}
+
+.shell {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 3.5rem 1.5rem 4rem;
+}
+
+.hero h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(2.6rem, 6vw, 4rem);
+  letter-spacing: -0.02em;
+  margin: 0.2rem 0 0.75rem;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.75rem;
+  color: var(--accent);
+  margin: 0;
+}
+
+.lede {
+  max-width: 38rem;
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.panel {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.panel section {
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-2) 80%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.panel h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  margin: 0 0 0.85rem;
+}
+
+.panel p,
+.panel li {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.label {
+  display: inline-block;
+  min-width: 4.5rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  padding: 0.55rem 0.9rem;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.note {
+  margin-top: 0.85rem;
+  color: var(--accent);
+}
+
+ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}

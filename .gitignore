@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.turbo/
+*.local
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+coverage/
+.vite/
+*.tsbuildinfo
+apps/desktop/
+.idea/
+.vscode/*
+!.vscode/extensions.json

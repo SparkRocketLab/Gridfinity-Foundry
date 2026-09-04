@@ -1,0 +1,33 @@
+{
+  "name": "@gridfinity-studio/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@gridfinity-studio/app-core": "0.1.0",
+    "@gridfinity-studio/document": "0.1.0",
+    "@gridfinity-studio/exporters": "0.1.0",
+    "@gridfinity-studio/geometry": "0.1.0",
+    "@gridfinity-studio/gridfinity": "0.1.0",
+    "@gridfinity-studio/packing": "0.1.0",
+    "@gridfinity-studio/vision": "0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  },
+  "license": "MIT"
+}
