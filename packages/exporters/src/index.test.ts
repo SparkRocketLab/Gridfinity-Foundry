@@ -32,4 +32,34 @@ describe("exportModel stl", () => {
     expect(triCount).toBeGreaterThan(0);
     expect(result.bytes.byteLength).toBe(84 + triCount * 50);
   });
+
+  it("zips multiple segment meshes into separate STLs", async () => {
+    const a = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const b = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          { ...a, label: "segment-0-0-1x1", role: "baseplate-segment" },
+          { ...b, label: "segment-0-1-1x1", role: "baseplate-segment" },
+        ],
+      },
+      "stl",
+      { filename: "baseplate-2x1-42mm.zip" },
+    );
+
+    expect(result.mimeType).toBe("application/zip");
+    expect(result.filename).toBe("baseplate-2x1-42mm.zip");
+    expect(result.bytes.byteLength).toBeGreaterThan(100);
+  });
 });

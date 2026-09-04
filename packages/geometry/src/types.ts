@@ -4,6 +4,11 @@ export type MeshPreview = {
   positions: Float32Array;
   normals?: Float32Array;
   indices?: Uint32Array;
+  /** Stable id for export / UI (e.g. segment or clip). */
+  id?: string;
+  /** Human-readable label for filenames and UI. */
+  label?: string;
+  role?: "baseplate-segment";
 };
 
 export type EvaluationResult = {

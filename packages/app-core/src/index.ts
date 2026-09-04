@@ -1,7 +1,9 @@
 import type { Feature, StudioDocument } from "@gridfinity-studio/document";
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import {
+  DEFAULT_BUILD_PLATE_MM,
   buildBaseplateFeature,
+  clampBuildPlateMm,
   clampGridSizeMm,
   clampUnitCount,
 } from "@gridfinity-studio/gridfinity";
@@ -110,28 +112,47 @@ export type UpsertBaseplateOptions = {
   unitsX: number;
   unitsY: number;
   magnets?: boolean;
+  buildPlateWidthMm?: number;
+  buildPlateDepthMm?: number;
   id?: string;
 };
+
+function resolveBaseplateOptions(
+  options: UpsertBaseplateOptions,
+  existing: Feature | undefined,
+): Parameters<typeof buildBaseplateFeature>[0] {
+  const existingPlate =
+    existing?.kind === "baseplate" ? existing : undefined;
+  return {
+    unitsX: clampUnitCount(options.unitsX),
+    unitsY: clampUnitCount(options.unitsY),
+    magnets: options.magnets ?? existingPlate?.magnets ?? false,
+    buildPlateWidthMm: clampBuildPlateMm(
+      options.buildPlateWidthMm ??
+        existingPlate?.buildPlateWidthMm ??
+        DEFAULT_BUILD_PLATE_MM,
+    ),
+    buildPlateDepthMm: clampBuildPlateMm(
+      options.buildPlateDepthMm ??
+        existingPlate?.buildPlateDepthMm ??
+        DEFAULT_BUILD_PLATE_MM,
+    ),
+    id: options.id ?? existingPlate?.id ?? "baseplate",
+  };
+}
 
 export function upsertBaseplateCommand(
   options: UpsertBaseplateOptions,
 ): Command {
-  const unitsX = clampUnitCount(options.unitsX);
-  const unitsY = clampUnitCount(options.unitsY);
-  const magnets = options.magnets ?? false;
-
   return {
     id: `upsert-baseplate-${Date.now()}`,
     type: "UpsertBaseplate",
-    label: `Baseplate ${unitsX}×${unitsY}`,
+    label: `Baseplate ${clampUnitCount(options.unitsX)}×${clampUnitCount(options.unitsY)}`,
     apply: (doc) => {
       const existing = doc.features.find((f) => f.kind === "baseplate");
-      const feature = buildBaseplateFeature({
-        unitsX,
-        unitsY,
-        magnets,
-        id: options.id ?? existing?.id ?? "baseplate",
-      });
+      const feature = buildBaseplateFeature(
+        resolveBaseplateOptions(options, existing),
+      );
       const features: Feature[] = [
         ...doc.features.filter((f) => f.kind !== "baseplate"),
         feature,
@@ -147,17 +168,18 @@ export type ConfigureBaseplateOptions = {
   unitsX: number;
   unitsY: number;
   magnets?: boolean;
+  buildPlateWidthMm?: number;
+  buildPlateDepthMm?: number;
   id?: string;
 };
 
-/** Single undoable update for grid pitch + baseplate size. */
+/** Single undoable update for grid pitch + baseplate size / split. */
 export function configureBaseplateCommand(
   options: ConfigureBaseplateOptions,
 ): Command {
   const gridSizeMm = clampGridSizeMm(options.gridSizeMm);
   const unitsX = clampUnitCount(options.unitsX);
   const unitsY = clampUnitCount(options.unitsY);
-  const magnets = options.magnets ?? false;
 
   return {
     id: `configure-baseplate-${Date.now()}`,
@@ -165,12 +187,19 @@ export function configureBaseplateCommand(
     label: `Baseplate ${unitsX}×${unitsY} @ ${gridSizeMm}mm`,
     apply: (doc) => {
       const existing = doc.features.find((f) => f.kind === "baseplate");
-      const feature = buildBaseplateFeature({
-        unitsX,
-        unitsY,
-        magnets,
-        id: options.id ?? existing?.id ?? "baseplate",
-      });
+      const feature = buildBaseplateFeature(
+        resolveBaseplateOptions(
+          {
+            unitsX,
+            unitsY,
+            magnets: options.magnets,
+            buildPlateWidthMm: options.buildPlateWidthMm,
+            buildPlateDepthMm: options.buildPlateDepthMm,
+            id: options.id,
+          },
+          existing,
+        ),
+      );
       return {
         ...doc,
         gridfinity: {

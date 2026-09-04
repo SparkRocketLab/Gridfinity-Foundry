@@ -11,14 +11,17 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
-    "@gridfinity-studio/geometry": "0.1.0"
+    "@gridfinity-studio/geometry": "0.1.0",
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

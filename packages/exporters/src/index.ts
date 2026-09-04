@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import type { EvaluationResult, MeshPreview } from "@gridfinity-studio/geometry";
 
 export type ExportFormat = "stl" | "3mf" | "step" | "dxf" | "svg" | "pdf";
@@ -11,6 +12,11 @@ export type ExportResult = {
 
 export type ExportOptions = {
   filename?: string;
+  /**
+   * When true (default), multiple segment meshes are zipped as separate STLs.
+   * A single mesh still exports as one STL.
+   */
+  splitZip?: boolean;
 };
 
 function triangleNormal(
@@ -128,6 +134,14 @@ function writeBinaryStl(meshes: MeshPreview[]): Uint8Array {
   return new Uint8Array(buffer);
 }
 
+function stlNameForMesh(mesh: MeshPreview, index: number): string {
+  const label = mesh.label?.replace(/[^a-zA-Z0-9._-]+/g, "-");
+  if (label) {
+    return `${label}.stl`;
+  }
+  return `part-${index + 1}.stl`;
+}
+
 /**
  * Exporters consume evaluated meshes/solids from the geometry kernel —
  * never live UI scene graphs.
@@ -144,12 +158,52 @@ export async function exportModel(
     throw new Error("No mesh available to export");
   }
 
-  const bytes = writeBinaryStl(evaluation.meshPreview);
+  const splitZip = options.splitZip !== false;
+  const meshes = evaluation.meshPreview;
+
+  if (!splitZip || meshes.length === 1) {
+    const bytes = writeBinaryStl(meshes);
+    return {
+      format: "stl",
+      mimeType: "model/stl",
+      filename: options.filename ?? "baseplate.stl",
+      bytes,
+    };
+  }
+
+  // Export each mesh in local coordinates: subtract bbox min XY so slicers
+  // place parts near the origin independently.
+  const files: Record<string, Uint8Array> = {};
+  for (const [index, mesh] of meshes.entries()) {
+    let minX = Infinity;
+    let minY = Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      minX = Math.min(minX, mesh.positions[i]!);
+      minY = Math.min(minY, mesh.positions[i + 1]!);
+    }
+    const localPositions = new Float32Array(mesh.positions.length);
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      localPositions[i] = mesh.positions[i]! - minX;
+      localPositions[i + 1] = mesh.positions[i + 1]! - minY;
+      localPositions[i + 2] = mesh.positions[i + 2]!;
+    }
+    const local: MeshPreview = {
+      ...mesh,
+      positions: localPositions,
+    };
+    files[stlNameForMesh(mesh, index)] = writeBinaryStl([local]);
+  }
+
+  const zipped = zipSync(files);
+  const baseName = (options.filename ?? "baseplate.zip").replace(
+    /\.stl$/i,
+    ".zip",
+  );
   return {
     format: "stl",
-    mimeType: "model/stl",
-    filename: options.filename ?? "baseplate.stl",
-    bytes,
+    mimeType: "application/zip",
+    filename: baseName.endsWith(".zip") ? baseName : `${baseName}.zip`,
+    bytes: zipped,
   };
 }
 
@@ -159,6 +213,16 @@ export function baseplateStlFilename(
   gridSizeMm: number,
 ): string {
   return `baseplate-${columns}x${rows}-${gridSizeMm}mm.stl`;
+}
+
+export function baseplateExportFilename(
+  columns: number,
+  rows: number,
+  gridSizeMm: number,
+  multiPart: boolean,
+): string {
+  const base = `baseplate-${columns}x${rows}-${gridSizeMm}mm`;
+  return multiPart ? `${base}.zip` : `${base}.stl`;
 }
 
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [

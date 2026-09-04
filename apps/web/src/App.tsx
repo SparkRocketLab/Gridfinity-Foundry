@@ -5,13 +5,16 @@ import {
 } from "@gridfinity-studio/app-core";
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import {
+  DEFAULT_BUILD_PLATE_MM,
   baseplateOuterSizeMm,
   buildBaseplateFeature,
+  clampBuildPlateMm,
   clampGridSizeMm,
   clampUnitCount,
+  splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import {
-  baseplateStlFilename,
+  baseplateExportFilename,
   exportModel,
 } from "@gridfinity-studio/exporters";
 import type { EvaluationResult } from "@gridfinity-studio/geometry";
@@ -27,6 +30,8 @@ function createInitialSession(): DocumentSession {
         unitsX: 3,
         unitsY: 2,
         magnets: false,
+        buildPlateWidthMm: DEFAULT_BUILD_PLATE_MM,
+        buildPlateDepthMm: DEFAULT_BUILD_PLATE_MM,
         id: "baseplate",
       }),
     ],
@@ -41,11 +46,24 @@ export function App() {
   const [gridSize, setGridSize] = useState(42);
   const [columns, setColumns] = useState(3);
   const [rows, setRows] = useState(2);
+  const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
+  const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const plate = doc.features.find((f) => f.kind === "baseplate");
+  const plan =
+    plate && plate.kind === "baseplate"
+      ? splitBaseplatePlan({
+          unitsX: plate.unitsX,
+          unitsY: plate.unitsY,
+          buildPlateWidthMm: plate.buildPlateWidthMm,
+          buildPlateDepthMm: plate.buildPlateDepthMm,
+          profile: doc.gridfinity,
+        })
+      : null;
+
   const outer = plate
     ? baseplateOuterSizeMm(plate.unitsX, plate.unitsY, doc.gridfinity)
     : null;
@@ -63,12 +81,14 @@ export function App() {
             unitsX: clampUnitCount(columns),
             unitsY: clampUnitCount(rows),
             magnets: false,
+            buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
+            buildPlateDepthMm: clampBuildPlateMm(buildPlateDepth),
           }),
         ),
       );
     }, 150);
     return () => window.clearTimeout(handle);
-  }, [gridSize, columns, rows, session]);
+  }, [gridSize, columns, rows, buildPlateWidth, buildPlateDepth, session]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,29 +113,38 @@ export function App() {
     };
   }, [doc, kernel]);
 
-  const undo = () => {
-    const next = session.undo();
-    skipDebounce.current = true;
+  const syncFromDoc = (next: typeof doc) => {
     setDoc(next);
     setGridSize(next.gridfinity.gridSizeMm);
     const base = next.features.find((f) => f.kind === "baseplate");
     if (base?.kind === "baseplate") {
       setColumns(base.unitsX);
       setRows(base.unitsY);
+      setBuildPlateWidth(base.buildPlateWidthMm);
+      setBuildPlateDepth(base.buildPlateDepthMm);
     }
   };
 
-  const downloadStl = async () => {
+  const undo = () => {
+    const next = session.undo();
+    skipDebounce.current = true;
+    syncFromDoc(next);
+  };
+
+  const download = async () => {
     if (!evaluation || !plate || plate.kind !== "baseplate") {
       return;
     }
     try {
+      const multi = evaluation.meshPreview.length > 1;
       const file = await exportModel(evaluation, "stl", {
-        filename: baseplateStlFilename(
+        filename: baseplateExportFilename(
           plate.unitsX,
           plate.unitsY,
           doc.gridfinity.gridSizeMm,
+          multi,
         ),
+        splitZip: multi,
       });
       const blob = new Blob([new Uint8Array(file.bytes)], {
         type: file.mimeType,
@@ -131,21 +160,26 @@ export function App() {
     }
   };
 
+  const multiPart =
+    (evaluation?.meshPreview.length ?? 0) > 1 ||
+    (plan != null && plan.segments.length > 1);
+  const downloadLabel = multiPart ? "Download ZIP" : "Download STL";
+
   return (
     <div className="shell studio">
       <header className="hero compact">
         <p className="eyebrow">Gridfinity Studio</p>
         <h1>Baseplate generator</h1>
         <p className="lede">
-          Choose grid pitch and plate size. Geometry stays document-driven; the
-          viewport only shows the evaluated mesh.
+          Set the total grid and your printer bed. Oversized plates split into
+          printable segments automatically.
         </p>
       </header>
 
       <div className="studio-layout">
         <aside className="controls panel">
           <section>
-            <h2>Parameters</h2>
+            <h2>Grid</h2>
             <label className="field">
               <span>Grid size (mm)</span>
               <input
@@ -182,15 +216,49 @@ export function App() {
           </section>
 
           <section>
+            <h2>Build plate</h2>
+            <label className="field">
+              <span>Width (mm)</span>
+              <input
+                type="number"
+                min={40}
+                max={600}
+                step={1}
+                value={buildPlateWidth}
+                onChange={(e) => setBuildPlateWidth(Number(e.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Depth (mm)</span>
+              <input
+                type="number"
+                min={40}
+                max={600}
+                step={1}
+                value={buildPlateDepth}
+                onChange={(e) => setBuildPlateDepth(Number(e.target.value))}
+              />
+            </label>
+          </section>
+
+          <section>
             <h2>Dimensions</h2>
             {outer ? (
               <p>
-                {outer.widthMm.toFixed(1)} × {outer.depthMm.toFixed(1)} ×{" "}
+                Total {outer.widthMm.toFixed(1)} × {outer.depthMm.toFixed(1)} ×{" "}
                 {outer.heightMm.toFixed(1)} mm
               </p>
             ) : (
               <p>No baseplate yet</p>
             )}
+            {plan ? (
+              <p>
+                {plan.segments.length} segment
+                {plan.segments.length === 1 ? "" : "s"}
+                {" · "}
+                max {plan.maxCellsX}×{plan.maxCellsY} per bed
+              </p>
+            ) : null}
             <p className="note">
               {busy ? "Updating mesh…" : "Mesh ready"}
               {evaluation?.diagnostics[0]
@@ -206,10 +274,10 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => void downloadStl()}
+              onClick={() => void download()}
               disabled={!evaluation?.meshPreview.length}
             >
-              Download STL
+              {downloadLabel}
             </button>
           </div>
         </aside>

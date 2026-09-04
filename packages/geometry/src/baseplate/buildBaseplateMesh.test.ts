@@ -134,4 +134,21 @@ describe("evaluateDocumentMeshes", () => {
     expect(result.meshPreview).toHaveLength(1);
     expect(result.meshPreview[0]!.positions.length).toBeGreaterThan(0);
   });
+
+  it("splits oversized plates across the build bed", () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 10,
+        unitsY: 8,
+        buildPlateWidthMm: 220,
+        buildPlateDepthMm: 220,
+      }),
+    );
+    const result = evaluateDocumentMeshes(doc);
+    expect(result.meshPreview).toHaveLength(4);
+    expect(result.meshPreview.every((m) => m.role === "baseplate-segment")).toBe(
+      true,
+    );
+  });
 });

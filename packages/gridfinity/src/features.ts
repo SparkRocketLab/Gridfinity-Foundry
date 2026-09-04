@@ -1,4 +1,5 @@
 import type { Feature } from "@gridfinity-studio/document";
+import { clampBuildPlateMm } from "./split.js";
 import { GRIDFINITY } from "./math.js";
 
 const createId = (): string => {
@@ -36,8 +37,13 @@ export type BaseplateOptions = {
   unitsX: number;
   unitsY: number;
   magnets?: boolean;
+  buildPlateWidthMm?: number;
+  buildPlateDepthMm?: number;
   id?: string;
 };
+
+/** Sensible default print bed when the UI has not set one yet. */
+export const DEFAULT_BUILD_PLATE_MM = 220;
 
 export function buildBaseplateFeature(options: BaseplateOptions): Feature {
   return {
@@ -45,8 +51,37 @@ export function buildBaseplateFeature(options: BaseplateOptions): Feature {
     kind: "baseplate",
     unitsX: options.unitsX,
     unitsY: options.unitsY,
-    magnets: options.magnets ?? true,
+    magnets: options.magnets ?? false,
+    buildPlateWidthMm: clampBuildPlateMm(
+      options.buildPlateWidthMm ?? DEFAULT_BUILD_PLATE_MM,
+    ),
+    buildPlateDepthMm: clampBuildPlateMm(
+      options.buildPlateDepthMm ?? DEFAULT_BUILD_PLATE_MM,
+    ),
   };
+}
+
+/** Fill missing split fields on older baseplate features. */
+export function normalizeBaseplateFeature(feature: Feature): Feature {
+  if (feature.kind !== "baseplate") {
+    return feature;
+  }
+  return buildBaseplateFeature({
+    id: feature.id,
+    unitsX: feature.unitsX,
+    unitsY: feature.unitsY,
+    magnets: feature.magnets,
+    buildPlateWidthMm:
+      "buildPlateWidthMm" in feature &&
+      typeof feature.buildPlateWidthMm === "number"
+        ? feature.buildPlateWidthMm
+        : DEFAULT_BUILD_PLATE_MM,
+    buildPlateDepthMm:
+      "buildPlateDepthMm" in feature &&
+      typeof feature.buildPlateDepthMm === "number"
+        ? feature.buildPlateDepthMm
+        : DEFAULT_BUILD_PLATE_MM,
+  });
 }
 
 export type LabelPlateOptions = {

@@ -45,6 +45,8 @@ describe("DocumentSession", () => {
         gridSizeMm: 40,
         unitsX: 5,
         unitsY: 2,
+        buildPlateWidthMm: 256,
+        buildPlateDepthMm: 256,
       }),
     );
     expect(session.Document.gridfinity.gridSizeMm).toBe(40);
@@ -52,6 +54,8 @@ describe("DocumentSession", () => {
       kind: "baseplate",
       unitsX: 5,
       unitsY: 2,
+      buildPlateWidthMm: 256,
+      buildPlateDepthMm: 256,
     });
   });
 });
