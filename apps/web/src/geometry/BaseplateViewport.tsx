@@ -31,9 +31,9 @@ function PreviewMesh({ mesh }: { mesh: MeshPreview }) {
   return (
     <mesh geometry={geom}>
       <meshStandardMaterial
-        color="#8fa898"
-        metalness={0.05}
-        roughness={0.55}
+        color="#d4a574"
+        metalness={0.08}
+        roughness={0.62}
         side={THREE.DoubleSide}
       />
     </mesh>
@@ -149,10 +149,10 @@ export function BaseplateViewport({
         }}
         gl={{ antialias: true }}
       >
-        <color attach="background" args={["#1a221e"]} />
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[60, -40, 120]} intensity={1.05} />
-        <directionalLight position={[-50, 70, 40]} intensity={0.35} />
+        <color attach="background" args={["#2a3038"]} />
+        <ambientLight intensity={0.55} />
+        <directionalLight position={[60, -40, 120]} intensity={1.15} />
+        <directionalLight position={[-50, 70, 40]} intensity={0.4} />
         {meshes.map((mesh, index) => (
           <PreviewMesh key={index} mesh={mesh} />
         ))}

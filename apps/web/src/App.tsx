@@ -230,90 +230,115 @@ export function App() {
   };
 
   return (
-    <div className="shell studio">
-      <header className="hero compact">
-        <p className="eyebrow">Gridfinity Studio</p>
-        <h1>Baseplate generator</h1>
-        <p className="lede">
-          Size the grid by columns and rows, or by your drawer opening. Oversized
-          plates split to fit your printer bed.
-        </p>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <h1 className="brand-name">Gridfinity Studio</h1>
+          <p className="brand-product">Baseplate</p>
+        </div>
+        <div className="topbar-actions">
+          <div className="unit-toggle" role="group" aria-label="Length units">
+            <button
+              type="button"
+              className={lengthUnit === "mm" ? "active" : undefined}
+              aria-pressed={lengthUnit === "mm"}
+              onClick={() => setLengthUnit("mm")}
+            >
+              mm
+            </button>
+            <button
+              type="button"
+              className={lengthUnit === "in" ? "active" : undefined}
+              aria-pressed={lengthUnit === "in"}
+              onClick={() => setLengthUnit("in")}
+            >
+              in
+            </button>
+          </div>
+          <button type="button" onClick={undo} disabled={!session.CanUndo}>
+            Undo
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void download()}
+            disabled={!evaluation?.meshPreview.length}
+          >
+            {downloadLabel}
+          </button>
+        </div>
       </header>
 
-      <div className="studio-layout">
-        <aside className="controls panel">
-          <section>
-            <h2>Units</h2>
-            <div className="unit-toggle" role="group" aria-label="Length units">
-              <button
-                type="button"
-                className={lengthUnit === "mm" ? "active" : undefined}
-                aria-pressed={lengthUnit === "mm"}
-                onClick={() => setLengthUnit("mm")}
-              >
-                mm
-              </button>
-              <button
-                type="button"
-                className={lengthUnit === "in" ? "active" : undefined}
-                aria-pressed={lengthUnit === "in"}
-                onClick={() => setLengthUnit("in")}
-              >
-                in
-              </button>
-            </div>
-          </section>
-
+      <div className="workspace">
+        <aside className="dock">
           <section>
             <h2>Grid</h2>
             <label className="field">
-              <span>Grid size ({unit})</span>
-              <input
-                type="number"
-                min={lengthBound(10, lengthUnit)}
-                max={lengthBound(100, lengthUnit)}
-                step={lengthStep(lengthUnit, 0.5)}
-                value={mmToDisplay(gridSize, lengthUnit)}
-                onChange={(e) =>
-                  setLengthFromDisplay(Number(e.target.value), setGridSize)
-                }
-              />
+              <span>Grid size</span>
+              <span className="field-shell">
+                <input
+                  type="number"
+                  min={lengthBound(10, lengthUnit)}
+                  max={lengthBound(100, lengthUnit)}
+                  step={lengthStep(lengthUnit, 0.5)}
+                  value={mmToDisplay(gridSize, lengthUnit)}
+                  onChange={(e) =>
+                    setLengthFromDisplay(Number(e.target.value), setGridSize)
+                  }
+                />
+                <span className="field-suffix">{unit}</span>
+              </span>
             </label>
-            <label className="field checkbox">
-              <input
-                type="checkbox"
-                checked={sizeByDrawer}
-                onChange={(e) => toggleSizeByDrawer(e.target.checked)}
-              />
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={sizeByDrawer}
+                  onChange={(e) => toggleSizeByDrawer(e.target.checked)}
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
               <span>Size by drawer</span>
             </label>
             {sizeByDrawer ? (
               <>
                 <label className="field">
-                  <span>Drawer width ({unit})</span>
-                  <input
-                    type="number"
-                    min={lengthBound(10, lengthUnit)}
-                    max={lengthBound(2000, lengthUnit)}
-                    step={lengthStep(lengthUnit, 1)}
-                    value={mmToDisplay(drawerWidth, lengthUnit)}
-                    onChange={(e) =>
-                      setLengthFromDisplay(Number(e.target.value), setDrawerWidth)
-                    }
-                  />
+                  <span>Drawer width</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={lengthBound(10, lengthUnit)}
+                      max={lengthBound(2000, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(drawerWidth, lengthUnit)}
+                      onChange={(e) =>
+                        setLengthFromDisplay(
+                          Number(e.target.value),
+                          setDrawerWidth,
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
                 </label>
                 <label className="field">
-                  <span>Drawer depth ({unit})</span>
-                  <input
-                    type="number"
-                    min={lengthBound(10, lengthUnit)}
-                    max={lengthBound(2000, lengthUnit)}
-                    step={lengthStep(lengthUnit, 1)}
-                    value={mmToDisplay(drawerDepth, lengthUnit)}
-                    onChange={(e) =>
-                      setLengthFromDisplay(Number(e.target.value), setDrawerDepth)
-                    }
-                  />
+                  <span>Drawer depth</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={lengthBound(10, lengthUnit)}
+                      max={lengthBound(2000, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(drawerDepth, lengthUnit)}
+                      onChange={(e) =>
+                        setLengthFromDisplay(
+                          Number(e.target.value),
+                          setDrawerDepth,
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
                 </label>
               </>
             ) : null}
@@ -348,48 +373,57 @@ export function App() {
           <section>
             <h2>Build plate</h2>
             <label className="field">
-              <span>Width ({unit})</span>
-              <input
-                type="number"
-                min={lengthBound(40, lengthUnit)}
-                max={lengthBound(600, lengthUnit)}
-                step={lengthStep(lengthUnit, 1)}
-                value={mmToDisplay(buildPlateWidth, lengthUnit)}
-                onChange={(e) =>
-                  setLengthFromDisplay(
-                    Number(e.target.value),
-                    setBuildPlateWidth,
-                  )
-                }
-              />
+              <span>Width</span>
+              <span className="field-shell">
+                <input
+                  type="number"
+                  min={lengthBound(40, lengthUnit)}
+                  max={lengthBound(600, lengthUnit)}
+                  step={lengthStep(lengthUnit, 1)}
+                  value={mmToDisplay(buildPlateWidth, lengthUnit)}
+                  onChange={(e) =>
+                    setLengthFromDisplay(
+                      Number(e.target.value),
+                      setBuildPlateWidth,
+                    )
+                  }
+                />
+                <span className="field-suffix">{unit}</span>
+              </span>
             </label>
             <label className="field">
-              <span>Depth ({unit})</span>
-              <input
-                type="number"
-                min={lengthBound(40, lengthUnit)}
-                max={lengthBound(600, lengthUnit)}
-                step={lengthStep(lengthUnit, 1)}
-                value={mmToDisplay(buildPlateDepth, lengthUnit)}
-                onChange={(e) =>
-                  setLengthFromDisplay(
-                    Number(e.target.value),
-                    setBuildPlateDepth,
-                  )
-                }
-              />
+              <span>Depth</span>
+              <span className="field-shell">
+                <input
+                  type="number"
+                  min={lengthBound(40, lengthUnit)}
+                  max={lengthBound(600, lengthUnit)}
+                  step={lengthStep(lengthUnit, 1)}
+                  value={mmToDisplay(buildPlateDepth, lengthUnit)}
+                  onChange={(e) =>
+                    setLengthFromDisplay(
+                      Number(e.target.value),
+                      setBuildPlateDepth,
+                    )
+                  }
+                />
+                <span className="field-suffix">{unit}</span>
+              </span>
             </label>
           </section>
 
-          <section>
+          <section className="dock-status">
             <h2>Dimensions</h2>
-            {outer ? <p>Plate {formatTriple(outer.widthMm, outer.depthMm, outer.heightMm)}</p> : (
+            {outer ? (
+              <p>Plate {formatTriple(outer.widthMm, outer.depthMm, outer.heightMm)}</p>
+            ) : (
               <p>No baseplate yet</p>
             )}
             {sizeByDrawer &&
             (drawerFit.leftoverWidthMm > 0 || drawerFit.leftoverDepthMm > 0) ? (
               <p>
-                Leftover {formatPair(drawerFit.leftoverWidthMm, drawerFit.leftoverDepthMm)}{" "}
+                Leftover{" "}
+                {formatPair(drawerFit.leftoverWidthMm, drawerFit.leftoverDepthMm)}{" "}
                 unused
               </p>
             ) : null}
@@ -401,7 +435,7 @@ export function App() {
                 max {plan.maxCellsX}×{plan.maxCellsY} per bed
               </p>
             ) : null}
-            <p className="note">
+            <p className="note" key={busy ? "busy" : "ready"}>
               {busy ? "Updating mesh…" : "Mesh ready"}
               {evaluation?.diagnostics[0]
                 ? ` · ${evaluation.diagnostics[0].message}`
@@ -409,22 +443,11 @@ export function App() {
             </p>
             {error ? <p className="error">{error}</p> : null}
           </section>
-
-          <div className="actions">
-            <button type="button" onClick={undo} disabled={!session.CanUndo}>
-              Undo
-            </button>
-            <button
-              type="button"
-              onClick={() => void download()}
-              disabled={!evaluation?.meshPreview.length}
-            >
-              {downloadLabel}
-            </button>
-          </div>
         </aside>
 
-        <BaseplateViewport meshes={evaluation?.meshPreview ?? []} />
+        <main className="stage">
+          <BaseplateViewport meshes={evaluation?.meshPreview ?? []} />
+        </main>
       </div>
     </div>
   );
