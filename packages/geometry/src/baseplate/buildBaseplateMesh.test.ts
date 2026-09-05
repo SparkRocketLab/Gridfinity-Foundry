@@ -141,6 +141,7 @@ describe("evaluateDocumentMeshes", () => {
       buildBaseplateFeature({
         unitsX: 10,
         unitsY: 8,
+        splitToBuildPlate: true,
         buildPlateWidthMm: 220,
         buildPlateDepthMm: 220,
       }),
@@ -150,5 +151,20 @@ describe("evaluateDocumentMeshes", () => {
     expect(result.meshPreview.every((m) => m.role === "baseplate-segment")).toBe(
       true,
     );
+  });
+
+  it("keeps one mesh when split to build plate is off", () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 10,
+        unitsY: 8,
+        splitToBuildPlate: false,
+        buildPlateWidthMm: 220,
+        buildPlateDepthMm: 220,
+      }),
+    );
+    const result = evaluateDocumentMeshes(doc);
+    expect(result.meshPreview).toHaveLength(1);
   });
 });

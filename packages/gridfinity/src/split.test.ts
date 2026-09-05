@@ -28,6 +28,18 @@ describe("maxCellsForBed", () => {
 });
 
 describe("splitBaseplatePlan", () => {
+  it("keeps a single segment when splitting is disabled", () => {
+    const plan = splitBaseplatePlan({
+      unitsX: 10,
+      unitsY: 8,
+      buildPlateWidthMm: 220,
+      buildPlateDepthMm: 220,
+      splitToBuildPlate: false,
+    });
+    expect(plan.segments).toHaveLength(1);
+    expect(plan.segments[0]).toMatchObject({ unitsX: 10, unitsY: 8 });
+  });
+
   it("keeps a single segment when the grid fits the bed", () => {
     const plan = splitBaseplatePlan({
       unitsX: 3,

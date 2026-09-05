@@ -68,6 +68,7 @@ export function evaluateDocumentMeshes(
         unitsY: feature.unitsY,
         buildPlateWidthMm: feature.buildPlateWidthMm,
         buildPlateDepthMm: feature.buildPlateDepthMm,
+        splitToBuildPlate: feature.splitToBuildPlate,
         profile: document.gridfinity,
       });
 

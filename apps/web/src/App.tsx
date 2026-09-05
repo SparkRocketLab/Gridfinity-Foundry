@@ -39,6 +39,7 @@ function createInitialSession(): DocumentSession {
         unitsX: 3,
         unitsY: 2,
         magnets: false,
+        splitToBuildPlate: false,
         buildPlateWidthMm: DEFAULT_BUILD_PLATE_MM,
         buildPlateDepthMm: DEFAULT_BUILD_PLATE_MM,
         id: "baseplate",
@@ -59,6 +60,7 @@ export function App() {
   const [sizeByDrawer, setSizeByDrawer] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState(126);
   const [drawerDepth, setDrawerDepth] = useState(84);
+  const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
@@ -85,6 +87,7 @@ export function App() {
           unitsY: plate.unitsY,
           buildPlateWidthMm: plate.buildPlateWidthMm,
           buildPlateDepthMm: plate.buildPlateDepthMm,
+          splitToBuildPlate: plate.splitToBuildPlate,
           profile: doc.gridfinity,
         })
       : null;
@@ -114,6 +117,7 @@ export function App() {
             unitsX: clampUnitCount(columns),
             unitsY: clampUnitCount(rows),
             magnets: false,
+            splitToBuildPlate,
             buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
             buildPlateDepthMm: clampBuildPlateMm(buildPlateDepth),
           }),
@@ -121,7 +125,15 @@ export function App() {
       );
     }, 150);
     return () => window.clearTimeout(handle);
-  }, [gridSize, columns, rows, buildPlateWidth, buildPlateDepth, session]);
+  }, [
+    gridSize,
+    columns,
+    rows,
+    splitToBuildPlate,
+    buildPlateWidth,
+    buildPlateDepth,
+    session,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,6 +165,7 @@ export function App() {
     if (base?.kind === "baseplate") {
       setColumns(base.unitsX);
       setRows(base.unitsY);
+      setSplitToBuildPlate(base.splitToBuildPlate);
       setBuildPlateWidth(base.buildPlateWidthMm);
       setBuildPlateDepth(base.buildPlateDepthMm);
       if (sizeByDrawer) {
@@ -372,44 +385,59 @@ export function App() {
 
           <section>
             <h2>Build plate</h2>
-            <label className="field">
-              <span>Width</span>
-              <span className="field-shell">
+            <label className="field toggle">
+              <span className="toggle-control">
                 <input
-                  type="number"
-                  min={lengthBound(40, lengthUnit)}
-                  max={lengthBound(600, lengthUnit)}
-                  step={lengthStep(lengthUnit, 1)}
-                  value={mmToDisplay(buildPlateWidth, lengthUnit)}
-                  onChange={(e) =>
-                    setLengthFromDisplay(
-                      Number(e.target.value),
-                      setBuildPlateWidth,
-                    )
-                  }
+                  type="checkbox"
+                  checked={splitToBuildPlate}
+                  onChange={(e) => setSplitToBuildPlate(e.target.checked)}
                 />
-                <span className="field-suffix">{unit}</span>
+                <span className="toggle-track" aria-hidden="true" />
               </span>
+              <span>Split to build plate</span>
             </label>
-            <label className="field">
-              <span>Depth</span>
-              <span className="field-shell">
-                <input
-                  type="number"
-                  min={lengthBound(40, lengthUnit)}
-                  max={lengthBound(600, lengthUnit)}
-                  step={lengthStep(lengthUnit, 1)}
-                  value={mmToDisplay(buildPlateDepth, lengthUnit)}
-                  onChange={(e) =>
-                    setLengthFromDisplay(
-                      Number(e.target.value),
-                      setBuildPlateDepth,
-                    )
-                  }
-                />
-                <span className="field-suffix">{unit}</span>
-              </span>
-            </label>
+            {splitToBuildPlate ? (
+              <>
+                <label className="field">
+                  <span>Width</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={lengthBound(40, lengthUnit)}
+                      max={lengthBound(600, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(buildPlateWidth, lengthUnit)}
+                      onChange={(e) =>
+                        setLengthFromDisplay(
+                          Number(e.target.value),
+                          setBuildPlateWidth,
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
+                </label>
+                <label className="field">
+                  <span>Depth</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={lengthBound(40, lengthUnit)}
+                      max={lengthBound(600, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(buildPlateDepth, lengthUnit)}
+                      onChange={(e) =>
+                        setLengthFromDisplay(
+                          Number(e.target.value),
+                          setBuildPlateDepth,
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
+                </label>
+              </>
+            ) : null}
           </section>
 
           <section className="dock-status">
@@ -427,7 +455,7 @@ export function App() {
                 unused
               </p>
             ) : null}
-            {plan ? (
+            {plan && splitToBuildPlate ? (
               <p>
                 {plan.segments.length} segment
                 {plan.segments.length === 1 ? "" : "s"}

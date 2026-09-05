@@ -33,6 +33,8 @@ export type SplitBaseplateOptions = {
   unitsY: number;
   buildPlateWidthMm: number;
   buildPlateDepthMm: number;
+  /** When false, keep the grid as a single segment. Default true when omitted for callers that always split. */
+  splitToBuildPlate?: boolean;
   /** Reserved print-bed margin (mm) when computing max cells. */
   bedMarginMm?: number;
   profile?: GridfinityProfile;
@@ -82,6 +84,7 @@ export function maxCellsForBed(
 
 /**
  * Split a total Gridfinity grid into printable segments for a build plate.
+ * When `splitToBuildPlate` is false, returns one segment for the full grid.
  */
 export function splitBaseplatePlan(
   options: SplitBaseplateOptions,
@@ -90,6 +93,30 @@ export function splitBaseplatePlan(
   const gridSizeMm = clampGridSizeMm(profile.gridSizeMm);
   const unitsX = clampUnitCount(options.unitsX);
   const unitsY = clampUnitCount(options.unitsY);
+  const splitToBuildPlate = options.splitToBuildPlate ?? true;
+
+  if (!splitToBuildPlate) {
+    return {
+      totalUnitsX: unitsX,
+      totalUnitsY: unitsY,
+      maxCellsX: unitsX,
+      maxCellsY: unitsY,
+      widths: [unitsX],
+      depths: [unitsY],
+      segments: [
+        {
+          id: "seg-0-0",
+          tileCol: 0,
+          tileRow: 0,
+          originCol: 0,
+          originRow: 0,
+          unitsX,
+          unitsY,
+        },
+      ],
+    };
+  }
+
   const bedW = clampBuildPlateMm(options.buildPlateWidthMm);
   const bedD = clampBuildPlateMm(options.buildPlateDepthMm);
   const bedMarginMm = options.bedMarginMm ?? 2;

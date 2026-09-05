@@ -37,6 +37,7 @@ export type BaseplateOptions = {
   unitsX: number;
   unitsY: number;
   magnets?: boolean;
+  splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
   id?: string;
@@ -52,6 +53,7 @@ export function buildBaseplateFeature(options: BaseplateOptions): Feature {
     unitsX: options.unitsX,
     unitsY: options.unitsY,
     magnets: options.magnets ?? false,
+    splitToBuildPlate: options.splitToBuildPlate ?? false,
     buildPlateWidthMm: clampBuildPlateMm(
       options.buildPlateWidthMm ?? DEFAULT_BUILD_PLATE_MM,
     ),
@@ -71,6 +73,11 @@ export function normalizeBaseplateFeature(feature: Feature): Feature {
     unitsX: feature.unitsX,
     unitsY: feature.unitsY,
     magnets: feature.magnets,
+    splitToBuildPlate:
+      "splitToBuildPlate" in feature &&
+      typeof feature.splitToBuildPlate === "boolean"
+        ? feature.splitToBuildPlate
+        : false,
     buildPlateWidthMm:
       "buildPlateWidthMm" in feature &&
       typeof feature.buildPlateWidthMm === "number"

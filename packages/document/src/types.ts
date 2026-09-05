@@ -96,9 +96,11 @@ export type Feature =
       unitsX: number;
       unitsY: number;
       magnets: boolean;
-      /** Build volume width (mm). Used to split oversized grids. */
+      /** When true, split the grid into segments that fit the build plate. */
+      splitToBuildPlate: boolean;
+      /** Build volume width (mm). Used when splitToBuildPlate is true. */
       buildPlateWidthMm: number;
-      /** Build volume depth (mm). Used to split oversized grids. */
+      /** Build volume depth (mm). Used when splitToBuildPlate is true. */
       buildPlateDepthMm: number;
     }
   | {
