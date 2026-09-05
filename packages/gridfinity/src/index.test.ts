@@ -10,6 +10,7 @@ import {
   heightMm,
   socketTaperWidthMm,
   socketVerticalMm,
+  spacersFromBias,
   unitsFromDrawerMm,
 } from "./index.js";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
@@ -63,14 +64,37 @@ describe("gridfinity math", () => {
     expect(clampUnitCount(99)).toBe(50);
   });
 
-  it("fits whole grid units into a drawer opening", () => {
+  it("fits whole grid units into a drawer with edge clearance", () => {
     expect(unitsFromDrawerMm(250, 180, 42)).toEqual({
       unitsX: 5,
       unitsY: 4,
       usedWidthMm: 210,
       usedDepthMm: 168,
+      spacerBudgetWidthMm: 37,
+      spacerBudgetDepthMm: 9,
       leftoverWidthMm: 40,
       leftoverDepthMm: 12,
+    });
+  });
+
+  it("splits spacer budget by bias", () => {
+    expect(spacersFromBias(10, 0)).toEqual({ startMm: 0, endMm: 10 });
+    expect(spacersFromBias(10, 1)).toEqual({ startMm: 10, endMm: 0 });
+    expect(spacersFromBias(10, 0.5)).toEqual({ startMm: 5, endMm: 5 });
+  });
+
+  it("expands outer size with edge spacers", () => {
+    expect(
+      baseplateOuterSizeMm(3, 2, DEFAULT_GRIDFINITY_PROFILE, {
+        westMm: 2,
+        eastMm: 4,
+        southMm: 1,
+        northMm: 3,
+      }),
+    ).toEqual({
+      widthMm: 132,
+      depthMm: 88,
+      heightMm: 5,
     });
   });
 });

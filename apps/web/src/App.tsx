@@ -6,11 +6,13 @@ import {
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import {
   DEFAULT_BUILD_PLATE_MM,
+  DRAWER_EDGE_CLEARANCE_MM,
   baseplateOuterSizeMm,
   buildBaseplateFeature,
   clampBuildPlateMm,
   clampGridSizeMm,
   clampUnitCount,
+  spacersFromBias,
   splitBaseplatePlan,
   unitsFromDrawerMm,
 } from "@gridfinity-studio/gridfinity";
@@ -60,6 +62,8 @@ export function App() {
   const [sizeByDrawer, setSizeByDrawer] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState(126);
   const [drawerDepth, setDrawerDepth] = useState(84);
+  const [widthSpacers, setWidthSpacers] = useState(false);
+  const [depthSpacers, setDepthSpacers] = useState(false);
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
@@ -79,6 +83,30 @@ export function App() {
     [drawerWidth, drawerDepth, gridSize],
   );
 
+  const edgeSpacers = useMemo(() => {
+    if (!sizeByDrawer) {
+      return { westMm: 0, eastMm: 0, southMm: 0, northMm: 0 };
+    }
+    const x = widthSpacers
+      ? spacersFromBias(drawerFit.spacerBudgetWidthMm, 0.5)
+      : { startMm: 0, endMm: 0 };
+    const y = depthSpacers
+      ? spacersFromBias(drawerFit.spacerBudgetDepthMm, 0.5)
+      : { startMm: 0, endMm: 0 };
+    return {
+      westMm: x.startMm,
+      eastMm: x.endMm,
+      southMm: y.startMm,
+      northMm: y.endMm,
+    };
+  }, [
+    sizeByDrawer,
+    widthSpacers,
+    depthSpacers,
+    drawerFit.spacerBudgetWidthMm,
+    drawerFit.spacerBudgetDepthMm,
+  ]);
+
   const plate = doc.features.find((f) => f.kind === "baseplate");
   const plan =
     plate && plate.kind === "baseplate"
@@ -93,9 +121,13 @@ export function App() {
       : null;
 
   const outer = plate
-    ? baseplateOuterSizeMm(plate.unitsX, plate.unitsY, doc.gridfinity)
+    ? baseplateOuterSizeMm(plate.unitsX, plate.unitsY, doc.gridfinity, {
+        westMm: plate.spacerWestMm,
+        eastMm: plate.spacerEastMm,
+        southMm: plate.spacerSouthMm,
+        northMm: plate.spacerNorthMm,
+      })
     : null;
-
   useEffect(() => {
     if (!sizeByDrawer) {
       return;
@@ -120,6 +152,10 @@ export function App() {
             splitToBuildPlate,
             buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
             buildPlateDepthMm: clampBuildPlateMm(buildPlateDepth),
+            spacerWestMm: edgeSpacers.westMm,
+            spacerEastMm: edgeSpacers.eastMm,
+            spacerSouthMm: edgeSpacers.southMm,
+            spacerNorthMm: edgeSpacers.northMm,
           }),
         ),
       );
@@ -132,6 +168,10 @@ export function App() {
     splitToBuildPlate,
     buildPlateWidth,
     buildPlateDepth,
+    edgeSpacers.westMm,
+    edgeSpacers.eastMm,
+    edgeSpacers.southMm,
+    edgeSpacers.northMm,
     session,
   ]);
 
@@ -168,6 +208,8 @@ export function App() {
       setSplitToBuildPlate(base.splitToBuildPlate);
       setBuildPlateWidth(base.buildPlateWidthMm);
       setBuildPlateDepth(base.buildPlateDepthMm);
+      setWidthSpacers(base.spacerWestMm + base.spacerEastMm > 0);
+      setDepthSpacers(base.spacerSouthMm + base.spacerNorthMm > 0);
       if (sizeByDrawer) {
         setDrawerWidth(base.unitsX * next.gridfinity.gridSizeMm);
         setDrawerDepth(base.unitsY * next.gridfinity.gridSizeMm);
@@ -185,8 +227,15 @@ export function App() {
     if (enabled) {
       setDrawerWidth(columns * clampGridSizeMm(gridSize));
       setDrawerDepth(rows * clampGridSizeMm(gridSize));
+      setWidthSpacers(false);
+      setDepthSpacers(false);
     }
     setSizeByDrawer(enabled);
+  };
+
+  const formatMm = (mm: number) => {
+    const fixed = lengthUnit === "in" ? 3 : 1;
+    return `${mmToDisplay(mm, lengthUnit).toFixed(fixed)} ${unit}`;
   };
 
   const setLengthFromDisplay = (
@@ -353,6 +402,38 @@ export function App() {
                     <span className="field-suffix">{unit}</span>
                   </span>
                 </label>
+                <label
+                  className={`field toggle${drawerFit.spacerBudgetWidthMm <= 0 ? " is-disabled" : ""}`}
+                >
+                  <span className="toggle-control">
+                    <input
+                      type="checkbox"
+                      checked={
+                        widthSpacers && drawerFit.spacerBudgetWidthMm > 0
+                      }
+                      disabled={drawerFit.spacerBudgetWidthMm <= 0}
+                      onChange={(e) => setWidthSpacers(e.target.checked)}
+                    />
+                    <span className="toggle-track" aria-hidden="true" />
+                  </span>
+                  <span>Width spacers</span>
+                </label>
+                <label
+                  className={`field toggle${drawerFit.spacerBudgetDepthMm <= 0 ? " is-disabled" : ""}`}
+                >
+                  <span className="toggle-control">
+                    <input
+                      type="checkbox"
+                      checked={
+                        depthSpacers && drawerFit.spacerBudgetDepthMm > 0
+                      }
+                      disabled={drawerFit.spacerBudgetDepthMm <= 0}
+                      onChange={(e) => setDepthSpacers(e.target.checked)}
+                    />
+                    <span className="toggle-track" aria-hidden="true" />
+                  </span>
+                  <span>Depth spacers</span>
+                </label>
               </>
             ) : null}
             <label className="field">
@@ -447,12 +528,18 @@ export function App() {
             ) : (
               <p>No baseplate yet</p>
             )}
-            {sizeByDrawer &&
-            (drawerFit.leftoverWidthMm > 0 || drawerFit.leftoverDepthMm > 0) ? (
+            {sizeByDrawer ? (
               <p>
-                Leftover{" "}
-                {formatPair(drawerFit.leftoverWidthMm, drawerFit.leftoverDepthMm)}{" "}
-                unused
+                {formatMm(DRAWER_EDGE_CLEARANCE_MM)} clearance each side
+                {widthSpacers || depthSpacers
+                  ? ` · spacers ${formatPair(
+                      widthSpacers ? drawerFit.spacerBudgetWidthMm : 0,
+                      depthSpacers ? drawerFit.spacerBudgetDepthMm : 0,
+                    )}`
+                  : drawerFit.spacerBudgetWidthMm > 0 ||
+                      drawerFit.spacerBudgetDepthMm > 0
+                    ? ` · spacer budget ${formatPair(drawerFit.spacerBudgetWidthMm, drawerFit.spacerBudgetDepthMm)} unused`
+                    : ""}
               </p>
             ) : null}
             {plan && splitToBuildPlate ? (

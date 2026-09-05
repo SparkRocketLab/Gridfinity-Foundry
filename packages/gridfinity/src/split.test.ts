@@ -4,6 +4,7 @@ import {
   maxCellsForBed,
   partitionUnits,
   segmentAssemblyOriginMm,
+  spacersForSegment,
   splitBaseplatePlan,
 } from "./split.js";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
@@ -84,5 +85,41 @@ describe("splitBaseplatePlan", () => {
     );
     expect(origin.x).toBeCloseTo(5 * 42 + PREVIEW_GAP_MM);
     expect(origin.y).toBe(0);
+  });
+
+  it("assigns outer-edge spacers only and includes them in origins", () => {
+    const plan = splitBaseplatePlan({
+      unitsX: 10,
+      unitsY: 5,
+      buildPlateWidthMm: 220,
+      buildPlateDepthMm: 220,
+    });
+    const spacers = {
+      westMm: 2,
+      eastMm: 4,
+      southMm: 1,
+      northMm: 3,
+    };
+    const sw = plan.segments.find((s) => s.tileCol === 0 && s.tileRow === 0)!;
+    const ne = plan.segments.find((s) => s.tileCol === 1 && s.tileRow === 0)!;
+    expect(spacersForSegment(plan, sw, spacers)).toEqual({
+      westMm: 2,
+      eastMm: 0,
+      southMm: 1,
+      northMm: 3,
+    });
+    expect(spacersForSegment(plan, ne, spacers)).toEqual({
+      westMm: 0,
+      eastMm: 4,
+      southMm: 1,
+      northMm: 3,
+    });
+    const origin = segmentAssemblyOriginMm(
+      plan,
+      ne,
+      DEFAULT_GRIDFINITY_PROFILE,
+      spacers,
+    );
+    expect(origin.x).toBeCloseTo(2 + 5 * 42 + PREVIEW_GAP_MM);
   });
 });

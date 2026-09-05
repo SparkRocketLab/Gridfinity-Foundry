@@ -1,7 +1,9 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
 import {
   normalizeBaseplateFeature,
+  normalizeSpacers,
   segmentAssemblyOriginMm,
+  spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh } from "./buildBaseplateMesh.js";
@@ -72,16 +74,26 @@ export function evaluateDocumentMeshes(
         profile: document.gridfinity,
       });
 
+      const plateSpacers = normalizeSpacers({
+        westMm: feature.spacerWestMm,
+        eastMm: feature.spacerEastMm,
+        southMm: feature.spacerSouthMm,
+        northMm: feature.spacerNorthMm,
+      });
+
       for (const segment of plan.segments) {
+        const spacers = spacersForSegment(plan, segment, plateSpacers);
         const local = buildBaseplateMesh({
           columns: segment.unitsX,
           rows: segment.unitsY,
           profile: document.gridfinity,
+          spacers,
         });
         const origin = segmentAssemblyOriginMm(
           plan,
           segment,
           document.gridfinity,
+          plateSpacers,
         );
         const placed = translateMesh(local, origin.x, origin.y);
         meshPreview.push(

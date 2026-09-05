@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { createEmptyDocument } from "@gridfinity-studio/document";
-import { buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
+import { GRIDFINITY, buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh, socketLevels } from "./buildBaseplateMesh.js";
 import { evaluateDocumentMeshes } from "./kernel.js";
 
@@ -10,10 +10,10 @@ describe("socketLevels", () => {
     const levels = socketLevels(5, 0.5);
     expect(levels).toHaveLength(4);
 
-    expect(levels[0]).toMatchObject({ z: 0, insetMm: 2.15 });
-    expect(levels[1]).toMatchObject({ insetMm: 2.15 });
+    expect(levels[0]).toMatchObject({ z: 0, insetMm: 2.65 });
+    expect(levels[1]).toMatchObject({ insetMm: 2.65 });
     expect(levels[0]!.insetMm).toBe(levels[1]!.insetMm);
-    expect(levels[levels.length - 1]).toMatchObject({ z: 5, insetMm: 0 });
+    expect(levels[levels.length - 1]).toMatchObject({ z: 5, insetMm: 0.25 });
   });
 });
 
@@ -122,6 +122,242 @@ describe("buildBaseplateMesh", () => {
     }
     expect(hasSharpCorner).toBe(false);
   });
+
+  it("keeps rounded corners on top faces when spacers are present", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 5,
+      rows: 4,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      spacers: { westMm: 0, eastMm: 17.1, southMm: 0, northMm: 0 },
+    });
+    const topZ = GRIDFINITY.socketHeightMm;
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    const covers = (px: number, py: number): boolean => {
+      const pos = mesh.positions;
+      const idx = mesh.indices;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        if (
+          Math.abs(pos[ia + 2]! - topZ) > 0.05 ||
+          Math.abs(pos[ib + 2]! - topZ) > 0.05 ||
+          Math.abs(pos[ic + 2]! - topZ) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            px,
+            py,
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // Sharp AABB corners must be outside the radiused top face.
+    expect(covers(0.05, 0.05)).toBe(false);
+    expect(covers(5 * 42 + 17.1 - 0.05, 0.05)).toBe(false);
+    expect(covers(0.05, 4 * 42 - 0.05)).toBe(false);
+    expect(covers(5 * 42 + 17.1 - 0.05, 4 * 42 - 0.05)).toBe(false);
+  });
+
+  it("expands the plate footprint with edge spacers", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      spacers: { westMm: 3, eastMm: 5, southMm: 2, northMm: 4 },
+    });
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      maxX = Math.max(maxX, mesh.positions[i]!);
+      maxY = Math.max(maxY, mesh.positions[i + 1]!);
+    }
+    expect(maxX).toBeCloseTo(42 + 3 + 5, 1);
+    expect(maxY).toBeCloseTo(42 + 2 + 4, 1);
+  });
+
+  it("keeps sockets open on a large plate with width spacers", () => {
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const westMm = 17.1;
+    const eastMm = 17.1;
+    const columns = 10;
+    const rows = 9;
+    const topZ = GRIDFINITY.socketHeightMm;
+    const mesh = buildBaseplateMesh({
+      columns,
+      rows,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      spacers: { westMm, eastMm, southMm: 0, northMm: 0 },
+    });
+
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    const covers = (px: number, py: number, zTarget: number): boolean => {
+      const pos = mesh.positions;
+      const idx = mesh.indices;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        const z0 = pos[ia + 2]!;
+        const z1 = pos[ib + 2]!;
+        const z2 = pos[ic + 2]!;
+        if (
+          Math.abs(z0 - zTarget) > 0.05 ||
+          Math.abs(z1 - zTarget) > 0.05 ||
+          Math.abs(z2 - zTarget) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            px,
+            py,
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < columns; col += 1) {
+        const cx = (col + 0.5) * pitch + westMm;
+        const cy = (row + 0.5) * pitch;
+        expect(covers(cx, cy, topZ)).toBe(false);
+        expect(covers(cx, cy, 0)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps sockets open on split segments with one-sided spacers", () => {
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const topZ = GRIDFINITY.socketHeightMm;
+    // East-edge segment: only east spacer — grid flush with west/south/north.
+    const columns = 5;
+    const rows = 4;
+    const eastMm = 17.1;
+    const mesh = buildBaseplateMesh({
+      columns,
+      rows,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      spacers: { westMm: 0, eastMm, southMm: 0, northMm: 0 },
+    });
+
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    const covers = (px: number, py: number, zTarget: number): boolean => {
+      const pos = mesh.positions;
+      const idx = mesh.indices;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        if (
+          Math.abs(pos[ia + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ib + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ic + 2]! - zTarget) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            px,
+            py,
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < columns; col += 1) {
+        const cx = (col + 0.5) * pitch;
+        const cy = (row + 0.5) * pitch;
+        expect(covers(cx, cy, topZ)).toBe(false);
+        expect(covers(cx, cy, 0)).toBe(false);
+      }
+    }
+  });
 });
 
 describe("evaluateDocumentMeshes", () => {
@@ -151,6 +387,89 @@ describe("evaluateDocumentMeshes", () => {
     expect(result.meshPreview.every((m) => m.role === "baseplate-segment")).toBe(
       true,
     );
+  });
+
+  it("keeps sockets open on split segments that inherit edge spacers", () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 10,
+        unitsY: 8,
+        splitToBuildPlate: true,
+        buildPlateWidthMm: 220,
+        buildPlateDepthMm: 220,
+        spacerWestMm: 8,
+        spacerEastMm: 8,
+      }),
+    );
+    const result = evaluateDocumentMeshes(doc);
+    expect(result.meshPreview.length).toBeGreaterThan(1);
+
+    const topZ = GRIDFINITY.socketHeightMm;
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    for (const mesh of result.meshPreview) {
+      // Label encodes segment-row-col-unitsX×unitsY; sample first cell of local mesh
+      // after undoing assembly translation by using relative inset from AABB min.
+      let minX = Infinity;
+      let minY = Infinity;
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        minX = Math.min(minX, mesh.positions[i]!);
+        minY = Math.min(minY, mesh.positions[i + 1]!);
+      }
+      // First socket center is ~half pitch in from the grid (not spacer) corner.
+      // West-spacer segments start with spacer, so probe further in.
+      const probeX = minX + 30;
+      const probeY = minY + 30;
+      let covered = false;
+      const idx = mesh.indices;
+      const pos = mesh.positions;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        if (
+          Math.abs(pos[ia + 2]! - topZ) > 0.05 ||
+          Math.abs(pos[ib + 2]! - topZ) > 0.05 ||
+          Math.abs(pos[ic + 2]! - topZ) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            probeX,
+            probeY,
+          )
+        ) {
+          covered = true;
+          break;
+        }
+      }
+      expect(covered).toBe(false);
+    }
   });
 
   it("keeps one mesh when split to build plate is off", () => {

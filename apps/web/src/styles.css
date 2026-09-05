@@ -160,7 +160,7 @@ body {
   font-size: 0.88rem;
 }
 
-.field input:not([type="checkbox"]) {
+.field input:not([type="checkbox"]):not([type="range"]) {
   font: inherit;
   color: var(--ink);
   background: #fff;
@@ -208,14 +208,14 @@ body {
   pointer-events: none;
 }
 
-.field input:not([type="checkbox"]):focus {
+.field input:not([type="checkbox"]):not([type="range"]):focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.field input:not([type="checkbox"]):disabled,
-.field input:not([type="checkbox"]):read-only {
+.field input:not([type="checkbox"]):not([type="range"]):disabled,
+.field input:not([type="checkbox"]):not([type="range"]):read-only {
   opacity: 0.65;
   cursor: default;
   background: color-mix(in srgb, var(--stone-1) 35%, white);
@@ -226,6 +226,12 @@ body {
   align-items: center;
   gap: 0.7rem;
   cursor: pointer;
+}
+
+.field.toggle.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
 }
 
 .toggle-control {

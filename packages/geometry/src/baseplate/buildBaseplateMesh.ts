@@ -3,6 +3,7 @@ import {
   GRIDFINITY,
   baseplateOuterSizeMm,
   cellCenterMm,
+  normalizeSpacers,
 } from "@gridfinity-studio/gridfinity";
 import earcut from "earcut";
 import {
@@ -16,6 +17,12 @@ export type BaseplateMeshParams = {
   columns: number;
   rows: number;
   profile: GridfinityProfile;
+  spacers?: {
+    westMm?: number;
+    eastMm?: number;
+    southMm?: number;
+    northMm?: number;
+  };
 };
 
 type ProfileLevel = {
@@ -27,8 +34,11 @@ type ProfileLevel = {
  * Lite baseplate socket profile (Z up from plate bottom).
  *
  * Common quick-print style: no lower 45° taper.
- *   top opening (inset 0) → short vertical clearance → 45° upper taper
+ *   top opening → short vertical clearance → 45° upper taper
  *   → vertical wall all the way to the open bottom.
+ *
+ * Top openings leave bin-clearance webs between neighboring cells so the
+ * top-face polygon holes never share edges (earcut breaks on touching holes).
  */
 export function socketLevels(
   topZ: number = GRIDFINITY.socketHeightMm,
@@ -36,8 +46,10 @@ export function socketLevels(
 ): ProfileLevel[] {
   const { socketBigTaperMm } = GRIDFINITY;
   const halfClear = clearanceMm / 2;
-  const insetTop = 0;
-  const insetWall = socketBigTaperMm - halfClear;
+  /** Inset from the 42 mm cell edge; also the half-gap between adjacent sockets. */
+  const insetTop = halfClear;
+  /** After the upper 45° taper (run = socketBigTaperMm). */
+  const insetWall = socketBigTaperMm + halfClear;
 
   const zTop = topZ;
   const zAfterClearance = topZ - halfClear;
@@ -68,7 +80,7 @@ function addPolygonFace(
   mb: MeshBuilder,
   outerRing: Array<{ x: number; y: number }>,
   z: number,
-  holes: Vec3[][],
+  holes: Array<Array<{ x: number; y: number }>>,
   upward: boolean,
 ): void {
   if (outerRing.length < 3) {
@@ -142,7 +154,8 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
     throw new Error("Baseplate must be at least 1×1");
   }
 
-  const outer = baseplateOuterSizeMm(columns, rows, profile);
+  const spacers = normalizeSpacers(params.spacers);
+  const outer = baseplateOuterSizeMm(columns, rows, profile, spacers);
   const pitch = profile.gridSizeMm;
   const topZ = outer.heightMm;
   const mb = new MeshBuilder();
@@ -164,13 +177,15 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   addVerticalWalls(mb, perimeter, 0, topZ, true);
 
+  const levels = socketLevels(topZ, GRIDFINITY.binClearanceMm);
   const topHoles: Vec3[][] = [];
   const bottomHoles: Vec3[][] = [];
-  const levels = socketLevels(topZ, GRIDFINITY.binClearanceMm);
 
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < columns; col += 1) {
-      const { x: cx, y: cy } = cellCenterMm(col, row, profile);
+      const { x: cx0, y: cy0 } = cellCenterMm(col, row, profile);
+      const cx = cx0 + spacers.westMm;
+      const cy = cy0 + spacers.southMm;
       const rings = levels.map((level) =>
         pocketRing(cx, cy, pitch, level.insetMm, level.z),
       );
@@ -179,11 +194,13 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
         mb.addLoftClosed(rings[li]!, rings[li + 1]!, true);
       }
 
-      bottomHoles.push(rings[0]!);
       topHoles.push(rings[rings.length - 1]!);
+      bottomHoles.push(rings[0]!);
     }
   }
 
+  // Single rounded outer ring + per-cell holes (holes must not touch — see socketLevels).
+  // This keeps corner radii on the top/bottom faces, including spacer rims.
   addPolygonFace(mb, perimeter, topZ, topHoles, true);
   addPolygonFace(mb, perimeter, 0, bottomHoles, false);
 

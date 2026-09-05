@@ -102,6 +102,11 @@ export type Feature =
       buildPlateWidthMm: number;
       /** Build volume depth (mm). Used when splitToBuildPlate is true. */
       buildPlateDepthMm: number;
+      /** Extra rim west of the unit grid (mm), typically from drawer leftover. */
+      spacerWestMm: number;
+      spacerEastMm: number;
+      spacerSouthMm: number;
+      spacerNorthMm: number;
     }
   | {
       id: string;

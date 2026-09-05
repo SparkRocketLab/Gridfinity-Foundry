@@ -1,18 +1,23 @@
 export {
   GRIDFINITY,
+  DRAWER_EDGE_CLEARANCE_MM,
   baseplateOuterSizeMm,
   baseplateSizeMm,
   cellCenterMm,
   clampDrawerMm,
   clampGridSizeMm,
+  clampSpacerMm,
   clampUnitCount,
   footprintMm,
   heightMm,
   magnetCentersInCell,
+  normalizeSpacers,
   socketTaperWidthMm,
   socketVerticalMm,
+  spacersFromBias,
   unitsFromDrawerMm,
 } from "./math.js";
+export type { BaseplateSpacersMm, DrawerFitResult } from "./math.js";
 
 export {
   DEFAULT_BUILD_PLATE_MM,
@@ -35,6 +40,7 @@ export {
   maxCellsForBed,
   partitionUnits,
   segmentAssemblyOriginMm,
+  spacersForSegment,
   splitBaseplatePlan,
 } from "./split.js";
 export type {

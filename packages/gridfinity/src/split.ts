@@ -1,6 +1,11 @@
 import type { GridfinityProfile } from "@gridfinity-studio/document";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
-import { clampGridSizeMm, clampUnitCount } from "./math.js";
+import {
+  normalizeSpacers,
+  type BaseplateSpacersMm,
+  clampGridSizeMm,
+  clampUnitCount,
+} from "./math.js";
 
 export type BaseplateSegmentPlan = {
   id: string;
@@ -162,20 +167,46 @@ export function splitBaseplatePlan(
 /**
  * Assembly preview placement with a visible gap between segments.
  * Export rebases each mesh locally, so this gap is preview-only.
+ * Outer-edge spacers on the full plate are included in segment widths.
  */
 export function segmentAssemblyOriginMm(
   plan: SplitBaseplatePlan,
   segment: BaseplateSegmentPlan,
   profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+  spacers: BaseplateSpacersMm = normalizeSpacers(),
 ): { x: number; y: number } {
   const pitch = profile.gridSizeMm;
+  const s = normalizeSpacers(spacers);
+  const lastCol = plan.widths.length - 1;
+  const lastRow = plan.depths.length - 1;
   let x = 0;
   for (let i = 0; i < segment.tileCol; i += 1) {
-    x += plan.widths[i]! * pitch + PREVIEW_GAP_MM;
+    const west = i === 0 ? s.westMm : 0;
+    const east = i === lastCol ? s.eastMm : 0;
+    x += west + plan.widths[i]! * pitch + east + PREVIEW_GAP_MM;
   }
   let y = 0;
   for (let i = 0; i < segment.tileRow; i += 1) {
-    y += plan.depths[i]! * pitch + PREVIEW_GAP_MM;
+    const south = i === 0 ? s.southMm : 0;
+    const north = i === lastRow ? s.northMm : 0;
+    y += south + plan.depths[i]! * pitch + north + PREVIEW_GAP_MM;
   }
   return { x, y };
+}
+
+/** Spacers belonging to one segment on the outer edge of the split plan. */
+export function spacersForSegment(
+  plan: SplitBaseplatePlan,
+  segment: BaseplateSegmentPlan,
+  spacers: BaseplateSpacersMm = normalizeSpacers(),
+): BaseplateSpacersMm {
+  const s = normalizeSpacers(spacers);
+  const lastCol = plan.widths.length - 1;
+  const lastRow = plan.depths.length - 1;
+  return {
+    westMm: segment.tileCol === 0 ? s.westMm : 0,
+    eastMm: segment.tileCol === lastCol ? s.eastMm : 0,
+    southMm: segment.tileRow === 0 ? s.southMm : 0,
+    northMm: segment.tileRow === lastRow ? s.northMm : 0,
+  };
 }

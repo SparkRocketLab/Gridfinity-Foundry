@@ -85,18 +85,47 @@ export function baseplateSizeMm(
   };
 }
 
+export type BaseplateSpacersMm = {
+  westMm: number;
+  eastMm: number;
+  southMm: number;
+  northMm: number;
+};
+
+export function clampSpacerMm(value: number): number {
+  if (!Number.isFinite(value) || value < 0) {
+    return 0;
+  }
+  return Math.min(500, value);
+}
+
+export function normalizeSpacers(
+  spacers?: Partial<BaseplateSpacersMm>,
+): BaseplateSpacersMm {
+  return {
+    westMm: clampSpacerMm(spacers?.westMm ?? 0),
+    eastMm: clampSpacerMm(spacers?.eastMm ?? 0),
+    southMm: clampSpacerMm(spacers?.southMm ?? 0),
+    northMm: clampSpacerMm(spacers?.northMm ?? 0),
+  };
+}
+
 /**
  * Outer envelope for a lite (open-bottom) baseplate.
  * Height is socket profile only — no solid floor slab.
+ * Optional edge spacers expand the XY footprint beyond the unit grid.
  */
 export function baseplateOuterSizeMm(
   columns: number,
   rows: number,
   profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+  spacers: BaseplateSpacersMm = normalizeSpacers(),
 ): { widthMm: number; depthMm: number; heightMm: number } {
   const size = baseplateSizeMm(columns, rows, profile);
+  const s = normalizeSpacers(spacers);
   return {
-    ...size,
+    widthMm: size.widthMm + s.westMm + s.eastMm,
+    depthMm: size.depthMm + s.southMm + s.northMm,
     heightMm: GRIDFINITY.socketHeightMm,
   };
 }
@@ -156,35 +185,66 @@ export function clampDrawerMm(value: number): number {
   return Math.min(2000, Math.max(10, value));
 }
 
+/** Air gap left between plate outer edge and drawer wall (each side). */
+export const DRAWER_EDGE_CLEARANCE_MM = 1.5;
+
+export type DrawerFitResult = {
+  unitsX: number;
+  unitsY: number;
+  usedWidthMm: number;
+  usedDepthMm: number;
+  /** Space available for end spacers after edge clearance (mm). */
+  spacerBudgetWidthMm: number;
+  spacerBudgetDepthMm: number;
+  leftoverWidthMm: number;
+  leftoverDepthMm: number;
+};
+
 /**
- * Fit as many grid units as possible into a drawer opening.
- * Leftover is unused space after packing whole cells.
+ * Fit as many grid units as possible into a drawer opening, reserving
+ * {@link DRAWER_EDGE_CLEARANCE_MM} on each side.
  */
 export function unitsFromDrawerMm(
   widthMm: number,
   depthMm: number,
   gridSizeMm: number,
-): {
-  unitsX: number;
-  unitsY: number;
-  usedWidthMm: number;
-  usedDepthMm: number;
-  leftoverWidthMm: number;
-  leftoverDepthMm: number;
-} {
+  edgeClearanceMm: number = DRAWER_EDGE_CLEARANCE_MM,
+): DrawerFitResult {
   const pitch = clampGridSizeMm(gridSizeMm);
   const width = clampDrawerMm(widthMm);
   const depth = clampDrawerMm(depthMm);
-  const unitsX = clampUnitCount(Math.floor(width / pitch));
-  const unitsY = clampUnitCount(Math.floor(depth / pitch));
+  const clear = Math.max(0, edgeClearanceMm) * 2;
+  const usableWidth = Math.max(0, width - clear);
+  const usableDepth = Math.max(0, depth - clear);
+  const unitsX = clampUnitCount(Math.floor(usableWidth / pitch));
+  const unitsY = clampUnitCount(Math.floor(usableDepth / pitch));
   const usedWidthMm = unitsX * pitch;
   const usedDepthMm = unitsY * pitch;
+  const spacerBudgetWidthMm = Math.max(0, usableWidth - usedWidthMm);
+  const spacerBudgetDepthMm = Math.max(0, usableDepth - usedDepthMm);
   return {
     unitsX,
     unitsY,
     usedWidthMm,
     usedDepthMm,
-    leftoverWidthMm: Math.max(0, width - usedWidthMm),
-    leftoverDepthMm: Math.max(0, depth - usedDepthMm),
+    spacerBudgetWidthMm,
+    spacerBudgetDepthMm,
+    leftoverWidthMm: spacerBudgetWidthMm + clear,
+    leftoverDepthMm: spacerBudgetDepthMm + clear,
   };
+}
+
+/**
+ * Split a spacer budget across start/end edges.
+ * bias 0 → all on end; 0.5 → equal; 1 → all on start.
+ */
+export function spacersFromBias(
+  budgetMm: number,
+  bias: number,
+): { startMm: number; endMm: number } {
+  const budget = Math.max(0, Number.isFinite(budgetMm) ? budgetMm : 0);
+  const t = Number.isFinite(bias) ? Math.min(1, Math.max(0, bias)) : 0.5;
+  const startMm = Math.round(budget * t * 1000) / 1000;
+  const endMm = Math.round((budget - startMm) * 1000) / 1000;
+  return { startMm, endMm };
 }

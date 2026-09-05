@@ -1,6 +1,6 @@
 import type { Feature } from "@gridfinity-studio/document";
 import { clampBuildPlateMm } from "./split.js";
-import { GRIDFINITY } from "./math.js";
+import { GRIDFINITY, clampSpacerMm } from "./math.js";
 
 const createId = (): string => {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -40,6 +40,10 @@ export type BaseplateOptions = {
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
+  spacerWestMm?: number;
+  spacerEastMm?: number;
+  spacerSouthMm?: number;
+  spacerNorthMm?: number;
   id?: string;
 };
 
@@ -60,6 +64,10 @@ export function buildBaseplateFeature(options: BaseplateOptions): Feature {
     buildPlateDepthMm: clampBuildPlateMm(
       options.buildPlateDepthMm ?? DEFAULT_BUILD_PLATE_MM,
     ),
+    spacerWestMm: clampSpacerMm(options.spacerWestMm ?? 0),
+    spacerEastMm: clampSpacerMm(options.spacerEastMm ?? 0),
+    spacerSouthMm: clampSpacerMm(options.spacerSouthMm ?? 0),
+    spacerNorthMm: clampSpacerMm(options.spacerNorthMm ?? 0),
   };
 }
 
@@ -88,6 +96,22 @@ export function normalizeBaseplateFeature(feature: Feature): Feature {
       typeof feature.buildPlateDepthMm === "number"
         ? feature.buildPlateDepthMm
         : DEFAULT_BUILD_PLATE_MM,
+    spacerWestMm:
+      "spacerWestMm" in feature && typeof feature.spacerWestMm === "number"
+        ? feature.spacerWestMm
+        : 0,
+    spacerEastMm:
+      "spacerEastMm" in feature && typeof feature.spacerEastMm === "number"
+        ? feature.spacerEastMm
+        : 0,
+    spacerSouthMm:
+      "spacerSouthMm" in feature && typeof feature.spacerSouthMm === "number"
+        ? feature.spacerSouthMm
+        : 0,
+    spacerNorthMm:
+      "spacerNorthMm" in feature && typeof feature.spacerNorthMm === "number"
+        ? feature.spacerNorthMm
+        : 0,
   });
 }
 

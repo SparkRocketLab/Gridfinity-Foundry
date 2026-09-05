@@ -115,6 +115,10 @@ export type UpsertBaseplateOptions = {
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
+  spacerWestMm?: number;
+  spacerEastMm?: number;
+  spacerSouthMm?: number;
+  spacerNorthMm?: number;
   id?: string;
 };
 
@@ -140,6 +144,10 @@ function resolveBaseplateOptions(
         existingPlate?.buildPlateDepthMm ??
         DEFAULT_BUILD_PLATE_MM,
     ),
+    spacerWestMm: options.spacerWestMm ?? existingPlate?.spacerWestMm ?? 0,
+    spacerEastMm: options.spacerEastMm ?? existingPlate?.spacerEastMm ?? 0,
+    spacerSouthMm: options.spacerSouthMm ?? existingPlate?.spacerSouthMm ?? 0,
+    spacerNorthMm: options.spacerNorthMm ?? existingPlate?.spacerNorthMm ?? 0,
     id: options.id ?? existingPlate?.id ?? "baseplate",
   };
 }
@@ -174,6 +182,10 @@ export type ConfigureBaseplateOptions = {
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
+  spacerWestMm?: number;
+  spacerEastMm?: number;
+  spacerSouthMm?: number;
+  spacerNorthMm?: number;
   id?: string;
 };
 
@@ -200,6 +212,10 @@ export function configureBaseplateCommand(
             splitToBuildPlate: options.splitToBuildPlate,
             buildPlateWidthMm: options.buildPlateWidthMm,
             buildPlateDepthMm: options.buildPlateDepthMm,
+            spacerWestMm: options.spacerWestMm,
+            spacerEastMm: options.spacerEastMm,
+            spacerSouthMm: options.spacerSouthMm,
+            spacerNorthMm: options.spacerNorthMm,
             id: options.id,
           },
           existing,
