@@ -11,7 +11,18 @@ export const GRIDFINITY = {
   wallThicknessDefaultMm: 1.0,
   magnetDiameterMm: DEFAULT_GRIDFINITY_PROFILE.magnetDiameterMm,
   magnetDepthMm: DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm,
+  /** Thin floor under each magnet pocket so magnets do not fall through. */
+  magnetFloorMm: 0.6,
+  /** Center-to-center spacing of the four corner magnet/screw holes. */
   magnetPitchMm: 26,
+  /** M3 clearance hole (Gridfinity spec). */
+  screwDiameterMm: 3,
+  /** 90° countersink major diameter for M3 flat-head screws. */
+  screwCountersinkDiameterMm: 6,
+  /** Local floor square under each corner hole on lite plates. */
+  cornerPadSizeMm: 11.5,
+  /** Corner radius on magnet/screw pads. */
+  cornerPadRadiusMm: 3,
   stackingLipHeightMm: 4.4,
 
   /**
@@ -112,7 +123,7 @@ export function normalizeSpacers(
 
 /**
  * Outer envelope for a lite (open-bottom) baseplate.
- * Height is socket profile only — no solid floor slab.
+ * Height is the socket profile, plus corner-pad thickness when magnets/screws are on.
  * Optional edge spacers expand the XY footprint beyond the unit grid.
  */
 export function baseplateOuterSizeMm(
@@ -120,14 +131,32 @@ export function baseplateOuterSizeMm(
   rows: number,
   profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
   spacers: BaseplateSpacersMm = normalizeSpacers(),
+  options?: { magnets?: boolean; screws?: boolean },
 ): { widthMm: number; depthMm: number; heightMm: number } {
   const size = baseplateSizeMm(columns, rows, profile);
   const s = normalizeSpacers(spacers);
   return {
     widthMm: size.widthMm + s.westMm + s.eastMm,
     depthMm: size.depthMm + s.southMm + s.northMm,
-    heightMm: GRIDFINITY.socketHeightMm,
+    heightMm:
+      GRIDFINITY.socketHeightMm +
+      cornerPadHeightMm(options?.magnets === true, options?.screws === true, profile),
   };
+}
+
+/** Thickness of the local corner pads used for magnet / screw holes. */
+export function cornerPadHeightMm(
+  magnets: boolean,
+  screws: boolean,
+  profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+): number {
+  if (!magnets && !screws) {
+    return 0;
+  }
+  if (magnets) {
+    return profile.magnetDepthMm + GRIDFINITY.magnetFloorMm;
+  }
+  return Math.min(2.4, profile.magnetDepthMm);
 }
 
 /**

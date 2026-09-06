@@ -87,6 +87,8 @@ export function evaluateDocumentMeshes(
           columns: segment.unitsX,
           rows: segment.unitsY,
           profile: document.gridfinity,
+          magnets: feature.magnets,
+          screws: feature.screws,
           spacers,
         });
         const origin = segmentAssemblyOriginMm(

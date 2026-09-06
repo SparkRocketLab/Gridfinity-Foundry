@@ -3,7 +3,7 @@ import {
   DocumentSession,
   configureBaseplateCommand,
 } from "@gridfinity-studio/app-core";
-import { createEmptyDocument } from "@gridfinity-studio/document";
+import { createEmptyDocument, DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import {
   DEFAULT_BUILD_PLATE_MM,
   DRAWER_EDGE_CLEARANCE_MM,
@@ -56,7 +56,8 @@ export function App() {
   const skipDebounce = useRef(true);
   const [doc, setDoc] = useState(session.Document);
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>("mm");
-  const [gridSize, setGridSize] = useState(42);
+  const [customGridSize, setCustomGridSize] = useState(false);
+  const [gridSize, setGridSize] = useState(DEFAULT_GRIDFINITY_PROFILE.gridSizeMm);
   const [columns, setColumns] = useState(3);
   const [rows, setRows] = useState(2);
   const [sizeByDrawer, setSizeByDrawer] = useState(false);
@@ -64,6 +65,8 @@ export function App() {
   const [drawerDepth, setDrawerDepth] = useState(84);
   const [widthSpacers, setWidthSpacers] = useState(false);
   const [depthSpacers, setDepthSpacers] = useState(false);
+  const [magnets, setMagnets] = useState(false);
+  const [screws, setScrews] = useState(false);
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
@@ -126,6 +129,9 @@ export function App() {
         eastMm: plate.spacerEastMm,
         southMm: plate.spacerSouthMm,
         northMm: plate.spacerNorthMm,
+      }, {
+        magnets: plate.magnets,
+        screws: plate.screws,
       })
     : null;
   useEffect(() => {
@@ -148,7 +154,8 @@ export function App() {
             gridSizeMm: clampGridSizeMm(gridSize),
             unitsX: clampUnitCount(columns),
             unitsY: clampUnitCount(rows),
-            magnets: false,
+            magnets,
+            screws,
             splitToBuildPlate,
             buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
             buildPlateDepthMm: clampBuildPlateMm(buildPlateDepth),
@@ -165,6 +172,8 @@ export function App() {
     gridSize,
     columns,
     rows,
+    magnets,
+    screws,
     splitToBuildPlate,
     buildPlateWidth,
     buildPlateDepth,
@@ -201,10 +210,15 @@ export function App() {
   const syncFromDoc = (next: typeof doc) => {
     setDoc(next);
     setGridSize(next.gridfinity.gridSizeMm);
+    setCustomGridSize(
+      next.gridfinity.gridSizeMm !== DEFAULT_GRIDFINITY_PROFILE.gridSizeMm,
+    );
     const base = next.features.find((f) => f.kind === "baseplate");
     if (base?.kind === "baseplate") {
       setColumns(base.unitsX);
       setRows(base.unitsY);
+      setMagnets(base.magnets);
+      setScrews(base.magnets ? false : base.screws);
       setSplitToBuildPlate(base.splitToBuildPlate);
       setBuildPlateWidth(base.buildPlateWidthMm);
       setBuildPlateDepth(base.buildPlateDepthMm);
@@ -335,22 +349,6 @@ export function App() {
         <aside className="dock">
           <section>
             <h2>Grid</h2>
-            <label className="field">
-              <span>Grid size</span>
-              <span className="field-shell">
-                <input
-                  type="number"
-                  min={lengthBound(10, lengthUnit)}
-                  max={lengthBound(100, lengthUnit)}
-                  step={lengthStep(lengthUnit, 0.5)}
-                  value={mmToDisplay(gridSize, lengthUnit)}
-                  onChange={(e) =>
-                    setLengthFromDisplay(Number(e.target.value), setGridSize)
-                  }
-                />
-                <span className="field-suffix">{unit}</span>
-              </span>
-            </label>
             <label className="field toggle">
               <span className="toggle-control">
                 <input
@@ -465,7 +463,7 @@ export function App() {
           </section>
 
           <section>
-            <h2>Build plate</h2>
+            <h2>Advanced Options</h2>
             <label className="field toggle">
               <span className="toggle-control">
                 <input
@@ -518,6 +516,75 @@ export function App() {
                   </span>
                 </label>
               </>
+            ) : null}
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={magnets}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setMagnets(on);
+                    if (on) {
+                      setScrews(false);
+                    }
+                  }}
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Magnet holes</span>
+            </label>
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={screws}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setScrews(on);
+                    if (on) {
+                      setMagnets(false);
+                    }
+                  }}
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Screw holes</span>
+            </label>
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={customGridSize}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    setCustomGridSize(enabled);
+                    if (!enabled) {
+                      setGridSize(DEFAULT_GRIDFINITY_PROFILE.gridSizeMm);
+                    }
+                  }}
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Custom grid size</span>
+            </label>
+            {customGridSize ? (
+              <label className="field">
+                <span>Grid size</span>
+                <span className="field-shell">
+                  <input
+                    type="number"
+                    min={lengthBound(10, lengthUnit)}
+                    max={lengthBound(100, lengthUnit)}
+                    step={lengthStep(lengthUnit, 0.5)}
+                    value={mmToDisplay(gridSize, lengthUnit)}
+                    onChange={(e) =>
+                      setLengthFromDisplay(Number(e.target.value), setGridSize)
+                    }
+                  />
+                  <span className="field-suffix">{unit}</span>
+                </span>
+              </label>
             ) : null}
           </section>
 

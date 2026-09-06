@@ -8,6 +8,7 @@ export {
   clampGridSizeMm,
   clampSpacerMm,
   clampUnitCount,
+  cornerPadHeightMm,
   footprintMm,
   heightMm,
   magnetCentersInCell,

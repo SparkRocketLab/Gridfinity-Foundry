@@ -3,6 +3,8 @@ import {
   GRIDFINITY,
   baseplateOuterSizeMm,
   cellCenterMm,
+  cornerPadHeightMm,
+  magnetCentersInCell,
   normalizeSpacers,
 } from "@gridfinity-studio/gridfinity";
 import earcut from "earcut";
@@ -17,6 +19,8 @@ export type BaseplateMeshParams = {
   columns: number;
   rows: number;
   profile: GridfinityProfile;
+  magnets?: boolean;
+  screws?: boolean;
   spacers?: {
     westMm?: number;
     eastMm?: number;
@@ -144,9 +148,140 @@ function addVerticalWalls(
   }
 }
 
+function circleRing(
+  cx: number,
+  cy: number,
+  radius: number,
+  z: number,
+  segments = 20,
+): Vec3[] {
+  const pts: Vec3[] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const t = (i / segments) * Math.PI * 2;
+    pts.push({
+      x: cx + radius * Math.cos(t),
+      y: cy + radius * Math.sin(t),
+      z,
+    });
+  }
+  return pts;
+}
+
+function addDiskFace(
+  mb: MeshBuilder,
+  cx: number,
+  cy: number,
+  radius: number,
+  z: number,
+  upward: boolean,
+  segments = 20,
+): void {
+  const ring = circleRing(cx, cy, radius, z, segments);
+  const center = { x: cx, y: cy, z };
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    if (upward) {
+      mb.addTriangle(center, a, b);
+    } else {
+      mb.addTriangle(center, b, a);
+    }
+  }
+}
+
+/**
+ * Local corner pad for magnet / M3 screw holes (Gridfinity: four per cell).
+ * Keeps the rest of the cell open-bottom — only these squares are filled.
+ * Magnet pockets have a thin floor; screw-only pads are through-holes with a
+ * 90° countersink. Magnets + screws: magnet pocket with an M3 hole through the floor.
+ */
+function addCornerHolePad(
+  mb: MeshBuilder,
+  cx: number,
+  cy: number,
+  magnets: boolean,
+  screws: boolean,
+  profile: GridfinityProfile,
+  padHeight: number,
+): void {
+  const padSize = GRIDFINITY.cornerPadSizeMm;
+  const padRadius = Math.min(
+    GRIDFINITY.cornerPadRadiusMm,
+    padSize / 2 - 0.2,
+  );
+  const screwRadius = GRIDFINITY.screwDiameterMm / 2;
+  const magnetRadius = profile.magnetDiameterMm / 2;
+  const floorZ = magnets ? GRIDFINITY.magnetFloorMm : 0;
+
+  const outer = roundedRectRing(
+    cx,
+    cy,
+    padSize,
+    padSize,
+    padRadius,
+    0,
+    6,
+  ).map(({ x, y }) => ({ x, y }));
+
+  addVerticalWalls(mb, outer, 0, padHeight, true);
+
+  if (magnets) {
+    const topHole = circleRing(cx, cy, magnetRadius, padHeight);
+    const pocketFloorRing = circleRing(cx, cy, magnetRadius, floorZ);
+    mb.addLoftClosed(pocketFloorRing, topHole, true);
+    addPolygonFace(mb, outer, padHeight, [topHole], true);
+
+    if (screws) {
+      // M3 through the magnet floor; magnet seats on the remaining annulus.
+      const floorScrewTop = circleRing(cx, cy, screwRadius, floorZ);
+      const floorScrewBottom = circleRing(cx, cy, screwRadius, 0);
+      mb.addLoftClosed(floorScrewBottom, floorScrewTop, true);
+      addPolygonFace(
+        mb,
+        pocketFloorRing.map(({ x, y }) => ({ x, y })),
+        floorZ,
+        [floorScrewTop],
+        true,
+      );
+      addPolygonFace(mb, outer, 0, [floorScrewBottom], false);
+    } else {
+      // Closed magnet floor (pocket bottom).
+      addDiskFace(mb, cx, cy, magnetRadius, floorZ, true);
+      addPolygonFace(mb, outer, 0, [], false);
+    }
+    return;
+  }
+
+  // Screw-only: through-hole with optional countersink.
+  const countersink =
+    screws &&
+    GRIDFINITY.screwCountersinkDiameterMm > GRIDFINITY.screwDiameterMm;
+  const countersinkRadius = GRIDFINITY.screwCountersinkDiameterMm / 2;
+  const countersinkDepth = countersink
+    ? Math.min(countersinkRadius - screwRadius, padHeight * 0.75)
+    : 0;
+  const topOpeningRadius = countersink ? countersinkRadius : screwRadius;
+  const topHole = circleRing(cx, cy, topOpeningRadius, padHeight);
+  const bottomHole = circleRing(cx, cy, screwRadius, 0);
+
+  if (countersink && countersinkDepth > 0) {
+    const midZ = padHeight - countersinkDepth;
+    const midHole = circleRing(cx, cy, screwRadius, midZ);
+    mb.addLoftClosed(midHole, topHole, true);
+    mb.addLoftClosed(bottomHole, midHole, true);
+  } else {
+    mb.addLoftClosed(bottomHole, topHole, true);
+  }
+
+  addPolygonFace(mb, outer, padHeight, [topHole], true);
+  addPolygonFace(mb, outer, 0, [bottomHole], false);
+}
+
 /**
  * Lite / quick-print Gridfinity baseplate: open bottom, socket grid only.
  * Outer perimeter uses the standard 4 mm corner radius (no flat corner spots).
+ * Optional magnet/screw pads are corner squares only — never a full cell floor.
+ * When pads are enabled, socket geometry is raised by the pad height.
  */
 export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
   const { columns, rows, profile } = params;
@@ -154,8 +289,16 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
     throw new Error("Baseplate must be at least 1×1");
   }
 
+  const magnets = params.magnets === true;
+  const screws = params.screws === true;
+  const padHeight = cornerPadHeightMm(magnets, screws, profile);
+  const wantPads = padHeight > 0;
+
   const spacers = normalizeSpacers(params.spacers);
-  const outer = baseplateOuterSizeMm(columns, rows, profile, spacers);
+  const outer = baseplateOuterSizeMm(columns, rows, profile, spacers, {
+    magnets,
+    screws,
+  });
   const pitch = profile.gridSizeMm;
   const topZ = outer.heightMm;
   const mb = new MeshBuilder();
@@ -177,9 +320,15 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   addVerticalWalls(mb, perimeter, 0, topZ, true);
 
-  const levels = socketLevels(topZ, GRIDFINITY.binClearanceMm);
+  const levels = socketLevels(GRIDFINITY.socketHeightMm, GRIDFINITY.binClearanceMm).map(
+    (level) => ({
+      ...level,
+      z: level.z + padHeight,
+    }),
+  );
   const topHoles: Vec3[][] = [];
   const bottomHoles: Vec3[][] = [];
+  const holeOffsets = magnetCentersInCell(profile);
 
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < columns; col += 1) {
@@ -190,12 +339,40 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
         pocketRing(cx, cy, pitch, level.insetMm, level.z),
       );
 
+      // Open through the pad layer under the socket (same throat as socket bottom).
+      if (padHeight > 0) {
+        const throatAtBottom = pocketRing(
+          cx,
+          cy,
+          pitch,
+          levels[0]!.insetMm,
+          0,
+        );
+        mb.addLoftClosed(throatAtBottom, rings[0]!, true);
+        bottomHoles.push(throatAtBottom);
+      } else {
+        bottomHoles.push(rings[0]!);
+      }
+
       for (let li = 0; li < rings.length - 1; li += 1) {
         mb.addLoftClosed(rings[li]!, rings[li + 1]!, true);
       }
 
       topHoles.push(rings[rings.length - 1]!);
-      bottomHoles.push(rings[0]!);
+
+      if (wantPads) {
+        for (const offset of holeOffsets) {
+          addCornerHolePad(
+            mb,
+            cx + offset.x,
+            cy + offset.y,
+            magnets,
+            screws,
+            profile,
+            padHeight,
+          );
+        }
+      }
     }
   }
 

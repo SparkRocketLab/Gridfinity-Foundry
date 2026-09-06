@@ -189,6 +189,167 @@ describe("buildBaseplateMesh", () => {
     expect(covers(5 * 42 + 17.1 - 0.05, 4 * 42 - 0.05)).toBe(false);
   });
 
+  it("adds corner pads for magnets without filling the cell floor", () => {
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: true,
+      screws: false,
+    });
+    const cx = pitch / 2;
+    const cy = pitch / 2;
+    const padZ =
+      DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm + GRIDFINITY.magnetFloorMm;
+    const topZ = GRIDFINITY.socketHeightMm + padZ;
+    const floorZ = GRIDFINITY.magnetFloorMm;
+
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    const covers = (px: number, py: number, zTarget: number): boolean => {
+      const pos = mesh.positions;
+      const idx = mesh.indices;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        if (
+          Math.abs(pos[ia + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ib + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ic + 2]! - zTarget) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            px,
+            py,
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    let maxZ = -Infinity;
+    for (let i = 2; i < mesh.positions.length; i += 3) {
+      maxZ = Math.max(maxZ, mesh.positions[i]!);
+    }
+    expect(maxZ).toBeCloseTo(topZ, 5);
+
+    // Cell center stays open (no full floor).
+    expect(covers(cx, cy, 0)).toBe(false);
+    expect(covers(cx, cy, padZ)).toBe(false);
+    // Magnet hole is open at the top, but the pocket has a floor.
+    expect(covers(cx - 13, cy - 13, padZ)).toBe(false);
+    expect(covers(cx - 13 + 0.8, cy - 13 + 0.5, floorZ)).toBe(true);
+    expect(covers(cx - 13 + 0.8, cy - 13 + 0.5, 0)).toBe(true);
+    // Pad material exists beside the hole.
+    expect(covers(cx - 13 + 4.5, cy - 13, padZ)).toBe(true);
+    // Pad corners are radiused (no sharp pad AABB corner on the top face).
+    const padHalf = GRIDFINITY.cornerPadSizeMm / 2;
+    expect(covers(cx - 13 - padHalf + 0.05, cy - 13 - padHalf + 0.05, padZ)).toBe(
+      false,
+    );
+  });
+
+  it("countersinks screw-only corner pads on the top face", () => {
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      screws: true,
+    });
+    const cx = pitch / 2 - 13;
+    const cy = pitch / 2 - 13;
+    const padZ = Math.min(2.4, DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm);
+    const screwR = GRIDFINITY.screwDiameterMm / 2;
+    const sinkR = GRIDFINITY.screwCountersinkDiameterMm / 2;
+
+    const contains = (
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+      cx2: number,
+      cy2: number,
+      px: number,
+      py: number,
+    ): boolean => {
+      const area = (bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) {
+        return false;
+      }
+      const s = ((ax - cx2) * (ay - py) - (ay - cy2) * (ax - px)) / -area;
+      const t = ((bx - ax) * (ay - py) - (by - ay) * (ax - px)) / -area;
+      return s > 0 && t > 0 && s + t < 1;
+    };
+
+    const covers = (px: number, py: number, zTarget: number): boolean => {
+      const pos = mesh.positions;
+      const idx = mesh.indices;
+      for (let i = 0; i < idx.length; i += 3) {
+        const ia = idx[i]! * 3;
+        const ib = idx[i + 1]! * 3;
+        const ic = idx[i + 2]! * 3;
+        if (
+          Math.abs(pos[ia + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ib + 2]! - zTarget) > 0.05 ||
+          Math.abs(pos[ic + 2]! - zTarget) > 0.05
+        ) {
+          continue;
+        }
+        if (
+          contains(
+            pos[ia]!,
+            pos[ia + 1]!,
+            pos[ib]!,
+            pos[ib + 1]!,
+            pos[ic]!,
+            pos[ic + 1]!,
+            px,
+            py,
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // Top opening is countersunk (larger than the screw shaft).
+    expect(covers(cx + screwR + 0.2, cy, padZ)).toBe(false);
+    expect(covers(cx + sinkR - 0.2, cy, padZ)).toBe(false);
+    expect(covers(cx + sinkR + 0.4, cy, padZ)).toBe(true);
+  });
+
   it("expands the plate footprint with edge spacers", () => {
     const mesh = buildBaseplateMesh({
       columns: 1,

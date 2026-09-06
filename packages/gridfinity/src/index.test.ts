@@ -97,6 +97,21 @@ describe("gridfinity math", () => {
       heightMm: 5,
     });
   });
+
+  it("grows height when magnet pads are enabled", () => {
+    expect(
+      baseplateOuterSizeMm(1, 1, DEFAULT_GRIDFINITY_PROFILE, undefined, {
+        magnets: true,
+      }),
+    ).toEqual({
+      widthMm: 42,
+      depthMm: 42,
+      heightMm:
+        5 +
+        DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm +
+        0.6,
+    });
+  });
 });
 
 describe("feature builders", () => {
