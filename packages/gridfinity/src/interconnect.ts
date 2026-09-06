@@ -73,8 +73,9 @@ function fitsStraightEdge(
 
 /**
  * Edge grid intersections on one segment that receive peanut receptacles.
- * Slots sit on unit-grid vertices along each outer edge (skipping rounded
- * corners). A 1×1 plate gets mid-edge slots so it can still interconnect.
+ * Slots sit on unit-grid vertices along outer edges that have no spacer rim
+ * (spacer sides are not joinable). Rounded corners are skipped. A 1×1 plate
+ * gets mid-edge slots on each non-spacer side.
  */
 export function peanutSlotsForSegment(
   columns: number,
@@ -106,7 +107,7 @@ export function peanutSlotsForSegment(
     if (columns === 1 && rows === 1) {
       slots.push({
         edge,
-        x: plateWidth / 2,
+        x: (gridWest + gridEast) / 2,
         y,
         outwardAngleRad,
       });
@@ -130,7 +131,7 @@ export function peanutSlotsForSegment(
       slots.push({
         edge,
         x,
-        y: plateDepth / 2,
+        y: (gridSouth + gridNorth) / 2,
         outwardAngleRad,
       });
       return;
@@ -144,10 +145,19 @@ export function peanutSlotsForSegment(
     }
   };
 
-  pushSouthNorth("south", 0, -Math.PI / 2);
-  pushSouthNorth("north", plateDepth, Math.PI / 2);
-  pushWestEast("west", 0, Math.PI);
-  pushWestEast("east", plateWidth, 0);
+  // Only joinable edges: skip sides that carry a spacer rim.
+  if (s.southMm <= 0) {
+    pushSouthNorth("south", 0, -Math.PI / 2);
+  }
+  if (s.northMm <= 0) {
+    pushSouthNorth("north", plateDepth, Math.PI / 2);
+  }
+  if (s.westMm <= 0) {
+    pushWestEast("west", 0, Math.PI);
+  }
+  if (s.eastMm <= 0) {
+    pushWestEast("east", plateWidth, 0);
+  }
 
   return slots;
 }

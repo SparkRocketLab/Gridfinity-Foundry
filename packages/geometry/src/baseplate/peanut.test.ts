@@ -82,4 +82,28 @@ describe("peanutSlotsForSegment", () => {
     expect(south.some((s) => Math.abs(s.x - 84) < 1e-6)).toBe(true);
     expect(peanutHalfLengthMm()).toBeGreaterThan(1);
   });
+
+  it("omits peanut slots on edges that have spacers", () => {
+    const slots = peanutSlotsForSegment(3, 2, undefined, {
+      westMm: 5,
+      eastMm: 5,
+      southMm: 4,
+      northMm: 4,
+    });
+    expect(slots).toHaveLength(0);
+  });
+
+  it("keeps peanuts only on non-spacer sides", () => {
+    const slots = peanutSlotsForSegment(3, 2, undefined, {
+      westMm: 5,
+      eastMm: 5,
+      southMm: 0,
+      northMm: 0,
+    });
+    const edges = new Set(slots.map((s) => s.edge));
+    expect(edges.has("west")).toBe(false);
+    expect(edges.has("east")).toBe(false);
+    expect(edges.has("south")).toBe(true);
+    expect(edges.has("north")).toBe(true);
+  });
 });
