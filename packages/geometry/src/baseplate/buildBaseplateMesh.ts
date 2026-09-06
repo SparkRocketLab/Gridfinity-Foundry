@@ -23,6 +23,8 @@ export type BaseplateMeshParams = {
   profile: GridfinityProfile;
   magnets?: boolean;
   screws?: boolean;
+  /** Thin mid-span walls; corner socket geometry stays full. */
+  ultralight?: boolean;
   /** Peanut receptacles on edge grid intersections. */
   interconnects?: boolean;
   spacers?: {
@@ -82,6 +84,213 @@ function pocketRing(
   const size = Math.max(pitch - 2 * inset, pitch * 0.15);
   const radius = Math.max(GRIDFINITY.socketCornerRadiusMm - inset, 0.1);
   return roundedRectRing(cx, cy, size, size, Math.min(radius, size / 2 - 0.01), z, 5);
+}
+
+/**
+ * Ultralight socket outline: full-thickness corners, thinned mid-span walls.
+ * The thin cutout is the middle 30% of each side; both ends use the same
+ * straight bevel into full corner thickness.
+ * Topology is fixed so consecutive profile levels loft cleanly.
+ */
+export function ultralightPocketRing(
+  cx: number,
+  cy: number,
+  pitch: number,
+  cornerInset: number,
+  midInset: number,
+  z: number,
+  segmentsPerCorner = 5,
+  filletSegments = 4,
+  thinSegments = 4,
+  shoulderSegments = 2,
+): Vec3[] {
+  const half = pitch / 2;
+  const cInset = Math.max(cornerInset, 0);
+  const mInset = Math.min(Math.max(midInset, 0), cInset);
+  const hc = Math.max(half - cInset, pitch * 0.08);
+  const hm = Math.max(half - mInset, hc);
+  const r = Math.min(
+    Math.max(GRIDFINITY.socketCornerRadiusMm - cInset, 0.1),
+    hc - 0.05,
+  );
+  const thinFrac = 0.3;
+
+  const points: Vec3[] = [];
+
+  // Same corner order as roundedRectRing: NE → NW → SW → SE (CCW).
+  const corners: Array<{
+    ox: number;
+    oy: number;
+    start: number;
+    sideOutX: number;
+    sideOutY: number;
+    span: number;
+  }> = [
+    {
+      ox: hc - r,
+      oy: hc - r,
+      start: 0,
+      sideOutX: 0,
+      sideOutY: 1,
+      span: 2 * (hc - r),
+    },
+    {
+      ox: -(hc - r),
+      oy: hc - r,
+      start: Math.PI / 2,
+      sideOutX: -1,
+      sideOutY: 0,
+      span: 2 * (hc - r),
+    },
+    {
+      ox: -(hc - r),
+      oy: -(hc - r),
+      start: Math.PI,
+      sideOutX: 0,
+      sideOutY: -1,
+      span: 2 * (hc - r),
+    },
+    {
+      ox: hc - r,
+      oy: -(hc - r),
+      start: (3 * Math.PI) / 2,
+      sideOutX: 1,
+      sideOutY: 0,
+      span: 2 * (hc - r),
+    },
+  ];
+
+  const bump = hm - hc;
+
+  const pushLocal = (
+    startX: number,
+    startY: number,
+    tx: number,
+    ty: number,
+    nx: number,
+    ny: number,
+    along: number,
+    out: number,
+  ) => {
+    points.push({
+      x: startX + tx * along + nx * out,
+      y: startY + ty * along + ny * out,
+      z,
+    });
+  };
+
+  for (const corner of corners) {
+    for (let s = 0; s <= segmentsPerCorner; s += 1) {
+      const t = corner.start + (s / segmentsPerCorner) * (Math.PI / 2);
+      points.push({
+        x: cx + corner.ox + r * Math.cos(t),
+        y: cy + corner.oy + r * Math.sin(t),
+        z,
+      });
+    }
+
+    const tx = -corner.sideOutY;
+    const ty = corner.sideOutX;
+    const nx = corner.sideOutX;
+    const ny = corner.sideOutY;
+    const startX = cx + corner.ox + r * Math.cos(corner.start + Math.PI / 2);
+    const startY = cy + corner.oy + r * Math.sin(corner.start + Math.PI / 2);
+    const span = corner.span;
+    const thinTarget = span * thinFrac;
+    let filletR = bump > 1e-6 ? bump : 0;
+    let shoulder = (span - thinTarget) / 2;
+    if (filletR > 0 && shoulder < filletR + 0.05) {
+      shoulder = filletR + 0.05;
+    }
+    let thinLen = span - 2 * shoulder;
+    if (thinLen < span * 0.1) {
+      thinLen = span * 0.1;
+      shoulder = (span - thinLen) / 2;
+      filletR = Math.min(filletR, Math.max(shoulder - 0.05, 0));
+    }
+
+    const midPointCount =
+      shoulderSegments * 2 + (filletSegments + 1) * 2 + thinSegments;
+
+    // Fixed point count even when bump is 0 (top profile) so lofts stay aligned.
+    if (filletR < 1e-4) {
+      for (let i = 1; i <= midPointCount; i += 1) {
+        pushLocal(startX, startY, tx, ty, nx, ny, (span * i) / (midPointCount + 1), 0);
+      }
+      continue;
+    }
+
+    const a0 = shoulder; // thin starts (along)
+    const a1 = shoulder + thinLen; // thin ends
+
+    // Shoulder before entry bevel (exclude along=0; corner already emitted).
+    for (let i = 1; i <= shoulderSegments; i += 1) {
+      const along = ((a0 - filletR) * i) / (shoulderSegments + 1);
+      pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
+    }
+
+    // Entry bevel: straight chamfer (full → thin). Same on every side.
+    for (let i = 0; i <= filletSegments; i += 1) {
+      const t = i / filletSegments;
+      pushLocal(
+        startX,
+        startY,
+        tx,
+        ty,
+        nx,
+        ny,
+        a0 - filletR + filletR * t,
+        bump * t,
+      );
+    }
+
+    // Thin plateau at full step depth.
+    for (let i = 1; i <= thinSegments; i += 1) {
+      const along = a0 + (thinLen * i) / (thinSegments + 1);
+      pushLocal(startX, startY, tx, ty, nx, ny, along, bump);
+    }
+
+    // Exit bevel: matching straight chamfer (thin → full).
+    for (let i = 0; i <= filletSegments; i += 1) {
+      const t = i / filletSegments;
+      pushLocal(
+        startX,
+        startY,
+        tx,
+        ty,
+        nx,
+        ny,
+        a1 + filletR * t,
+        bump * (1 - t),
+      );
+    }
+
+    // Shoulder after exit bevel (exclude along=span; next corner owns it).
+    for (let i = 1; i <= shoulderSegments; i += 1) {
+      const along =
+        a1 +
+        filletR +
+        ((span - (a1 + filletR)) * i) / (shoulderSegments + 1);
+      pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
+    }
+  }
+
+  return points;
+}
+
+function socketPocketRing(
+  cx: number,
+  cy: number,
+  pitch: number,
+  inset: number,
+  z: number,
+  ultralight: boolean,
+): Vec3[] {
+  if (!ultralight) {
+    return pocketRing(cx, cy, pitch, inset, z);
+  }
+  const midInset = Math.min(inset, GRIDFINITY.ultralightWallMm / 2);
+  return ultralightPocketRing(cx, cy, pitch, inset, midInset, z);
 }
 
 function addPolygonFace(
@@ -296,6 +505,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   const magnets = params.magnets === true;
   const screws = params.screws === true;
+  const ultralight = params.ultralight === true;
   const interconnects = params.interconnects === true;
   const padHeight = cornerPadHeightMm(magnets, screws, profile);
   const wantPads = padHeight > 0;
@@ -356,17 +566,18 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
       const cx = cx0 + spacers.westMm;
       const cy = cy0 + spacers.southMm;
       const rings = levels.map((level) =>
-        pocketRing(cx, cy, pitch, level.insetMm, level.z),
+        socketPocketRing(cx, cy, pitch, level.insetMm, level.z, ultralight),
       );
 
       // Open through the pad layer under the socket (same throat as socket bottom).
       if (padHeight > 0) {
-        const throatAtBottom = pocketRing(
+        const throatAtBottom = socketPocketRing(
           cx,
           cy,
           pitch,
           levels[0]!.insetMm,
           0,
+          ultralight,
         );
         mb.addLoftClosed(throatAtBottom, rings[0]!, true);
         bottomHoles.push(throatAtBottom);

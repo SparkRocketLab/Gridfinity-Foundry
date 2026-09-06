@@ -99,6 +99,11 @@ export type Feature =
       /** M3 screw holes in the four corners of each grid unit. */
       screws: boolean;
       /**
+       * Thin mid-span walls between cell corners (Doug Kremer / DJR-style
+       * ultralight skeleton). Corner socket geometry stays full-thickness.
+       */
+      ultralight: boolean;
+      /**
        * Peanut interconnect receptacles at edge grid intersections, plus
        * separately printed peanut keys beside the plate.
        */

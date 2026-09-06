@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import { GRIDFINITY, buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
-import { buildBaseplateMesh, socketLevels } from "./buildBaseplateMesh.js";
+import { buildBaseplateMesh, socketLevels, ultralightPocketRing } from "./buildBaseplateMesh.js";
 import { evaluateDocumentMeshes } from "./kernel.js";
 
 describe("socketLevels", () => {
@@ -14,6 +14,23 @@ describe("socketLevels", () => {
     expect(levels[1]).toMatchObject({ insetMm: 2.65 });
     expect(levels[0]!.insetMm).toBe(levels[1]!.insetMm);
     expect(levels[levels.length - 1]).toMatchObject({ z: 5, insetMm: 0.25 });
+  });
+});
+
+describe("ultralightPocketRing", () => {
+  it("keeps corners inset while opening mid-sides toward the cell edge", () => {
+    const pitch = 42;
+    const cornerInset = 2.65;
+    const midInset = 0.4;
+    const ring = ultralightPocketRing(21, 21, pitch, cornerInset, midInset, 0);
+    expect(ring.length).toBeGreaterThan(24);
+
+    const midNorth = ring.reduce((best, p) =>
+      Math.abs(p.x - 21) < Math.abs(best.x - 21) && p.y > 21 ? p : best,
+    );
+    // Mid-north should reach near half - midInset from center.
+    expect(midNorth.y).toBeGreaterThan(21 + (21 - cornerInset));
+    expect(midNorth.y).toBeCloseTo(21 + (21 - midInset), 0);
   });
 });
 
@@ -599,6 +616,22 @@ describe("evaluateDocumentMeshes", () => {
       interconnects: true,
     });
     expect(withSlots.indices.length).toBeGreaterThan(plain.indices.length);
+  });
+
+  it("builds an ultralight plate with thinned mid-span walls", () => {
+    const plain = buildBaseplateMesh({
+      columns: 2,
+      rows: 2,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const ultra = buildBaseplateMesh({
+      columns: 2,
+      rows: 2,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      ultralight: true,
+    });
+    expect(ultra.indices.length).toBeGreaterThan(plain.indices.length);
+    expect(ultra.positions.length).toBeGreaterThan(0);
   });
 
   it("keeps sockets open on split segments that inherit edge spacers", () => {

@@ -23,6 +23,11 @@ export const GRIDFINITY = {
   cornerPadSizeMm: 11.5,
   /** Corner radius on magnet/screw pads. */
   cornerPadRadiusMm: 3,
+  /**
+   * Target wall thickness at mid-span for ultralight plates (mm).
+   * Corners keep the full socket profile; only the middle of each side thins.
+   */
+  ultralightWallMm: 0.8,
   stackingLipHeightMm: 4.4,
 
   /**

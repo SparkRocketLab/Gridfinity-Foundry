@@ -32,6 +32,37 @@ import {
   mmToDisplay,
 } from "./units";
 
+type PlateStyle = "ultralightweight" | "lightweight" | "magnets" | "screws";
+
+function plateStyleFromFlags(
+  magnets: boolean,
+  screws: boolean,
+  ultralight: boolean,
+): PlateStyle {
+  if (magnets) {
+    return "magnets";
+  }
+  if (screws) {
+    return "screws";
+  }
+  if (ultralight) {
+    return "ultralightweight";
+  }
+  return "lightweight";
+}
+
+function flagsFromPlateStyle(style: PlateStyle): {
+  magnets: boolean;
+  screws: boolean;
+  ultralight: boolean;
+} {
+  return {
+    magnets: style === "magnets",
+    screws: style === "screws",
+    ultralight: style === "ultralightweight",
+  };
+}
+
 function createInitialSession(): DocumentSession {
   const doc = createEmptyDocument({ title: "Baseplate" });
   return new DocumentSession({
@@ -65,8 +96,7 @@ export function App() {
   const [drawerDepth, setDrawerDepth] = useState(84);
   const [widthSpacers, setWidthSpacers] = useState(false);
   const [depthSpacers, setDepthSpacers] = useState(false);
-  const [magnets, setMagnets] = useState(false);
-  const [screws, setScrews] = useState(false);
+  const [plateStyle, setPlateStyle] = useState<PlateStyle>("lightweight");
   const [interconnects, setInterconnects] = useState(false);
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
@@ -149,6 +179,7 @@ export function App() {
       return;
     }
     const handle = window.setTimeout(() => {
+      const { magnets, screws, ultralight } = flagsFromPlateStyle(plateStyle);
       setDoc(
         session.dispatch(
           configureBaseplateCommand({
@@ -157,6 +188,7 @@ export function App() {
             unitsY: clampUnitCount(rows),
             magnets,
             screws,
+            ultralight,
             interconnects,
             splitToBuildPlate,
             buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
@@ -174,8 +206,7 @@ export function App() {
     gridSize,
     columns,
     rows,
-    magnets,
-    screws,
+    plateStyle,
     interconnects,
     splitToBuildPlate,
     buildPlateWidth,
@@ -220,8 +251,13 @@ export function App() {
     if (base?.kind === "baseplate") {
       setColumns(base.unitsX);
       setRows(base.unitsY);
-      setMagnets(base.magnets);
-      setScrews(base.magnets ? false : base.screws);
+      setPlateStyle(
+        plateStyleFromFlags(
+          base.magnets,
+          base.screws,
+          base.ultralight === true,
+        ),
+      );
       setInterconnects(base.interconnects === true);
       setSplitToBuildPlate(base.splitToBuildPlate);
       setBuildPlateWidth(base.buildPlateWidthMm);
@@ -351,6 +387,20 @@ export function App() {
 
       <div className="workspace">
         <aside className="dock">
+          <label className="field">
+            <span>Style</span>
+            <span className="field-shell">
+              <select
+                value={plateStyle}
+                onChange={(e) => setPlateStyle(e.target.value as PlateStyle)}
+              >
+                <option value="ultralightweight">Ultralightweight</option>
+                <option value="lightweight">Lightweight</option>
+                <option value="magnets">Magnets</option>
+                <option value="screws">Screw holes</option>
+              </select>
+            </span>
+          </label>
           <section>
             <h2>Grid</h2>
             <label className="field toggle">
@@ -531,40 +581,6 @@ export function App() {
                 <span className="toggle-track" aria-hidden="true" />
               </span>
               <span>Interconnects</span>
-            </label>
-            <label className="field toggle">
-              <span className="toggle-control">
-                <input
-                  type="checkbox"
-                  checked={magnets}
-                  onChange={(e) => {
-                    const on = e.target.checked;
-                    setMagnets(on);
-                    if (on) {
-                      setScrews(false);
-                    }
-                  }}
-                />
-                <span className="toggle-track" aria-hidden="true" />
-              </span>
-              <span>Magnet holes</span>
-            </label>
-            <label className="field toggle">
-              <span className="toggle-control">
-                <input
-                  type="checkbox"
-                  checked={screws}
-                  onChange={(e) => {
-                    const on = e.target.checked;
-                    setScrews(on);
-                    if (on) {
-                      setMagnets(false);
-                    }
-                  }}
-                />
-                <span className="toggle-track" aria-hidden="true" />
-              </span>
-              <span>Screw holes</span>
             </label>
             <label className="field toggle">
               <span className="toggle-control">

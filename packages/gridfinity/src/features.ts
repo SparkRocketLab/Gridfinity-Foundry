@@ -38,6 +38,7 @@ export type BaseplateOptions = {
   unitsY: number;
   magnets?: boolean;
   screws?: boolean;
+  ultralight?: boolean;
   interconnects?: boolean;
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
@@ -60,6 +61,7 @@ export function buildBaseplateFeature(options: BaseplateOptions): Feature {
     unitsY: options.unitsY,
     magnets: options.magnets ?? false,
     screws: options.screws ?? false,
+    ultralight: options.ultralight ?? false,
     interconnects: options.interconnects ?? false,
     splitToBuildPlate: options.splitToBuildPlate ?? false,
     buildPlateWidthMm: clampBuildPlateMm(
@@ -88,6 +90,10 @@ export function normalizeBaseplateFeature(feature: Feature): Feature {
     screws:
       "screws" in feature && typeof feature.screws === "boolean"
         ? feature.screws
+        : false,
+    ultralight:
+      "ultralight" in feature && typeof feature.ultralight === "boolean"
+        ? feature.ultralight
         : false,
     interconnects:
       "interconnects" in feature && typeof feature.interconnects === "boolean"

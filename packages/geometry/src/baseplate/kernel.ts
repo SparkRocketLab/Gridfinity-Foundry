@@ -113,6 +113,7 @@ export function evaluateDocumentMeshes(
           profile: document.gridfinity,
           magnets: feature.magnets,
           screws: feature.screws,
+          ultralight: feature.ultralight,
           interconnects: feature.interconnects,
           spacers,
         });
