@@ -550,6 +550,57 @@ describe("evaluateDocumentMeshes", () => {
     );
   });
 
+  it("adds peanut keys beside the plate when interconnects are on", () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 3,
+        unitsY: 2,
+        interconnects: true,
+      }),
+    );
+    const result = evaluateDocumentMeshes(doc);
+    const segments = result.meshPreview.filter(
+      (m) => m.role === "baseplate-segment",
+    );
+    const peanuts = result.meshPreview.filter((m) => m.role === "peanut");
+    expect(segments).toHaveLength(1);
+    expect(peanuts.length).toBeGreaterThan(0);
+    expect(
+      result.diagnostics.some((d) => d.message.includes("peanut")),
+    ).toBe(true);
+
+    // Peanuts sit east of the plate.
+    let plateMaxX = -Infinity;
+    for (const mesh of segments) {
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        plateMaxX = Math.max(plateMaxX, mesh.positions[i]!);
+      }
+    }
+    for (const mesh of peanuts) {
+      let peanutMinX = Infinity;
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        peanutMinX = Math.min(peanutMinX, mesh.positions[i]!);
+      }
+      expect(peanutMinX).toBeGreaterThan(plateMaxX);
+    }
+  });
+
+  it("notches the outer rim when interconnects are enabled", () => {
+    const plain = buildBaseplateMesh({
+      columns: 3,
+      rows: 2,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const withSlots = buildBaseplateMesh({
+      columns: 3,
+      rows: 2,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      interconnects: true,
+    });
+    expect(withSlots.indices.length).toBeGreaterThan(plain.indices.length);
+  });
+
   it("keeps sockets open on split segments that inherit edge spacers", () => {
     const doc = createEmptyDocument();
     doc.features.push(

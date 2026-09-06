@@ -6,6 +6,7 @@ import {
   cornerPadHeightMm,
   magnetCentersInCell,
   normalizeSpacers,
+  peanutSlotsForSegment,
 } from "@gridfinity-studio/gridfinity";
 import earcut from "earcut";
 import {
@@ -14,6 +15,7 @@ import {
   type BuiltMesh,
   type Vec3,
 } from "./meshBuilder.js";
+import { notchPerimeter, type Pt2 } from "./peanut.js";
 
 export type BaseplateMeshParams = {
   columns: number;
@@ -21,6 +23,8 @@ export type BaseplateMeshParams = {
   profile: GridfinityProfile;
   magnets?: boolean;
   screws?: boolean;
+  /** Peanut receptacles on edge grid intersections. */
+  interconnects?: boolean;
   spacers?: {
     westMm?: number;
     eastMm?: number;
@@ -282,6 +286,7 @@ function addCornerHolePad(
  * Outer perimeter uses the standard 4 mm corner radius (no flat corner spots).
  * Optional magnet/screw pads are corner squares only — never a full cell floor.
  * When pads are enabled, socket geometry is raised by the pad height.
+ * Optional interconnects cut full-height half-peanut receptacles into the outer rim.
  */
 export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
   const { columns, rows, profile } = params;
@@ -291,6 +296,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   const magnets = params.magnets === true;
   const screws = params.screws === true;
+  const interconnects = params.interconnects === true;
   const padHeight = cornerPadHeightMm(magnets, screws, profile);
   const wantPads = padHeight > 0;
 
@@ -308,7 +314,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
     outer.depthMm / 2,
   );
 
-  const perimeter = roundedRectRing(
+  const smoothPerimeter: Pt2[] = roundedRectRing(
     outer.widthMm / 2,
     outer.depthMm / 2,
     outer.widthMm,
@@ -317,6 +323,20 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
     0,
     8,
   ).map(({ x, y }) => ({ x, y }));
+
+  const slotSites = interconnects
+    ? peanutSlotsForSegment(
+        columns,
+        rows,
+        profile,
+        spacers,
+        cornerRadius,
+      )
+    : [];
+  const perimeter =
+    slotSites.length > 0
+      ? notchPerimeter(smoothPerimeter, slotSites)
+      : smoothPerimeter;
 
   addVerticalWalls(mb, perimeter, 0, topZ, true);
 
@@ -376,8 +396,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
     }
   }
 
-  // Single rounded outer ring + per-cell holes (holes must not touch — see socketLevels).
-  // This keeps corner radii on the top/bottom faces, including spacer rims.
+  // Outer ring + per-cell holes. Peanut notches go through the full plate height.
   addPolygonFace(mb, perimeter, topZ, topHoles, true);
   addPolygonFace(mb, perimeter, 0, bottomHoles, false);
 

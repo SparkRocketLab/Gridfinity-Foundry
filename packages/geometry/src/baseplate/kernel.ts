@@ -1,12 +1,16 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
 import {
+  PEANUT,
   normalizeBaseplateFeature,
   normalizeSpacers,
+  peanutHalfLengthMm,
+  peanutSlotsForSegment,
   segmentAssemblyOriginMm,
   spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh } from "./buildBaseplateMesh.js";
+import { buildPeanutMesh } from "./peanut.js";
 import type { EvaluationResult, GeometryKernel, MeshPreview } from "../types.js";
 
 function translateMesh(
@@ -48,6 +52,24 @@ function toPreview(
   };
 }
 
+function meshBoundsXY(mesh: {
+  positions: Float32Array;
+}): { minX: number; maxX: number; minY: number; maxY: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const x = mesh.positions[i]!;
+    const y = mesh.positions[i + 1]!;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, maxX, minY, maxY };
+}
+
 /** Evaluate baseplate features into triangle meshes (sync). */
 export function evaluateDocumentMeshes(
   document: StudioDocument,
@@ -81,6 +103,8 @@ export function evaluateDocumentMeshes(
         northMm: feature.spacerNorthMm,
       });
 
+      let peanutSlotTotal = 0;
+
       for (const segment of plan.segments) {
         const spacers = spacersForSegment(plan, segment, plateSpacers);
         const local = buildBaseplateMesh({
@@ -89,6 +113,7 @@ export function evaluateDocumentMeshes(
           profile: document.gridfinity,
           magnets: feature.magnets,
           screws: feature.screws,
+          interconnects: feature.interconnects,
           spacers,
         });
         const origin = segmentAssemblyOriginMm(
@@ -105,6 +130,70 @@ export function evaluateDocumentMeshes(
             role: "baseplate-segment",
           }),
         );
+
+        if (feature.interconnects) {
+          peanutSlotTotal += peanutSlotsForSegment(
+            segment.unitsX,
+            segment.unitsY,
+            document.gridfinity,
+            spacers,
+          ).length;
+        }
+      }
+
+      if (feature.interconnects && peanutSlotTotal > 0) {
+        const peanut = buildPeanutMesh();
+        const assembly = meshBoundsXY({
+          positions: (() => {
+            // Bounds of all baseplate segments so far for this feature.
+            const parts = meshPreview.filter(
+              (m) =>
+                m.role === "baseplate-segment" &&
+                m.id?.startsWith(`${feature.id}-`),
+            );
+            const merged = new Float32Array(
+              parts.reduce((n, m) => n + m.positions.length, 0),
+            );
+            let o = 0;
+            for (const m of parts) {
+              merged.set(m.positions, o);
+              o += m.positions.length;
+            }
+            return merged;
+          })(),
+        });
+
+        const peanutLen = peanutHalfLengthMm() * 2;
+        const pitchX = peanutLen + PEANUT.peanutGapMm;
+        const startX = assembly.maxX + PEANUT.stripGapMm + peanutLen / 2;
+        const startY = assembly.minY + peanutLen / 2;
+
+        // Pack peanuts in a row east of the plate; wrap into extra rows if needed.
+        const cols = Math.max(
+          1,
+          Math.ceil(Math.sqrt(peanutSlotTotal)),
+        );
+        for (let i = 0; i < peanutSlotTotal; i += 1) {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const placedPeanut = translateMesh(
+            peanut,
+            startX + col * pitchX,
+            startY + row * pitchX,
+          );
+          meshPreview.push(
+            toPreview(placedPeanut, {
+              id: `${feature.id}-peanut-${i}`,
+              label: `peanut-${i + 1}`,
+              role: "peanut",
+            }),
+          );
+        }
+
+        diagnostics.push({
+          message: `${peanutSlotTotal} peanut connector${peanutSlotTotal === 1 ? "" : "s"}`,
+          severity: "warning",
+        });
       }
 
       if (plan.segments.length > 1) {

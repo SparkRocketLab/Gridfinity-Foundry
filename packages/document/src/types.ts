@@ -98,6 +98,11 @@ export type Feature =
       magnets: boolean;
       /** M3 screw holes in the four corners of each grid unit. */
       screws: boolean;
+      /**
+       * Peanut interconnect receptacles at edge grid intersections, plus
+       * separately printed peanut keys beside the plate.
+       */
+      interconnects: boolean;
       /** When true, split the grid into segments that fit the build plate. */
       splitToBuildPlate: boolean;
       /** Build volume width (mm). Used when splitToBuildPlate is true. */

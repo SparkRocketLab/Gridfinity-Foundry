@@ -67,6 +67,7 @@ export function App() {
   const [depthSpacers, setDepthSpacers] = useState(false);
   const [magnets, setMagnets] = useState(false);
   const [screws, setScrews] = useState(false);
+  const [interconnects, setInterconnects] = useState(false);
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
@@ -156,6 +157,7 @@ export function App() {
             unitsY: clampUnitCount(rows),
             magnets,
             screws,
+            interconnects,
             splitToBuildPlate,
             buildPlateWidthMm: clampBuildPlateMm(buildPlateWidth),
             buildPlateDepthMm: clampBuildPlateMm(buildPlateDepth),
@@ -174,6 +176,7 @@ export function App() {
     rows,
     magnets,
     screws,
+    interconnects,
     splitToBuildPlate,
     buildPlateWidth,
     buildPlateDepth,
@@ -219,6 +222,7 @@ export function App() {
       setRows(base.unitsY);
       setMagnets(base.magnets);
       setScrews(base.magnets ? false : base.screws);
+      setInterconnects(base.interconnects === true);
       setSplitToBuildPlate(base.splitToBuildPlate);
       setBuildPlateWidth(base.buildPlateWidthMm);
       setBuildPlateDepth(base.buildPlateDepthMm);
@@ -517,6 +521,17 @@ export function App() {
                 </label>
               </>
             ) : null}
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={interconnects}
+                  onChange={(e) => setInterconnects(e.target.checked)}
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Interconnects</span>
+            </label>
             <label className="field toggle">
               <span className="toggle-control">
                 <input

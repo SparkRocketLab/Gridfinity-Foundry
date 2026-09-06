@@ -113,6 +113,7 @@ export type UpsertBaseplateOptions = {
   unitsY: number;
   magnets?: boolean;
   screws?: boolean;
+  interconnects?: boolean;
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
@@ -134,6 +135,8 @@ function resolveBaseplateOptions(
     unitsY: clampUnitCount(options.unitsY),
     magnets: options.magnets ?? existingPlate?.magnets ?? false,
     screws: options.screws ?? existingPlate?.screws ?? false,
+    interconnects:
+      options.interconnects ?? existingPlate?.interconnects ?? false,
     splitToBuildPlate:
       options.splitToBuildPlate ?? existingPlate?.splitToBuildPlate ?? false,
     buildPlateWidthMm: clampBuildPlateMm(
@@ -182,6 +185,7 @@ export type ConfigureBaseplateOptions = {
   unitsY: number;
   magnets?: boolean;
   screws?: boolean;
+  interconnects?: boolean;
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
@@ -213,6 +217,7 @@ export function configureBaseplateCommand(
             unitsY,
             magnets: options.magnets,
             screws: options.screws,
+            interconnects: options.interconnects,
             splitToBuildPlate: options.splitToBuildPlate,
             buildPlateWidthMm: options.buildPlateWidthMm,
             buildPlateDepthMm: options.buildPlateDepthMm,

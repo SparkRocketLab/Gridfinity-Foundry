@@ -49,3 +49,13 @@ export type {
   SplitBaseplateOptions,
   SplitBaseplatePlan,
 } from "./split.js";
+
+export {
+  PEANUT,
+  peanutCountForPlan,
+  peanutHalfLengthMm,
+  peanutSlotDepthMm,
+  peanutSlotLobeRadiusMm,
+  peanutSlotsForSegment,
+} from "./interconnect.js";
+export type { PeanutSlotSite, PlateEdge } from "./interconnect.js";
