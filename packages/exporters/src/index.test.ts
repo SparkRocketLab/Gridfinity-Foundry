@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { buildBaseplateMesh } from "@gridfinity-studio/geometry";
-import { baseplateStlFilename, exportModel } from "./index.js";
+import {
+  baseplateExportFilename,
+  baseplateStlFilename,
+  exportModel,
+} from "./index.js";
 
 describe("exportModel stl", () => {
   it("writes a binary STL with the triangle count header", async () => {
@@ -55,6 +59,63 @@ describe("exportModel stl", () => {
         ],
       },
       "stl",
+      { filename: "baseplate-2x1-42mm.zip" },
+    );
+
+    expect(result.mimeType).toBe("application/zip");
+    expect(result.filename).toBe("baseplate-2x1-42mm.zip");
+    expect(result.bytes.byteLength).toBeGreaterThan(100);
+  });
+});
+
+describe("exportModel step", () => {
+  it("writes a STEP file for a single mesh", async () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [{ ...mesh, label: "segment-0-0-1x1" }],
+      },
+      "step",
+      { filename: baseplateExportFilename(1, 1, 42, false, "step") },
+    );
+
+    expect(result.filename).toBe("baseplate-1x1-42mm.step");
+    expect(result.mimeType).toBe("application/step");
+    const text = new TextDecoder().decode(result.bytes);
+    expect(text).toContain("ISO-10303-21;");
+    expect(text).toContain("MANIFOLD_SOLID_BREP");
+    expect(text).toContain("END-ISO-10303-21;");
+  });
+
+  it("zips multiple meshes into separate STEP files", async () => {
+    const a = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const b = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          { ...a, label: "segment-0-0-1x1", role: "baseplate-segment" },
+          { ...b, label: "peanut-1", role: "peanut" },
+        ],
+      },
+      "step",
       { filename: "baseplate-2x1-42mm.zip" },
     );
 

@@ -360,6 +360,58 @@ body {
   color: var(--accent);
 }
 
+.export-menu {
+  position: relative;
+}
+
+.export-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.export-caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  opacity: 0.9;
+}
+
+.export-dropdown {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 20;
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  box-shadow: 0 8px 20px rgba(28, 31, 38, 0.12);
+  overflow: hidden;
+}
+
+.export-dropdown button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.55rem 0.85rem;
+  white-space: nowrap;
+}
+
+.export-dropdown button + button {
+  border-top: 1px solid var(--line);
+}
+
+.export-dropdown button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 button {
   font: inherit;
   cursor: pointer;

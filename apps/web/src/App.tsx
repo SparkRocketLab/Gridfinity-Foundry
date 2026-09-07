@@ -101,6 +101,8 @@ export function App() {
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,18 +301,20 @@ export function App() {
     setMm(displayToMm(displayValue, lengthUnit));
   };
 
-  const download = async () => {
+  const download = async (format: "stl" | "step") => {
     if (!evaluation || !plate || plate.kind !== "baseplate") {
       return;
     }
+    setExportOpen(false);
     try {
       const multi = evaluation.meshPreview.length > 1;
-      const file = await exportModel(evaluation, "stl", {
+      const file = await exportModel(evaluation, format, {
         filename: baseplateExportFilename(
           plate.unitsX,
           plate.unitsY,
           doc.gridfinity.gridSizeMm,
           multi,
+          format,
         ),
         splitZip: multi,
       });
@@ -328,10 +332,30 @@ export function App() {
     }
   };
 
-  const multiPart =
-    (evaluation?.meshPreview.length ?? 0) > 1 ||
-    (plan != null && plan.segments.length > 1);
-  const downloadLabel = multiPart ? "Download ZIP" : "Download STL";
+  useEffect(() => {
+    if (!exportOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(event.target as Node)
+      ) {
+        setExportOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exportOpen]);
 
   const formatPair = (aMm: number, bMm: number, digits = 1) => {
     const a = mmToDisplay(aMm, lengthUnit);
@@ -374,14 +398,37 @@ export function App() {
           <button type="button" onClick={undo} disabled={!session.CanUndo}>
             Undo
           </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void download()}
-            disabled={!evaluation?.meshPreview.length}
-          >
-            {downloadLabel}
-          </button>
+          <div className="export-menu" ref={exportMenuRef}>
+            <button
+              type="button"
+              className="primary export-trigger"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              disabled={!evaluation?.meshPreview.length}
+              onClick={() => setExportOpen((open) => !open)}
+            >
+              Export
+              <span className="export-caret" aria-hidden="true" />
+            </button>
+            {exportOpen ? (
+              <div className="export-dropdown" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void download("stl")}
+                >
+                  STL
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void download("step")}
+                >
+                  STEP
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
 

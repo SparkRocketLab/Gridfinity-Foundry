@@ -88,8 +88,8 @@ function pocketRing(
 
 /**
  * Ultralight socket outline: full-thickness corners, thinned mid-span walls.
- * The thin cutout is the middle 30% of each side; both ends use the same
- * straight bevel into full corner thickness.
+ * The thin cutout is the middle 30% of each side, taken straight across, with
+ * matching 45° chamfers at both ends (corner fillets stay untouched).
  * Topology is fixed so consecutive profile levels loft cleanly.
  */
 export function ultralightPocketRing(
@@ -100,9 +100,9 @@ export function ultralightPocketRing(
   midInset: number,
   z: number,
   segmentsPerCorner = 5,
-  filletSegments = 4,
   thinSegments = 4,
-  shoulderSegments = 2,
+  shoulderSegments = 3,
+  chamferSegments = 3,
 ): Vec3[] {
   const half = pitch / 2;
   const cInset = Math.max(cornerInset, 0);
@@ -161,6 +161,9 @@ export function ultralightPocketRing(
   ];
 
   const bump = hm - hc;
+  // Shoulders + entry chamfer + thin + exit chamfer.
+  const midPointCount =
+    shoulderSegments * 2 + (chamferSegments + 1) * 2 + thinSegments;
 
   const pushLocal = (
     startX: number,
@@ -197,41 +200,38 @@ export function ultralightPocketRing(
     const startY = cy + corner.oy + r * Math.sin(corner.start + Math.PI / 2);
     const span = corner.span;
     const thinTarget = span * thinFrac;
-    let filletR = bump > 1e-6 ? bump : 0;
+    let chamfer = bump > 1e-6 ? bump : 0;
     let shoulder = (span - thinTarget) / 2;
-    if (filletR > 0 && shoulder < filletR + 0.05) {
-      shoulder = filletR + 0.05;
+    if (chamfer > 0 && shoulder < chamfer + 0.05) {
+      shoulder = chamfer + 0.05;
     }
     let thinLen = span - 2 * shoulder;
     if (thinLen < span * 0.1) {
       thinLen = span * 0.1;
       shoulder = (span - thinLen) / 2;
-      filletR = Math.min(filletR, Math.max(shoulder - 0.05, 0));
+      chamfer = Math.min(chamfer, Math.max(shoulder - 0.05, 0));
     }
 
-    const midPointCount =
-      shoulderSegments * 2 + (filletSegments + 1) * 2 + thinSegments;
-
-    // Fixed point count even when bump is 0 (top profile) so lofts stay aligned.
-    if (filletR < 1e-4) {
+    // When there is no mid-span step (top profile), keep points on the flat edge.
+    if (chamfer < 1e-4) {
       for (let i = 1; i <= midPointCount; i += 1) {
         pushLocal(startX, startY, tx, ty, nx, ny, (span * i) / (midPointCount + 1), 0);
       }
       continue;
     }
 
-    const a0 = shoulder; // thin starts (along)
-    const a1 = shoulder + thinLen; // thin ends
+    const a0 = shoulder;
+    const a1 = shoulder + thinLen;
 
-    // Shoulder before entry bevel (exclude along=0; corner already emitted).
+    // Full-thickness shoulder up to the chamfer.
     for (let i = 1; i <= shoulderSegments; i += 1) {
-      const along = ((a0 - filletR) * i) / (shoulderSegments + 1);
+      const along = ((a0 - chamfer) * i) / (shoulderSegments + 1);
       pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
     }
 
-    // Entry bevel: straight chamfer (full → thin). Same on every side.
-    for (let i = 0; i <= filletSegments; i += 1) {
-      const t = i / filletSegments;
+    // Entry chamfer: straight 45° (full → thin).
+    for (let i = 0; i <= chamferSegments; i += 1) {
+      const t = i / chamferSegments;
       pushLocal(
         startX,
         startY,
@@ -239,20 +239,20 @@ export function ultralightPocketRing(
         ty,
         nx,
         ny,
-        a0 - filletR + filletR * t,
+        a0 - chamfer + chamfer * t,
         bump * t,
       );
     }
 
-    // Thin plateau at full step depth.
+    // Thin section straight across the middle.
     for (let i = 1; i <= thinSegments; i += 1) {
       const along = a0 + (thinLen * i) / (thinSegments + 1);
       pushLocal(startX, startY, tx, ty, nx, ny, along, bump);
     }
 
-    // Exit bevel: matching straight chamfer (thin → full).
-    for (let i = 0; i <= filletSegments; i += 1) {
-      const t = i / filletSegments;
+    // Exit chamfer: matching 45° (thin → full).
+    for (let i = 0; i <= chamferSegments; i += 1) {
+      const t = i / chamferSegments;
       pushLocal(
         startX,
         startY,
@@ -260,17 +260,15 @@ export function ultralightPocketRing(
         ty,
         nx,
         ny,
-        a1 + filletR * t,
+        a1 + chamfer * t,
         bump * (1 - t),
       );
     }
 
-    // Shoulder after exit bevel (exclude along=span; next corner owns it).
+    // Full-thickness shoulder to the next corner.
     for (let i = 1; i <= shoulderSegments; i += 1) {
       const along =
-        a1 +
-        filletR +
-        ((span - (a1 + filletR)) * i) / (shoulderSegments + 1);
+        a1 + chamfer + ((span - (a1 + chamfer)) * i) / (shoulderSegments + 1);
       pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
     }
   }
