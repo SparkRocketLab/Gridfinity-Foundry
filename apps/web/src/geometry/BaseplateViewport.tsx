@@ -1,8 +1,48 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { OrbitControls as ThreeOrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MeshPreview } from "@gridfinity-studio/geometry";
+import { ViewportOrientation } from "./ViewportOrientation";
+import {
+  HOME_VIEW_ID,
+  cameraPoseForView,
+  cameraQuaternionLookingAt,
+  type CameraOrientationState,
+  type ViewCommand,
+  type ViewId,
+} from "./viewportViews";
+import { MM_PER_INCH } from "../units";
+
+function ViewportGrid() {
+  const geometry = useMemo(() => {
+    const extentIn = 48;
+    const extent = extentIn * MM_PER_INCH;
+    const positions: number[] = [];
+    for (let i = -extentIn; i <= extentIn; i += 1) {
+      const t = i * MM_PER_INCH;
+      positions.push(-extent, t, 0, extent, t, 0);
+      positions.push(t, -extent, 0, t, extent, 0);
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    return geom;
+  }, []);
+
+  useLayoutEffect(() => () => geometry.dispose(), [geometry]);
+
+  return (
+    <lineSegments geometry={geometry} frustumCulled={false} position={[0, 0, -0.15]}>
+      <lineBasicMaterial
+        color="#3b82f6"
+        transparent
+        opacity={0.45}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </lineSegments>
+  );
+}
 
 function PreviewMesh({ mesh }: { mesh: MeshPreview }) {
   const geom = useMemo(() => {
@@ -60,10 +100,104 @@ function computeMeshesBox(meshes: MeshPreview[]): THREE.Box3 {
   return box;
 }
 
-function CameraRig({ meshes }: { meshes: MeshPreview[] }) {
+function fitDistance(
+  camera: THREE.Camera,
+  viewSize: { width: number; height: number },
+  radius: number,
+): number {
+  const persp = camera as THREE.PerspectiveCamera;
+  const aspect = Math.max(viewSize.width / Math.max(viewSize.height, 1), 0.1);
+  const vFov = THREE.MathUtils.degToRad(persp.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+  const fitFov = Math.min(vFov, hFov);
+  return (radius / Math.sin(fitFov / 2)) * 1.15;
+}
+
+function meshFitKey(meshes: MeshPreview[]): string {
+  return meshes.map((m) => `${m.positions.length}:${m.indices?.length ?? 0}`).join("|");
+}
+
+type CameraTween = {
+  start: number;
+  duration: number;
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromQuat: THREE.Quaternion;
+  toQuat: THREE.Quaternion;
+  fromUp: THREE.Vector3;
+  toUp: THREE.Vector3;
+  target: THREE.Vector3;
+};
+
+function beginTween(
+  camera: THREE.Camera,
+  position: THREE.Vector3,
+  up: THREE.Vector3,
+  target: THREE.Vector3,
+  duration = 280,
+): CameraTween {
+  return {
+    start: performance.now(),
+    duration,
+    fromPos: camera.position.clone(),
+    toPos: position.clone(),
+    fromQuat: camera.quaternion.clone(),
+    toQuat: cameraQuaternionLookingAt(position, target, up),
+    fromUp: camera.up.clone(),
+    toUp: up.clone(),
+    target: target.clone(),
+  };
+}
+
+function applyTweenFrame(
+  camera: THREE.Camera,
+  controls: ThreeOrbitControls,
+  tween: CameraTween,
+  now: number,
+): boolean {
+  const t = Math.min((now - tween.start) / tween.duration, 1);
+  const k = t * t * (3 - 2 * t);
+  camera.position.lerpVectors(tween.fromPos, tween.toPos, k);
+  camera.up.lerpVectors(tween.fromUp, tween.toUp, k).normalize();
+  camera.quaternion.slerpQuaternions(tween.fromQuat, tween.toQuat, k);
+  controls.target.copy(tween.target);
+  if (t < 1) {
+    return true;
+  }
+  camera.position.copy(tween.toPos);
+  camera.up.copy(tween.toUp);
+  camera.quaternion.copy(tween.toQuat);
+  controls.enabled = true;
+  controls.update();
+  return false;
+}
+
+function syncOrientation(
+  camera: THREE.Camera,
+  controls: ThreeOrbitControls,
+  state: CameraOrientationState,
+) {
+  state.quaternion.copy(camera.quaternion);
+  state.direction.copy(camera.position).sub(controls.target);
+  if (state.direction.lengthSq() > 1e-8) {
+    state.direction.normalize();
+  }
+}
+
+function CameraRig({
+  meshes,
+  viewCommand,
+  cameraState,
+}: {
+  meshes: MeshPreview[];
+  viewCommand: ViewCommand | null;
+  cameraState: CameraOrientationState;
+}) {
   const { camera, gl, size: viewSize } = useThree();
   const controlsRef = useRef<ThreeOrbitControls | null>(null);
   const fittedKey = useRef("");
+  const appliedNonce = useRef(0);
+  const tweenRef = useRef<CameraTween | null>(null);
 
   useLayoutEffect(() => {
     camera.up.set(0, 0, 1);
@@ -83,12 +217,11 @@ function CameraRig({ meshes }: { meshes: MeshPreview[] }) {
     if (meshes.length === 0 || !controlsRef.current) {
       return;
     }
+    if (viewSize.width < 2 || viewSize.height < 2) {
+      return;
+    }
 
-    const key = [
-      viewSize.width,
-      viewSize.height,
-      ...meshes.map((m) => `${m.positions.length}:${m.indices?.length ?? 0}`),
-    ].join("|");
+    const key = meshFitKey(meshes);
     if (key === fittedKey.current) {
       return;
     }
@@ -101,32 +234,73 @@ function CameraRig({ meshes }: { meshes: MeshPreview[] }) {
 
     const center = new THREE.Vector3();
     box.getCenter(center);
-
     const sphere = new THREE.Sphere();
     box.getBoundingSphere(sphere);
+    const distance = fitDistance(camera, viewSize, sphere.radius);
+    const pose = cameraPoseForView(HOME_VIEW_ID, center, distance);
 
-    const persp = camera as THREE.PerspectiveCamera;
-    const aspect = Math.max(viewSize.width / Math.max(viewSize.height, 1), 0.1);
-    const vFov = THREE.MathUtils.degToRad(persp.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-    const fitFov = Math.min(vFov, hFov);
-    const distance =
-      (sphere.radius / Math.sin(fitFov / 2)) * 1.15;
-
-    // Isometric-from-above (Z-up): 45° yaw, ~35.26° elevation.
-    const isoDir = new THREE.Vector3(1, -1, 1).normalize();
-    camera.position.copy(center).addScaledVector(isoDir, distance);
+    camera.up.copy(pose.up);
+    camera.position.copy(pose.position);
     camera.near = Math.max(distance / 200, 0.1);
     camera.far = Math.max(distance * 20, 5000);
     camera.lookAt(center);
     camera.updateProjectionMatrix();
 
+    tweenRef.current = null;
+    controlsRef.current.enabled = true;
     controlsRef.current.target.copy(center);
     controlsRef.current.update();
   }, [camera, meshes, viewSize.height, viewSize.width]);
 
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    if (!viewCommand || !controls || viewCommand.nonce === appliedNonce.current) {
+      return;
+    }
+    appliedNonce.current = viewCommand.nonce;
+
+    const target = controls.target.clone();
+    const currentDistance = Math.max(camera.position.distanceTo(target), 1);
+
+    if (viewCommand.type === "home") {
+      const box = computeMeshesBox(meshes);
+      const center = new THREE.Vector3();
+      let distance = currentDistance;
+      if (!box.isEmpty()) {
+        box.getCenter(center);
+        const sphere = new THREE.Sphere();
+        box.getBoundingSphere(sphere);
+        distance = fitDistance(camera, viewSize, sphere.radius);
+        camera.near = Math.max(distance / 200, 0.1);
+        camera.far = Math.max(distance * 20, 5000);
+        camera.updateProjectionMatrix();
+      }
+      const pose = cameraPoseForView(HOME_VIEW_ID, center, distance);
+      controls.enabled = false;
+      tweenRef.current = beginTween(camera, pose.position, pose.up, center);
+      return;
+    }
+
+    const pose = cameraPoseForView(viewCommand.viewId, target, currentDistance);
+    controls.enabled = false;
+    tweenRef.current = beginTween(camera, pose.position, pose.up, target);
+  }, [camera, meshes, viewCommand, viewSize]);
+
   useFrame(() => {
-    controlsRef.current?.update();
+    const controls = controlsRef.current;
+    if (!controls) {
+      return;
+    }
+    const tween = tweenRef.current;
+    if (tween) {
+      const running = applyTweenFrame(camera, controls, tween, performance.now());
+      if (!running) {
+        tweenRef.current = null;
+      }
+    } else {
+      controls.update();
+    }
+    syncOrientation(camera, controls, cameraState);
   });
 
   return null;
@@ -137,6 +311,27 @@ export function BaseplateViewport({
 }: {
   meshes: MeshPreview[];
 }) {
+  const [viewCommand, setViewCommand] = useState<ViewCommand | null>(null);
+  const cameraStateRef = useRef<CameraOrientationState>({
+    quaternion: new THREE.Quaternion(),
+    direction: new THREE.Vector3(1, -1, 1).normalize(),
+  });
+
+  const requestHome = useCallback(() => {
+    setViewCommand((current) => ({
+      nonce: (current?.nonce ?? 0) + 1,
+      type: "home",
+    }));
+  }, []);
+
+  const requestView = useCallback((viewId: ViewId) => {
+    setViewCommand((current) => ({
+      nonce: (current?.nonce ?? 0) + 1,
+      type: "preset",
+      viewId,
+    }));
+  }, []);
+
   return (
     <div className="viewport">
       <Canvas
@@ -149,15 +344,26 @@ export function BaseplateViewport({
         }}
         gl={{ antialias: true }}
       >
-        <color attach="background" args={["#2a3038"]} />
-        <ambientLight intensity={0.55} />
-        <directionalLight position={[60, -40, 120]} intensity={1.15} />
-        <directionalLight position={[-50, 70, 40]} intensity={0.4} />
+        <color attach="background" args={["#e8eef4"]} />
+        <ambientLight intensity={0.82} />
+        <hemisphereLight color="#f8fbff" groundColor="#c5ccd6" intensity={0.45} />
+        <directionalLight position={[60, -40, 120]} intensity={0.95} />
+        <directionalLight position={[-50, 70, 40]} intensity={0.28} />
+        <ViewportGrid />
         {meshes.map((mesh, index) => (
           <PreviewMesh key={index} mesh={mesh} />
         ))}
-        <CameraRig meshes={meshes} />
+        <CameraRig
+          meshes={meshes}
+          viewCommand={viewCommand}
+          cameraState={cameraStateRef.current}
+        />
       </Canvas>
+      <ViewportOrientation
+        cameraStateRef={cameraStateRef}
+        onHome={requestHome}
+        onSelectView={requestView}
+      />
     </div>
   );
 }

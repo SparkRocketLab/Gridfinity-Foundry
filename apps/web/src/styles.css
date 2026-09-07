@@ -10,7 +10,7 @@
   --danger: #c23b2a;
   --line: rgba(28, 31, 38, 0.12);
   --dock: #f7f8fa;
-  --stage: #2a3038;
+  --stage: #e8eef4;
   --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --font-body: "Source Sans 3", "Segoe UI", sans-serif;
   --dock-width: 312px;
@@ -113,6 +113,165 @@ body {
   width: 100% !important;
   height: 100% !important;
   display: block;
+}
+
+.viewport-view-bar {
+  position: absolute;
+  top: 0.7rem;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viewport-orientation {
+  position: absolute;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  z-index: 3;
+  pointer-events: none;
+  user-select: none;
+}
+
+.view-menu {
+  position: relative;
+  pointer-events: auto;
+}
+
+.view-menu-buttons {
+  display: flex;
+  align-items: stretch;
+  gap: 0.3rem;
+}
+
+.view-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  padding: 0.4rem 0;
+  background: color-mix(in srgb, #fff 92%, transparent);
+  box-shadow: 0 6px 16px rgba(16, 18, 22, 0.22);
+}
+
+.view-home-icon {
+  display: block;
+}
+
+.view-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: color-mix(in srgb, #fff 92%, transparent);
+  box-shadow: 0 6px 16px rgba(16, 18, 22, 0.22);
+}
+
+.view-menu-dropdown {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 0.35rem);
+  transform: translateX(-50%);
+  z-index: 20;
+  min-width: 15.5rem;
+  max-height: min(24rem, calc(100vh - 9rem));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  box-shadow: 0 8px 20px rgba(28, 31, 38, 0.16);
+}
+
+.view-menu-heading {
+  margin: 0;
+  padding: 0.45rem 0.85rem 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.view-menu-dropdown .view-menu-heading:not(:first-child) {
+  border-top: 1px solid var(--line);
+  margin-top: 0.1rem;
+  padding-top: 0.5rem;
+}
+
+.view-menu-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.55rem 0.95rem;
+  white-space: nowrap;
+}
+
+.view-menu-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.view-menu-dropdown button + button {
+  border-top: 1px solid var(--line);
+}
+
+.view-menu-dropdown button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.viewport-axes {
+  pointer-events: auto;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 4px 10px rgba(12, 14, 18, 0.35));
+}
+
+.viewport-axes-well {
+  fill: color-mix(in srgb, #fff 72%, transparent);
+  stroke: color-mix(in srgb, #1c1f26 14%, transparent);
+  stroke-width: 1;
+}
+
+.viewport-axes-label {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: #1a1e24;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.viewport-axes-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.viewport-axes-hit:hover {
+  fill: color-mix(in srgb, #fff 16%, transparent);
+}
+
+.viewport-axes-hit:focus {
+  outline: none;
+}
+
+.viewport-axes-hit:focus-visible {
+  fill: color-mix(in srgb, #fff 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .dock {
