@@ -32,6 +32,26 @@ describe("ultralightPocketRing", () => {
     expect(midNorth.y).toBeGreaterThan(21 + (21 - cornerInset));
     expect(midNorth.y).toBeCloseTo(21 + (21 - midInset), 0);
   });
+
+  it("mirrors the same chamfer profile on both ends of each side", () => {
+    const pitch = 42;
+    const cx = 21;
+    const cy = 21;
+    const ring = ultralightPocketRing(cx, cy, pitch, 2.65, 0.4, 0);
+    const hc = pitch / 2 - 2.65;
+
+    const north = ring
+      .filter((p) => p.y > cy + hc - 0.01)
+      .sort((a, b) => a.x - b.x);
+    expect(north.length).toBeGreaterThan(4);
+
+    for (let i = 0; i < north.length; i += 1) {
+      const a = north[i]!;
+      const b = north[north.length - 1 - i]!;
+      expect(a.y).toBeCloseTo(b.y, 6);
+      expect(a.x - cx).toBeCloseTo(-(b.x - cx), 6);
+    }
+  });
 });
 
 describe("buildBaseplateMesh", () => {
@@ -632,6 +652,35 @@ describe("evaluateDocumentMeshes", () => {
     });
     expect(ultra.indices.length).toBeGreaterThan(plain.indices.length);
     expect(ultra.positions.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the ultralight top rim full width at mid-span", () => {
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const topZ = GRIDFINITY.socketHeightMm;
+    const topInset = GRIDFINITY.binClearanceMm / 2;
+    const targetMid = GRIDFINITY.ultralightWallMm / 2;
+    const midInset = Math.min(topInset, targetMid);
+    expect(midInset).toBe(topInset);
+
+    const ring = ultralightPocketRing(
+      pitch / 2,
+      pitch / 2,
+      pitch,
+      topInset,
+      midInset,
+      topZ,
+    );
+    const midNorth = ring.reduce((best, p) =>
+      Math.abs(p.x - pitch / 2) < Math.abs(best.x - pitch / 2) && p.y > pitch / 2
+        ? p
+        : best,
+    );
+    const cornerNorth = ring.reduce((best, p) =>
+      p.y > best.y ? p : best,
+    );
+    // Top mid matches the corner opening — full-width rim, no extra notch.
+    expect(midNorth.y).toBeCloseTo(cornerNorth.y, 1);
+    expect(midNorth.y).toBeCloseTo(pitch / 2 + (pitch / 2 - topInset), 1);
   });
 
   it("keeps sockets open on split segments that inherit edge spacers", () => {

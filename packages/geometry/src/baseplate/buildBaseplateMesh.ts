@@ -88,9 +88,8 @@ function pocketRing(
 
 /**
  * Ultralight socket outline: full-thickness corners, thinned mid-span walls.
- * The thin cutout is the middle 30% of each side, taken straight across, with
- * matching 45° chamfers at both ends (corner fillets stay untouched).
- * Topology is fixed so consecutive profile levels loft cleanly.
+ * Middle 30% of each side is thin; both ends are mirrored 45° chamfers
+ * (along-run = step depth). Corner fillets stay untouched.
  */
 export function ultralightPocketRing(
   cx: number,
@@ -100,9 +99,8 @@ export function ultralightPocketRing(
   midInset: number,
   z: number,
   segmentsPerCorner = 5,
-  thinSegments = 4,
-  shoulderSegments = 3,
-  chamferSegments = 3,
+  thinSegments = 3,
+  shoulderSegments = 2,
 ): Vec3[] {
   const half = pitch / 2;
   const cInset = Math.max(cornerInset, 0);
@@ -113,7 +111,12 @@ export function ultralightPocketRing(
     Math.max(GRIDFINITY.socketCornerRadiusMm - cInset, 0.1),
     hc - 0.05,
   );
+  const bump = hm - hc;
   const thinFrac = 0.3;
+  const layoutBump =
+    GRIDFINITY.socketBigTaperMm +
+    GRIDFINITY.binClearanceMm / 2 -
+    GRIDFINITY.ultralightWallMm / 2;
 
   const points: Vec3[] = [];
 
@@ -160,28 +163,6 @@ export function ultralightPocketRing(
     },
   ];
 
-  const bump = hm - hc;
-  // Shoulders + entry chamfer + thin + exit chamfer.
-  const midPointCount =
-    shoulderSegments * 2 + (chamferSegments + 1) * 2 + thinSegments;
-
-  const pushLocal = (
-    startX: number,
-    startY: number,
-    tx: number,
-    ty: number,
-    nx: number,
-    ny: number,
-    along: number,
-    out: number,
-  ) => {
-    points.push({
-      x: startX + tx * along + nx * out,
-      y: startY + ty * along + ny * out,
-      z,
-    });
-  };
-
   for (const corner of corners) {
     for (let s = 0; s <= segmentsPerCorner; s += 1) {
       const t = corner.start + (s / segmentsPerCorner) * (Math.PI / 2);
@@ -199,77 +180,43 @@ export function ultralightPocketRing(
     const startX = cx + corner.ox + r * Math.cos(corner.start + Math.PI / 2);
     const startY = cy + corner.oy + r * Math.sin(corner.start + Math.PI / 2);
     const span = corner.span;
-    const thinTarget = span * thinFrac;
-    let chamfer = bump > 1e-6 ? bump : 0;
-    let shoulder = (span - thinTarget) / 2;
-    if (chamfer > 0 && shoulder < chamfer + 0.05) {
-      shoulder = chamfer + 0.05;
-    }
-    let thinLen = span - 2 * shoulder;
-    if (thinLen < span * 0.1) {
-      thinLen = span * 0.1;
-      shoulder = (span - thinLen) / 2;
-      chamfer = Math.min(chamfer, Math.max(shoulder - 0.05, 0));
-    }
 
-    // When there is no mid-span step (top profile), keep points on the flat edge.
-    if (chamfer < 1e-4) {
-      for (let i = 1; i <= midPointCount; i += 1) {
-        pushLocal(startX, startY, tx, ty, nx, ny, (span * i) / (midPointCount + 1), 0);
-      }
-      continue;
-    }
+    const push = (along: number, out: number) => {
+      points.push({
+        x: startX + tx * along + nx * out,
+        y: startY + ty * along + ny * out,
+        z,
+      });
+    };
 
-    const a0 = shoulder;
-    const a1 = shoulder + thinLen;
+    const thinLen = span * thinFrac;
+    const thinStart = (span - thinLen) / 2;
+    // True 45° while thinned; fixed run when flat so loft point counts match.
+    const chamfer = Math.min(bump > 1e-6 ? bump : layoutBump, thinStart);
 
-    // Full-thickness shoulder up to the chamfer.
+    const halfPts: Array<{ along: number; out: number }> = [];
     for (let i = 1; i <= shoulderSegments; i += 1) {
-      const along = ((a0 - chamfer) * i) / (shoulderSegments + 1);
-      pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
+      halfPts.push({
+        along: ((thinStart - chamfer) * i) / (shoulderSegments + 1),
+        out: 0,
+      });
     }
-
-    // Entry chamfer: straight 45° (full → thin).
-    for (let i = 0; i <= chamferSegments; i += 1) {
-      const t = i / chamferSegments;
-      pushLocal(
-        startX,
-        startY,
-        tx,
-        ty,
-        nx,
-        ny,
-        a0 - chamfer + chamfer * t,
-        bump * t,
-      );
-    }
-
-    // Thin section straight across the middle.
+    halfPts.push({ along: thinStart - chamfer, out: 0 });
+    halfPts.push({ along: thinStart, out: bump });
     for (let i = 1; i <= thinSegments; i += 1) {
-      const along = a0 + (thinLen * i) / (thinSegments + 1);
-      pushLocal(startX, startY, tx, ty, nx, ny, along, bump);
+      const along = thinStart + (thinLen * i) / (thinSegments + 1);
+      if (along < span / 2 - 1e-9) {
+        halfPts.push({ along, out: bump });
+      }
     }
+    halfPts.push({ along: span / 2, out: bump });
 
-    // Exit chamfer: matching 45° (thin → full).
-    for (let i = 0; i <= chamferSegments; i += 1) {
-      const t = i / chamferSegments;
-      pushLocal(
-        startX,
-        startY,
-        tx,
-        ty,
-        nx,
-        ny,
-        a1 + chamfer * t,
-        bump * (1 - t),
-      );
+    for (const p of halfPts) {
+      push(p.along, p.out);
     }
-
-    // Full-thickness shoulder to the next corner.
-    for (let i = 1; i <= shoulderSegments; i += 1) {
-      const along =
-        a1 + chamfer + ((span - (a1 + chamfer)) * i) / (shoulderSegments + 1);
-      pushLocal(startX, startY, tx, ty, nx, ny, along, 0);
+    for (let i = halfPts.length - 2; i >= 0; i -= 1) {
+      const p = halfPts[i]!;
+      push(span - p.along, p.out);
     }
   }
 
@@ -289,6 +236,46 @@ function socketPocketRing(
   }
   const midInset = Math.min(inset, GRIDFINITY.ultralightWallMm / 2);
   return ultralightPocketRing(cx, cy, pitch, inset, midInset, z);
+}
+
+/** Rings for ultralight: cutout continues through the upper 45°, then full top. */
+function ultralightSocketRings(
+  cx: number,
+  cy: number,
+  pitch: number,
+  levels: ProfileLevel[],
+  taperSteps = 6,
+): Vec3[][] {
+  const wall = levels[0]!;
+  const taperBottom = levels[1]!;
+  const taperTop = levels[2]!;
+  const top = levels[3]!;
+  const targetMid = GRIDFINITY.ultralightWallMm / 2;
+  const rings: Vec3[][] = [
+    ultralightPocketRing(cx, cy, pitch, wall.insetMm, targetMid, wall.z),
+    ultralightPocketRing(
+      cx,
+      cy,
+      pitch,
+      wall.insetMm,
+      targetMid,
+      taperBottom.z,
+    ),
+  ];
+
+  for (let i = 1; i <= taperSteps; i += 1) {
+    const t = i / taperSteps;
+    const inset = wall.insetMm + (taperTop.insetMm - wall.insetMm) * t;
+    const z = taperBottom.z + (taperTop.z - taperBottom.z) * t;
+    const mid = Math.min(inset, targetMid);
+    rings.push(ultralightPocketRing(cx, cy, pitch, inset, mid, z));
+  }
+
+  // Top face: full rim width (mid matches corner inset).
+  rings.push(
+    ultralightPocketRing(cx, cy, pitch, top.insetMm, top.insetMm, top.z),
+  );
+  return rings;
 }
 
 function addPolygonFace(
@@ -548,12 +535,13 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   addVerticalWalls(mb, perimeter, 0, topZ, true);
 
-  const levels = socketLevels(GRIDFINITY.socketHeightMm, GRIDFINITY.binClearanceMm).map(
-    (level) => ({
-      ...level,
-      z: level.z + padHeight,
-    }),
-  );
+  const levels = socketLevels(
+    GRIDFINITY.socketHeightMm,
+    GRIDFINITY.binClearanceMm,
+  ).map((level) => ({
+    ...level,
+    z: level.z + padHeight,
+  }));
   const topHoles: Vec3[][] = [];
   const bottomHoles: Vec3[][] = [];
   const holeOffsets = magnetCentersInCell(profile);
@@ -563,9 +551,11 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
       const { x: cx0, y: cy0 } = cellCenterMm(col, row, profile);
       const cx = cx0 + spacers.westMm;
       const cy = cy0 + spacers.southMm;
-      const rings = levels.map((level) =>
-        socketPocketRing(cx, cy, pitch, level.insetMm, level.z, ultralight),
-      );
+      const rings = ultralight
+        ? ultralightSocketRings(cx, cy, pitch, levels)
+        : levels.map((level) =>
+            socketPocketRing(cx, cy, pitch, level.insetMm, level.z, false),
+          );
 
       // Open through the pad layer under the socket (same throat as socket bottom).
       if (padHeight > 0) {
