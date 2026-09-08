@@ -19,6 +19,7 @@
     "@gridfinity-studio/packing": "0.1.0",
     "@gridfinity-studio/vision": "0.1.0",
     "@react-three/fiber": "^9.1.2",
+    "heic2any": "^0.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.174.0"

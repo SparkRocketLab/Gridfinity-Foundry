@@ -1,0 +1,1455 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  DocumentSession,
+  autosizeInsertBinCommand,
+  deleteToolCommand,
+  prepareInsertLayoutCommand,
+  setAllToolsPocketDepthCommand,
+  setInsertPocketOffsetCommand,
+  setToolNameCommand,
+  setToolOutlinesCommand,
+  setToolTransformCommand,
+  setTraceOffsetCommand,
+  syncCavitiesCommand,
+  upsertAssetCommand,
+  upsertCalibrationCommand,
+  upsertToolCommand,
+} from "@gridfinity-studio/app-core";
+import {
+  createEmptyDocument,
+  createEntityId,
+  findLayoutOutlineIssues,
+  findTraceOutlineIssues,
+  identityTransform2D,
+  insertPointOnNearestOutline,
+  invertTransform2D,
+  migratePhotoToolsToImageSpace,
+  removeOutlinePoint,
+  toolInWorldSpace,
+  type Calibration,
+  type Polygon,
+  type Tool,
+  type ToolOutlineIssue,
+  type Transform2D,
+  type Vec2,
+} from "@gridfinity-studio/document";
+import { insertExportFilename, exportModel } from "@gridfinity-studio/exporters";
+import type { EvaluationResult } from "@gridfinity-studio/geometry";
+import {
+  INSERT_POCKET_DEPTH_DEFAULT_MM,
+  INSERT_POCKET_OFFSET_DEFAULT_MM,
+  TRACE_OFFSET_LEVELS,
+  buildBinShellFeature,
+  footprintMm,
+  insertHeightFromPocketing,
+  maxPocketDepthMm,
+  traceOffsetLevelFromMm,
+  traceOffsetMm,
+} from "@gridfinity-studio/gridfinity";
+import {
+  applyHomography,
+  computeHomography,
+  createVisionBackend,
+  detectPaperCorners,
+  detectToolsOnPaper,
+  clampPointToImage,
+  paperPreset,
+  paperWorldCorners,
+  type PaperPresetId,
+} from "@gridfinity-studio/vision";
+import { createStudioGeometryKernel } from "../../geometry/createKernel";
+import { saveProject } from "../../persist/projectStore";
+import type { ProductWorkspaceProps } from "../../studio/types";
+import {
+  displayToMm,
+  lengthBound,
+  lengthLabel,
+  lengthStep,
+  mmToDisplay,
+} from "../../units";
+import { InsertPreview } from "./InsertPreview";
+import { LayoutCanvas } from "./LayoutCanvas";
+import { PhotoCanvas, type PhotoAction } from "./PhotoCanvas";
+import { PhotoUploadGate } from "./PhotoUploadGate";
+import { PocketStackTip } from "./PocketStackTip";
+import { decodePhotoFile, isHeicFile, rasterizeForVision, closePhotoSource } from "./decodePhoto";
+import { configurePhotoFileInput, isLikelyPhotoFile } from "./pickPhotoFile";
+
+type InsertMode = "photo" | "layout" | "preview";
+
+function createInitialInsertSession(): DocumentSession {
+  const doc = createEmptyDocument({ title: "Insert" });
+  const { heightUnits } = insertHeightFromPocketing({
+    pocketDepthMm: INSERT_POCKET_DEPTH_DEFAULT_MM,
+    pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
+  });
+  const bin = buildBinShellFeature({
+    id: "insert-bin",
+    unitsX: 1,
+    unitsY: 1,
+    heightUnits,
+    stackingLip: true,
+    magnets: false,
+    pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
+  });
+  return new DocumentSession({
+    ...doc,
+    features: [bin],
+    arrangements: [
+      {
+        id: "insert-layout",
+        name: "Layout",
+        targetFeatureId: bin.id,
+        placements: [],
+        clearanceMm: traceOffsetMm("small"),
+      },
+    ],
+  });
+}
+
+function worldFromImage(pt: Vec2, calibration?: Calibration): Vec2 {
+  if (calibration?.homography && calibration.homography.length >= 9) {
+    return applyHomography(calibration.homography, pt);
+  }
+  return pt;
+}
+
+function photoEditPoint(
+  tool: Tool,
+  imagePt: Vec2,
+  calibration?: Calibration,
+): Vec2 {
+  if (tool.outlineSpace === "image") {
+    return imagePt;
+  }
+  return invertTransform2D(worldFromImage(imagePt, calibration), tool.transform);
+}
+
+function outlineIssueMessage(
+  issue: ToolOutlineIssue,
+  stage: "trace" | "layout",
+): string {
+  if (issue.kind === "self-intersection") {
+    return `${issue.name} trace crosses itself. Drag the points so the outline does not cross.`;
+  }
+  if (issue.aId === issue.bId) {
+    return `${issue.aName} has overlapping outlines. Edit the traces so they do not overlap.`;
+  }
+  if (stage === "trace") {
+    return `${issue.aName} overlaps ${issue.bName}. Move or edit the traces so they do not overlap.`;
+  }
+  return `${issue.aName} overlaps ${issue.bName}. Move them apart or use a smaller trace offset.`;
+}
+
+function issueToolIds(issues: ToolOutlineIssue[]): Set<string> {
+  const ids = new Set<string>();
+  for (const issue of issues) {
+    if (issue.kind === "self-intersection") {
+      ids.add(issue.toolId);
+    } else {
+      ids.add(issue.aId);
+      ids.add(issue.bId);
+    }
+  }
+  return ids;
+}
+
+export function InsertWorkspace({
+  lengthUnit,
+  onChromeChange,
+  active,
+}: ProductWorkspaceProps) {
+  const session = useMemo(() => createInitialInsertSession(), []);
+  const kernel = useMemo(() => createStudioGeometryKernel(), []);
+  const vision = useMemo(() => createVisionBackend(), []);
+  const blobUrls = useRef(new Map<string, string>());
+  const blobs = useRef(new Map<string, Blob>());
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [doc, setDoc] = useState(session.Document);
+  const [mode, setMode] = useState<InsertMode>("photo");
+  const [action, setAction] = useState<PhotoAction>("select");
+  const [paper, setPaper] = useState<PaperPresetId>("letter");
+  const [pendingPoints, setPendingPoints] = useState<Vec2[]>([]);
+  const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
+  const defaultDepth = INSERT_POCKET_DEPTH_DEFAULT_MM;
+  const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [traceStatus, setTraceStatus] = useState<string | null>(null);
+  const [imageSize, setImageSize] = useState({ w: 800, h: 600 });
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [paperImageCorners, setPaperImageCorners] = useState<Vec2[] | null>(
+    null,
+  );
+  const paperImageCornersRef = useRef<Vec2[] | null>(null);
+  paperImageCornersRef.current = paperImageCorners;
+  const [photoSource, setPhotoSource] = useState<CanvasImageSource | null>(null);
+  const photoSourceRef = useRef<CanvasImageSource | null>(null);
+  const detectGen = useRef(0);
+  const pointDragRef = useRef(false);
+  const layoutDragRef = useRef(false);
+  const [selectedVertex, setSelectedVertex] = useState<{
+    toolId: string;
+    outlineIndex: number;
+    pointIndex: number;
+  } | null>(null);
+
+  const unit = lengthLabel(lengthUnit);
+  const bin = doc.features.find((f) => f.kind === "binShell");
+  const photo = doc.assets.find((a) => a.kind === "photo");
+  const photoUrl = photo ? blobUrls.current.get(photo.uri) ?? null : null;
+  const calibration = photo
+    ? doc.calibrations.find((c) => c.assetId === photo.id)
+    : undefined;
+  const outer =
+    bin?.kind === "binShell"
+      ? footprintMm(bin.unitsX, bin.unitsY, doc.gridfinity)
+      : { widthMm: 0, depthMm: 0 };
+  const arrangement =
+    doc.arrangements.find((a) => a.id === "insert-layout") ?? doc.arrangements[0];
+  const traceOffset = arrangement?.clearanceMm ?? traceOffsetMm("small");
+  const traceLevel = traceOffsetLevelFromMm(traceOffset);
+  const pocketDepth = maxPocketDepthMm(doc.tools, defaultDepth);
+  const pocketOffset =
+    bin?.kind === "binShell"
+      ? (bin.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM)
+      : INSERT_POCKET_OFFSET_DEFAULT_MM;
+  const insertHeight = insertHeightFromPocketing(
+    {
+      pocketDepthMm: pocketDepth,
+      pocketOffsetMm: pocketOffset,
+    },
+    doc.gridfinity,
+  );
+  const layoutTools = useMemo(
+    () => doc.tools.map((tool) => toolInWorldSpace(tool, doc.calibrations)),
+    [doc.tools, doc.calibrations],
+  );
+  const traceIssues = useMemo(
+    () => findTraceOutlineIssues(doc.tools),
+    [doc.tools],
+  );
+  const layoutIssues = useMemo(
+    () => findLayoutOutlineIssues(layoutTools),
+    [layoutTools],
+  );
+  const traceIssueIds = useMemo(
+    () => issueToolIds(traceIssues),
+    [traceIssues],
+  );
+  const layoutIssueIds = useMemo(
+    () => issueToolIds(layoutIssues),
+    [layoutIssues],
+  );
+
+  const dispatch = (
+    command: Parameters<DocumentSession["dispatch"]>[0],
+    options?: { coalesce?: boolean },
+  ) => {
+    setDoc(session.dispatch(command, options));
+  };
+
+  const syncUiFromDoc = (next: typeof doc) => {
+    setDoc(next);
+    const photoAsset = next.assets.find((a) => a.kind === "photo");
+    const cal = photoAsset
+      ? next.calibrations.find((c) => c.assetId === photoAsset.id)
+      : undefined;
+    setPaperImageCorners(
+      cal?.imageCorners && cal.imageCorners.length === 4
+        ? cal.imageCorners.map((p) => ({ x: p.x, y: p.y }))
+        : null,
+    );
+  };
+
+  const replacePhotoSource = (next: CanvasImageSource | null) => {
+    closePhotoSource(photoSourceRef.current);
+    photoSourceRef.current = next;
+    setPhotoSource(next);
+  };
+
+  useEffect(() => {
+    return () => closePhotoSource(photoSourceRef.current);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBusy(true);
+    void kernel
+      .evaluate(doc)
+      .then((result) => {
+        if (!cancelled) {
+          setEvaluation(result);
+          setBusy(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Evaluation failed");
+          setBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, kernel]);
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void saveProject(
+        {
+          id: doc.id,
+          product: "inserts",
+          title: doc.meta.title,
+          updatedAt: doc.meta.updatedAt,
+          document: doc,
+        },
+        blobs.current,
+      ).then(() => setSaveNotice("Saved"));
+    }, 800);
+    return () => window.clearTimeout(handle);
+  }, [doc, active]);
+
+  const undo = () => syncUiFromDoc(session.undo());
+  const redo = () => syncUiFromDoc(session.redo());
+
+  const download = async (format: "stl" | "step") => {
+    if (layoutIssues.length > 0) {
+      setError(outlineIssueMessage(layoutIssues[0]!, "layout"));
+      return;
+    }
+    if (!evaluation || !bin || bin.kind !== "binShell") {
+      return;
+    }
+    try {
+      const file = await exportModel(evaluation, format, {
+        filename: insertExportFilename(bin.unitsX, bin.unitsY, bin.heightUnits, format),
+        splitZip: false,
+      });
+      const blob = new Blob([new Uint8Array(file.bytes)], { type: file.mimeType });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Export failed");
+    }
+  };
+
+  const openPhotoPicker = () => {
+    const input = fileRef.current;
+    if (!input) {
+      return;
+    }
+    configurePhotoFileInput(input);
+    input.click();
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!active || mode !== "photo") {
+        return;
+      }
+      if (event.key === "n" || event.key === "N" || event.key === "Enter") {
+        if ((event.target as HTMLElement | null)?.tagName === "INPUT") {
+          return;
+        }
+        event.preventDefault();
+        setAction("add-tool");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, mode]);
+
+  const onPhotoFile = async (file: File) => {
+    if (!isLikelyPhotoFile(file)) {
+      setError("Choose a JPEG, PNG, or HEIC photo.");
+      setTraceStatus(null);
+      return;
+    }
+    setError(null);
+    setTraceStatus(
+      isHeicFile(file) ? "Converting HEIC photo…" : "Loading photo…",
+    );
+    const gen = ++detectGen.current;
+    try {
+      const decoded = await decodePhotoFile(file);
+      if (detectGen.current !== gen) {
+        closePhotoSource(decoded.source);
+        URL.revokeObjectURL(decoded.objectUrl);
+        return;
+      }
+      const uri = createEntityId("photo");
+      blobs.current.set(uri, decoded.blob);
+      blobUrls.current.set(uri, decoded.objectUrl);
+      replacePhotoSource(decoded.source);
+      setImageSize({ w: decoded.width, h: decoded.height });
+      dispatch(
+        upsertAssetCommand({
+          id: uri,
+          kind: "photo",
+          uri,
+          mimeType: decoded.mimeType,
+          widthPx: decoded.width,
+          heightPx: decoded.height,
+        }),
+      );
+      setMode("photo");
+      setPaperImageCorners(null);
+      setPendingPoints([]);
+      setAction("select");
+      setTraceStatus("Finding paper…");
+
+      const finishManual = () => {
+        if (detectGen.current !== gen) {
+          return;
+        }
+        setAction("calibrate-paper");
+        setPendingPoints([]);
+        setTraceStatus(
+          "Could not find the page — click the four corners, starting bottom-left",
+        );
+      };
+
+      const runDetect = () => {
+        if (detectGen.current !== gen) {
+          return;
+        }
+        try {
+          const raster = rasterizeForVision(
+            decoded.source,
+            decoded.width,
+            decoded.height,
+          );
+          if (!raster) {
+            finishManual();
+            return;
+          }
+          const preset = paperPreset(paper);
+          const detected = detectPaperCorners(
+            {
+              width: raster.width,
+              height: raster.height,
+              data: raster.data,
+            },
+            {
+              widthMm: preset.widthMm,
+              heightMm: preset.heightMm,
+            },
+          );
+          if (detectGen.current !== gen) {
+            return;
+          }
+          if (detected) {
+            const corners = detected.corners.map((p) =>
+              clampPointToImage(
+                { x: p.x * raster.scaleX, y: p.y * raster.scaleY },
+                decoded.width,
+                decoded.height,
+              ),
+            );
+            applyPaperCalibration(corners, uri, paper, "edit-paper");
+            if (session.Document.tools.length === 0) {
+              setTraceStatus("Finding tools…");
+              findToolsOnPaper(corners, raster, { replace: false });
+            } else {
+              setTraceStatus("Drag the green corners to match the page");
+            }
+            return;
+          }
+        } catch {
+          // Fall through to manual corners.
+        }
+        finishManual();
+      };
+
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(runDetect);
+      });
+    } catch (err) {
+      if (detectGen.current === gen) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not open this photo. Try JPEG or PNG.",
+        );
+        setTraceStatus(null);
+      }
+    }
+  };
+
+  const applyPaperCalibration = (
+    corners: Vec2[],
+    assetId: string,
+    presetId: PaperPresetId = paper,
+    nextAction?: PhotoAction,
+  ) => {
+    if (corners.length !== 4) {
+      return;
+    }
+    const asset = session.Document.assets.find((a) => a.id === assetId);
+    const w = asset?.widthPx ?? imageSize.w;
+    const h = asset?.heightPx ?? imageSize.h;
+    const clamped = corners.map((p) => clampPointToImage(p, w, h));
+    const preset = paperPreset(presetId);
+    const homography = computeHomography(clamped, paperWorldCorners(preset));
+    dispatch({
+      id: `calibrate-paper-${assetId}`,
+      type: "CalibratePaper",
+      label: "Calibrate paper",
+      apply: (doc) =>
+        upsertCalibrationCommand({
+          id: `cal-${assetId}`,
+          assetId,
+          referenceLengthMm: preset.widthMm,
+          referenceSegment: { a: clamped[0]!, b: clamped[1]! },
+          homography,
+          imageCorners: clamped,
+        }).apply(migratePhotoToolsToImageSpace(doc)),
+      invert: (d) => d,
+    });
+    setPaperImageCorners(clamped);
+    setPendingPoints([]);
+    if (nextAction) {
+      setAction(nextAction);
+    }
+  };
+
+  const finishPaperCalibration = (corners: Vec2[]) => {
+    if (!photo || corners.length !== 4) {
+      return;
+    }
+    applyPaperCalibration(corners, photo.id, paper, "edit-paper");
+    const w = photo.widthPx ?? imageSize.w;
+    const h = photo.heightPx ?? imageSize.h;
+    const raster = photoSource
+      ? rasterizeForVision(photoSource, w, h, 960)
+      : null;
+    if (raster && session.Document.tools.length === 0) {
+      setTraceStatus("Finding tools…");
+      findToolsOnPaper(corners, raster, { replace: false });
+    }
+  };
+
+  const findToolsOnPaper = (
+    corners: Vec2[],
+    raster: {
+      width: number;
+      height: number;
+      data: Uint8ClampedArray;
+      scaleX: number;
+      scaleY: number;
+    },
+    options: { replace: boolean },
+  ) => {
+    const cal =
+      session.Document.calibrations.find((c) =>
+        session.Document.assets.some((a) => a.id === c.assetId && a.kind === "photo"),
+      ) ?? calibration;
+    const photoAsset = session.Document.assets.find((a) => a.kind === "photo");
+    if (!cal || !photoAsset) {
+      return;
+    }
+    const found = detectToolsOnPaper(
+      { width: raster.width, height: raster.height, data: raster.data },
+      corners.map((p) => ({
+        x: p.x / raster.scaleX,
+        y: p.y / raster.scaleY,
+      })),
+    );
+    if (found.length === 0) {
+      setTraceStatus("No tools found — click Add tool, then click an object");
+      return;
+    }
+    const imagePolygons = found.map((item) => ({
+      ...item.polygon,
+      id: item.polygon.id || createEntityId("poly"),
+      points: item.polygon.points.map((p) => ({
+        x: p.x * raster.scaleX,
+        y: p.y * raster.scaleY,
+      })),
+    }));
+    const startCount = options.replace
+      ? 0
+      : session.Document.tools.filter((t) => t.sourceAssetId === photoAsset.id)
+          .length;
+    const tools: Tool[] = imagePolygons.map((poly, i) => ({
+      id: createEntityId("tool"),
+      name: `Tool ${startCount + i + 1}`,
+      outlines: [
+        {
+          ...poly,
+          id: poly.id || createEntityId("poly"),
+        },
+      ],
+      transform: identityTransform2D(),
+      depthProfile: { kind: "constant", depthMm: defaultDepth },
+      sourceAssetId: photoAsset.id,
+      clearanceMm: traceOffset,
+      outlineSpace: "image",
+    }));
+    dispatch({
+      id: `detect-tools-${photoAsset.id}`,
+      type: "DetectTools",
+      label: "Detect tools",
+      apply: (next) => {
+        let doc = options.replace
+          ? {
+              ...next,
+              tools: next.tools.filter((t) => t.sourceAssetId !== photoAsset.id),
+            }
+          : next;
+        for (const tool of tools) {
+          doc = upsertToolCommand(tool).apply(doc);
+        }
+        return syncCavitiesCommand().apply(doc);
+      },
+      invert: (d) => d,
+    });
+    setSelectedToolId(tools[0]!.id);
+    setSelectedVertex(null);
+    setAction("edit-points");
+    setTraceStatus(
+      found.length === 1
+        ? "Found a tool — drag points to refine, or press Delete after selecting a point"
+        : `Found ${found.length} tools — select one to edit its outline`,
+    );
+  };
+
+  const runFindTools = () => {
+    const corners = paperImageCornersRef.current;
+    const w = photo?.widthPx ?? imageSize.w;
+    const h = photo?.heightPx ?? imageSize.h;
+    const raster = photoSource
+      ? rasterizeForVision(photoSource, w, h, 960)
+      : null;
+    if (!corners || corners.length !== 4 || !raster) {
+      setTraceStatus("Calibrate the paper before finding tools");
+      return;
+    }
+    setTraceStatus("Finding tools…");
+    findToolsOnPaper(corners, raster, { replace: true });
+  };
+
+  const addToolFromClick = async (pt: Vec2) => {
+    if (!photo || !photoUrl || !calibration) {
+      setError("Calibrate the photo before tracing tools.");
+      return;
+    }
+    setTraceStatus("Tracing…");
+    setError(null);
+    try {
+      const w = photo.widthPx ?? imageSize.w;
+      const h = photo.heightPx ?? imageSize.h;
+      const raster = photoSource
+        ? rasterizeForVision(photoSource, w, h, 960)
+        : null;
+      const suggestion = await vision.trace({
+        imageUri: photoUrl,
+        calibration,
+        image: raster
+          ? { width: raster.width, height: raster.height, data: raster.data }
+          : undefined,
+        prompts: [
+          {
+            x: raster ? pt.x / raster.scaleX : pt.x,
+            y: raster ? pt.y / raster.scaleY : pt.y,
+            label: 1,
+          },
+        ],
+      });
+      const imagePolygons = raster
+        ? suggestion.polygons.map((poly) => ({
+            ...poly,
+            points: poly.points.map((p) => ({
+              x: p.x * raster.scaleX,
+              y: p.y * raster.scaleY,
+            })),
+          }))
+        : suggestion.polygons;
+      let polygons: Polygon[] = imagePolygons;
+      if (polygons.length === 0) {
+        polygons = [
+          {
+            id: createEntityId("poly"),
+            points: [
+              { x: pt.x - 40, y: pt.y - 24 },
+              { x: pt.x + 40, y: pt.y - 24 },
+              { x: pt.x + 40, y: pt.y + 24 },
+              { x: pt.x - 40, y: pt.y + 24 },
+            ],
+          },
+        ];
+        setTraceStatus("Could not detect the tool — drag points to match");
+      } else {
+        setTraceStatus("Trace ready — drag points to refine. Click a point, then press Delete to remove it.");
+      }
+      const tool: Tool = {
+        id: createEntityId("tool"),
+        name: `Tool ${doc.tools.length + 1}`,
+        outlines: polygons.map((p) => ({
+          ...p,
+          id: p.id || createEntityId("poly"),
+        })),
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: defaultDepth },
+        sourceAssetId: photo.id,
+        clearanceMm: traceOffset,
+        outlineSpace: "image",
+      };
+      dispatch({
+        id: `upsert-tool-${tool.id}`,
+        type: "UpsertTool",
+        label: `Tool ${tool.name}`,
+        apply: (next) =>
+          syncCavitiesCommand().apply(upsertToolCommand(tool).apply(next)),
+        invert: (d) => d,
+      });
+      setSelectedToolId(tool.id);
+      setSelectedVertex(null);
+      setAction("edit-points");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Trace failed");
+      setTraceStatus(null);
+    }
+  };
+
+  const onImageClick = (pt: Vec2) => {
+    if (action === "calibrate-paper") {
+      const next = [...pendingPoints, pt];
+      setPendingPoints(next);
+      if (next.length === 4) {
+        finishPaperCalibration(next);
+      }
+      return;
+    }
+    if (action === "edit-paper") {
+      return;
+    }
+    if (action === "add-tool") {
+      void addToolFromClick(pt);
+      return;
+    }
+    if (action === "edit-points" && selectedToolId) {
+      const tool = doc.tools.find((t) => t.id === selectedToolId);
+      if (!tool) {
+        return;
+      }
+      if (tool.outlineSpace !== "image" && !calibration) {
+        return;
+      }
+      dispatch(
+        setToolOutlinesCommand(
+          tool.id,
+          insertPointOnNearestOutline(
+            tool.outlines,
+            photoEditPoint(tool, pt, calibration),
+          ),
+        ),
+      );
+    }
+  };
+
+  const focusPaperEdit = () => {
+    if (paperImageCorners?.length !== 4) {
+      setAction("calibrate-paper");
+      setPendingPoints([]);
+      setTraceStatus("Click the four paper corners, starting bottom-left");
+      return;
+    }
+    setAction("edit-paper");
+    setTraceStatus("Drag the green corners to match the page");
+  };
+
+  const focusToolEdit = (toolId?: string) => {
+    const id = toolId ?? selectedToolId ?? doc.tools.at(-1)?.id ?? null;
+    if (!id) {
+      setAction("add-tool");
+      setTraceStatus("Click a tool to trace");
+      return;
+    }
+    setSelectedToolId(id);
+    setAction("edit-points");
+    setTraceStatus("Drag a point to move it. Click a point, then press Delete to remove it.");
+  };
+
+  useEffect(() => {
+    if (mode !== "photo") {
+      return;
+    }
+    const editingPaper = action === "edit-paper" || action === "calibrate-paper";
+    if (!editingPaper || paperImageCorners?.length === 4) {
+      return;
+    }
+    if (action !== "calibrate-paper") {
+      setAction("calibrate-paper");
+      setPendingPoints([]);
+    }
+    setTraceStatus("Click the four paper corners, starting bottom-left");
+  }, [mode, action, paperImageCorners]);
+
+  const deleteToolPoint = (
+    toolId: string,
+    outlineIndex: number,
+    pointIndex: number,
+  ) => {
+    const tool = doc.tools.find((t) => t.id === toolId);
+    const ring = tool?.outlines[outlineIndex];
+    if (!tool || !ring) {
+      return;
+    }
+    const nextRing = removeOutlinePoint(ring.points, pointIndex);
+    if (!nextRing) {
+      setTraceStatus("A tool outline needs at least 3 points");
+      return;
+    }
+    const outlines = tool.outlines.map((o, oi) =>
+      oi === outlineIndex ? { ...o, points: nextRing } : { ...o, points: o.points.map((p) => ({ ...p })) },
+    );
+    dispatch(setToolOutlinesCommand(toolId, outlines));
+    setSelectedVertex(null);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!active || mode !== "photo" || action !== "edit-points") {
+        return;
+      }
+      if ((event.target as HTMLElement | null)?.tagName === "INPUT") {
+        return;
+      }
+      if (event.key !== "Backspace" && event.key !== "Delete") {
+        return;
+      }
+      if (!selectedVertex) {
+        return;
+      }
+      event.preventDefault();
+      deleteToolPoint(
+        selectedVertex.toolId,
+        selectedVertex.outlineIndex,
+        selectedVertex.pointIndex,
+      );
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, mode, action, selectedVertex, doc]);
+
+  const onPaperCornerDrag = (index: number, imagePt: Vec2) => {
+    if (!paperImageCorners) {
+      return;
+    }
+    const w = photo?.widthPx ?? imageSize.w;
+    const h = photo?.heightPx ?? imageSize.h;
+    const next = paperImageCorners.map((p, i) =>
+      i === index ? clampPointToImage(imagePt, w, h) : p,
+    );
+    setPaperImageCorners(next);
+    paperImageCornersRef.current = next;
+  };
+
+  const onPaperCornerDragEnd = () => {
+    const corners = paperImageCornersRef.current;
+    if (!photo || !corners || corners.length !== 4) {
+      return;
+    }
+    applyPaperCalibration(corners, photo.id, paper);
+  };
+
+  const onPointDrag = (
+    toolId: string,
+    outlineIndex: number,
+    pointIndex: number,
+    imagePt: Vec2,
+  ) => {
+    const tool = doc.tools.find((t) => t.id === toolId);
+    if (!tool) {
+      return;
+    }
+    const local = photoEditPoint(tool, imagePt, calibration);
+    const outlines = tool.outlines.map((o, oi) => ({
+      ...o,
+      points: o.points.map((p, pi) =>
+        oi === outlineIndex && pi === pointIndex ? local : { ...p },
+      ),
+    }));
+    dispatch(setToolOutlinesCommand(toolId, outlines), {
+      coalesce: pointDragRef.current,
+    });
+    pointDragRef.current = true;
+    setSelectedVertex({ toolId, outlineIndex, pointIndex });
+  };
+
+  const onPointDragEnd = () => {
+    pointDragRef.current = false;
+  };
+
+  const selected = doc.tools.find((t) => t.id === selectedToolId);
+
+  const goToTrace = () => {
+    setMode("photo");
+  };
+
+  const goToLayout = () => {
+    if (doc.tools.length === 0) {
+      setError("Trace at least one tool before layout");
+      setTraceStatus("Trace a tool on the photo first");
+      setMode("photo");
+      return;
+    }
+    if (traceIssues.length > 0) {
+      setError(outlineIssueMessage(traceIssues[0]!, "trace"));
+      setMode("photo");
+      return;
+    }
+    setError(null);
+    if (mode === "photo") {
+      dispatch(
+        prepareInsertLayoutCommand({
+          arrangementId: "insert-layout",
+          clearanceMm: traceOffset,
+        }),
+      );
+    }
+    setMode("layout");
+  };
+
+  const goToPreview = () => {
+    if (doc.tools.length === 0) {
+      setError("Trace at least one tool before preview");
+      setMode("photo");
+      return;
+    }
+    if (traceIssues.length > 0) {
+      setError(outlineIssueMessage(traceIssues[0]!, "trace"));
+      setMode("photo");
+      return;
+    }
+    setError(null);
+    if (mode === "photo") {
+      dispatch(
+        prepareInsertLayoutCommand({
+          arrangementId: "insert-layout",
+          clearanceMm: traceOffset,
+        }),
+      );
+    }
+    setMode("preview");
+  };
+
+  const renameTool = (toolId: string, name: string) => {
+    dispatch(setToolNameCommand(toolId, name), { coalesce: true });
+  };
+
+  const workflowTabs = (
+    <nav className="topbar-tabs-wrap">
+      <div className="topbar-tabs" role="tablist" aria-label="Cutout workflow">
+        <button
+          type="button"
+          role="tab"
+          className={mode === "photo" ? "active" : undefined}
+          aria-selected={mode === "photo"}
+          onClick={goToTrace}
+        >
+          Trace
+        </button>
+        <span className="topbar-tabs-sep" aria-hidden="true">
+          <svg viewBox="0 0 8 12" width="8" height="12">
+            <path
+              d="M1.5 1.5 6 6 1.5 10.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        <button
+          type="button"
+          role="tab"
+          className={mode === "layout" ? "active" : undefined}
+          aria-selected={mode === "layout"}
+          disabled={doc.tools.length === 0}
+          onClick={goToLayout}
+        >
+          Layout
+        </button>
+        <span className="topbar-tabs-sep" aria-hidden="true">
+          <svg viewBox="0 0 8 12" width="8" height="12">
+            <path
+              d="M1.5 1.5 6 6 1.5 10.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        <button
+          type="button"
+          role="tab"
+          className={mode === "preview" ? "active" : undefined}
+          aria-selected={mode === "preview"}
+          disabled={doc.tools.length === 0}
+          onClick={goToPreview}
+        >
+          Preview
+        </button>
+      </div>
+    </nav>
+  );
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    onChromeChange({
+      canUndo: session.CanUndo,
+      canRedo: session.CanRedo,
+      canExport:
+        Boolean(photoUrl) &&
+        mode === "preview" &&
+        Boolean(evaluation?.meshPreview.length) &&
+        layoutIssues.length === 0,
+      showExport: Boolean(photoUrl) && mode === "preview",
+      showHistory: Boolean(photoUrl),
+      onUndo: undo,
+      onRedo: redo,
+      onExport: download,
+      tabs: photoUrl ? workflowTabs : undefined,
+    });
+  }, [active, doc, evaluation, layoutIssues.length, mode, onChromeChange, photoUrl, session.CanUndo, session.CanRedo]);
+
+  return (
+    <>
+      {!photoUrl ? (
+        <PhotoUploadGate
+          onBrowse={openPhotoPicker}
+          onFile={(file) => {
+            void onPhotoFile(file);
+          }}
+          status={traceStatus}
+          error={error}
+        />
+      ) : (
+        <div className="workspace">
+      <aside className="dock">
+        {mode === "photo" ? (
+          <>
+            <section>
+              <label className="field">
+                <span>Paper size</span>
+                <span className="field-shell">
+                  <select
+                    value={paper}
+                    onChange={(e) => {
+                      const next = e.target.value as PaperPresetId;
+                      setPaper(next);
+                      if (paperImageCorners?.length === 4 && photo) {
+                        applyPaperCalibration(
+                          paperImageCorners,
+                          photo.id,
+                          next,
+                        );
+                      }
+                    }}
+                  >
+                    <option value="letter">Letter</option>
+                    <option value="a4">A4</option>
+                  </select>
+                </span>
+              </label>
+            </section>
+            <section>
+              <h2>Edit</h2>
+              <div className="mode-switch" role="tablist" aria-label="What to edit">
+                <button
+                  type="button"
+                  role="tab"
+                  className={action === "edit-paper" || action === "calibrate-paper" ? "active" : undefined}
+                  aria-selected={action === "edit-paper" || action === "calibrate-paper"}
+                  disabled={!photo}
+                  onClick={focusPaperEdit}
+                >
+                  Paper
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={action === "edit-points" || action === "add-tool" ? "active" : undefined}
+                  aria-selected={action === "edit-points" || action === "add-tool"}
+                  disabled={!calibration}
+                  onClick={() => focusToolEdit()}
+                >
+                  Tool
+                </button>
+              </div>
+            </section>
+            <section>
+              <h2>Tools</h2>
+              <button
+                type="button"
+                className="primary"
+                disabled={!calibration || !paperImageCorners}
+                onClick={runFindTools}
+              >
+                Find tools
+              </button>
+              <button
+                type="button"
+                disabled={!calibration}
+                onClick={() => {
+                  setAction("add-tool");
+                  setTraceStatus("Click a tool to trace");
+                }}
+              >
+                Add tool
+              </button>
+              {doc.tools.length === 0 ? (
+                <p className="hint">Find tools on the page, or add one by clicking it.</p>
+              ) : (
+                <>
+                  <ul className="tool-list">
+                    {doc.tools.map((tool) => (
+                      <li
+                        key={tool.id}
+                        className={[
+                          tool.id === selectedToolId ? "is-selected" : undefined,
+                          traceIssueIds.has(tool.id) ? "has-issue" : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined}
+                        onClick={() => focusToolEdit(tool.id)}
+                      >
+                        <input
+                          value={tool.name}
+                          aria-label="Tool name"
+                          onFocus={() => focusToolEdit(tool.id)}
+                          onChange={(e) => renameTool(tool.id, e.target.value)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  {traceIssues.length > 0 ? (
+                    <ul className="layout-issues">
+                      {traceIssues.map((issue, index) => (
+                        <li key={`${issue.kind}-${index}`}>
+                          <button
+                            type="button"
+                            className="issue-link"
+                            onClick={() =>
+                              focusToolEdit(
+                                issue.kind === "self-intersection"
+                                  ? issue.toolId
+                                  : issue.aId,
+                              )
+                            }
+                          >
+                            {outlineIssueMessage(issue, "trace")}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              )}
+              {selected && action === "edit-points" ? (
+                <div className="tool-actions">
+                  <button
+                    type="button"
+                    className={
+                      selectedVertex && selectedVertex.toolId === selected.id
+                        ? "primary"
+                        : undefined
+                    }
+                    disabled={!selectedVertex || selectedVertex.toolId !== selected.id}
+                    onClick={() => {
+                      if (!selectedVertex) {
+                        return;
+                      }
+                      deleteToolPoint(
+                        selectedVertex.toolId,
+                        selectedVertex.outlineIndex,
+                        selectedVertex.pointIndex,
+                      );
+                    }}
+                  >
+                    {selectedVertex && selectedVertex.toolId === selected.id
+                      ? "Remove point"
+                      : "Click a point to delete"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dispatch(deleteToolCommand(selected.id));
+                      setSelectedToolId(null);
+                      setSelectedVertex(null);
+                    }}
+                  >
+                    Delete tool
+                  </button>
+                </div>
+              ) : null}
+              {error ? <p className="error">{error}</p> : null}
+              {traceStatus ? <p className="hint">{traceStatus}</p> : null}
+              {saveNotice ? <p className="hint">{saveNotice}</p> : null}
+              {action === "calibrate-paper" ? (
+                <p className="hint">
+                  Click corner {pendingPoints.length + 1} of 4, starting bottom-left
+                </p>
+              ) : null}
+            </section>
+          </>
+        ) : null}
+
+        {mode === "layout" && bin?.kind === "binShell" ? (
+          <section>
+            <h2>Layout</h2>
+            <p className="hint">
+              The bin grows to fit your traces. Drag to rearrange, or auto-place
+              to pack them tightly.
+            </p>
+            <label className="field">
+              <span className="field-label">
+                Pocket depth
+                <PocketStackTip label="Pocket depth" />
+              </span>
+              <span className="field-shell">
+                <input
+                  type="number"
+                  min={lengthBound(1, lengthUnit)}
+                  max={lengthBound(80, lengthUnit)}
+                  step={lengthStep(lengthUnit, 0.5)}
+                  value={mmToDisplay(pocketDepth, lengthUnit)}
+                  onChange={(e) =>
+                    dispatch(
+                      setAllToolsPocketDepthCommand(
+                        displayToMm(Number(e.target.value), lengthUnit),
+                      ),
+                    )
+                  }
+                />
+                <span className="field-suffix">{unit}</span>
+              </span>
+            </label>
+            <label className="field">
+              <span className="field-label">
+                Pocket offset
+                <PocketStackTip label="Pocket offset" />
+              </span>
+              <span className="field-shell">
+                <input
+                  type="number"
+                  min={lengthBound(0.4, lengthUnit)}
+                  max={lengthBound(20, lengthUnit)}
+                  step={lengthStep(lengthUnit, 0.5)}
+                  value={mmToDisplay(pocketOffset, lengthUnit)}
+                  onChange={(e) =>
+                    dispatch(
+                      setInsertPocketOffsetCommand(
+                        displayToMm(Number(e.target.value), lengthUnit),
+                      ),
+                    )
+                  }
+                />
+                <span className="field-suffix">{unit}</span>
+              </span>
+            </label>
+            <p className="hint insert-height">
+              Print height {insertHeight.stackMm.toFixed(1)} mm
+              {" · "}
+              {insertHeight.heightUnits.toFixed(1)}U
+            </p>
+            <span className="field-label">Trace offset</span>
+            <div className="mode-switch trace-offset" role="radiogroup" aria-label="Trace offset">
+              {TRACE_OFFSET_LEVELS.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  role="radio"
+                  aria-checked={traceLevel === level}
+                  className={traceLevel === level ? "active" : undefined}
+                  onClick={() => dispatch(setTraceOffsetCommand(level))}
+                >
+                  {level === "none"
+                    ? "None"
+                    : level === "small"
+                      ? "Small"
+                      : level === "medium"
+                        ? "Medium"
+                        : "Large"}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch(
+                  prepareInsertLayoutCommand({
+                    arrangementId: "insert-layout",
+                    clearanceMm: traceOffset,
+                  }),
+                )
+              }
+            >
+              Auto-place
+            </button>
+            {layoutIssues.length > 0 ? (
+              <ul className="layout-issues">
+                {layoutIssues.map((issue, index) => (
+                  <li key={`${issue.kind}-${index}`}>
+                    <button
+                      type="button"
+                      className="issue-link"
+                      onClick={() =>
+                        setSelectedToolId(
+                          issue.kind === "self-intersection"
+                            ? issue.toolId
+                            : issue.aId,
+                        )
+                      }
+                    >
+                      {outlineIssueMessage(issue, "layout")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <h2>Tools</h2>
+            {doc.tools.length === 0 ? <p className="hint">No tools yet</p> : null}
+            <ul className="tool-list">
+              {doc.tools.map((tool) => (
+                <li
+                  key={tool.id}
+                  className={[
+                    tool.id === selectedToolId ? "is-selected" : undefined,
+                    layoutIssueIds.has(tool.id) ? "has-issue" : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined}
+                  onClick={() => setSelectedToolId(tool.id)}
+                >
+                  <input
+                    value={tool.name}
+                    aria-label="Tool name"
+                    onFocus={() => setSelectedToolId(tool.id)}
+                    onChange={(e) => renameTool(tool.id, e.target.value)}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {mode === "preview" ? (
+          <section>
+            <h2>Preview</h2>
+            <p className="hint">
+              Orbit the insert to inspect cutouts. Export STL or STEP from the
+              top bar.
+            </p>
+            {busy ? <p className="hint">Updating mesh…</p> : null}
+            {layoutIssues.length > 0 ? (
+              <ul className="layout-issues">
+                {layoutIssues.map((issue, index) => (
+                  <li key={`${issue.kind}-${index}`}>
+                    {outlineIssueMessage(issue, "layout")}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {error ? <p className="error">{error}</p> : null}
+          </section>
+        ) : null}
+      </aside>
+
+      <main className="stage">
+        {mode === "photo" ? (
+          <div className="canvas-stage">
+            {photoUrl ? (
+              <>
+                <PhotoCanvas
+                  imageUrl={photoUrl}
+                  imageWidth={photo?.widthPx ?? imageSize.w}
+                  imageHeight={photo?.heightPx ?? imageSize.h}
+                  tools={doc.tools}
+                  selectedToolId={selectedToolId}
+                  issueToolIds={traceIssueIds}
+                  measurements={doc.measurements}
+                  calibration={calibration}
+                  action={action}
+                  pendingPoints={pendingPoints}
+                  paperQuad={paperImageCorners}
+                  imageSource={photoSource}
+                  onImageClick={onImageClick}
+                  onPointDrag={onPointDrag}
+                  onPointDragEnd={onPointDragEnd}
+                  onPointDelete={deleteToolPoint}
+                  onPointSelect={setSelectedVertex}
+                  selectedVertex={selectedVertex}
+                  onPaperCornerDrag={onPaperCornerDrag}
+                    onPaperCornerDragEnd={onPaperCornerDragEnd}
+                />
+              </>
+            ) : (
+              <div className="empty-stage">
+                <p>Upload a top-down photo of tools on paper to start tracing.</p>
+              </div>
+            )}
+          </div>
+        ) : null}
+        {mode === "layout" && bin?.kind === "binShell" ? (
+          <div className="canvas-stage">
+            <LayoutCanvas
+              widthMm={outer.widthMm}
+              depthMm={outer.depthMm}
+              unitsX={bin.unitsX}
+              unitsY={bin.unitsY}
+              tools={layoutTools}
+              selectedToolId={selectedToolId}
+              issueToolIds={layoutIssueIds}
+              onSelect={setSelectedToolId}
+              onMove={(id: string, transform: Transform2D) => {
+                dispatch(setToolTransformCommand(id, transform), {
+                  coalesce: layoutDragRef.current,
+                });
+                layoutDragRef.current = true;
+              }}
+              onMoveEnd={() => {
+                layoutDragRef.current = false;
+                dispatch(autosizeInsertBinCommand());
+              }}
+            />
+          </div>
+        ) : null}
+        {mode === "preview" ? (
+          <div className="canvas-stage">
+            <InsertPreview meshes={evaluation?.meshPreview ?? []} />
+          </div>
+        ) : null}
+      </main>
+        </div>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            void onPhotoFile(file);
+          }
+          e.target.value = "";
+        }}
+      />
+    </>
+  );
+}

@@ -5,11 +5,11 @@ import {
   type EvaluationResult,
   type GeometryKernel,
 } from "@gridfinity-studio/geometry";
-import BaseplateWorker from "./baseplate.worker?worker";
+import EvaluateWorker from "./evaluate.worker?worker";
 
 export function createStudioGeometryKernel(): GeometryKernel {
   try {
-    const worker = new BaseplateWorker();
+    const worker = new EvaluateWorker();
     return new WorkerGeometryKernel(worker);
   } catch {
     return new BaseplateMeshKernel();
