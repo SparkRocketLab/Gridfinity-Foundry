@@ -1,7 +1,7 @@
 {
   "name": "@gridfinity-studio/vision",
   "version": "0.1.0",
-  "description": "Photo calibration and tool-trace interfaces (stub)",
+  "description": "Photo calibration and tool-trace backends",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -15,10 +15,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
-    "@gridfinity-studio/document": "0.1.0"
+    "@gridfinity-studio/document": "0.1.0",
+    "onnxruntime-web": "^1.21.0"
   },
   "devDependencies": {
     "typescript": "^5.8.2",
