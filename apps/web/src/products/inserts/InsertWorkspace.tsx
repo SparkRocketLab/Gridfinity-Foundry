@@ -5,6 +5,8 @@ import {
   deleteToolCommand,
   prepareInsertLayoutCommand,
   setAllToolsPocketDepthCommand,
+  setInsertCustomGridCommand,
+  setInsertGridUnitsCommand,
   setInsertPocketOffsetCommand,
   setToolNameCommand,
   setToolOutlinesCommand,
@@ -40,6 +42,7 @@ import {
   INSERT_POCKET_OFFSET_DEFAULT_MM,
   TRACE_OFFSET_LEVELS,
   buildBinShellFeature,
+  clampUnitCount,
   footprintMm,
   insertHeightFromPocketing,
   maxPocketDepthMm,
@@ -1214,8 +1217,9 @@ export function InsertWorkspace({
           <section>
             <h2>Layout</h2>
             <p className="hint">
-              The bin grows to fit your traces. Drag to rearrange, or auto-place
-              to pack them tightly.
+              {bin.customGrid
+                ? "Set the Gridfinity grid. Drag to rearrange, or auto-place to pack into this size."
+                : "The bin grows to fit your traces. Drag to rearrange, or auto-place to pack them tightly."}
             </p>
             <label className="field">
               <span className="field-label">
@@ -1263,6 +1267,67 @@ export function InsertWorkspace({
                 <span className="field-suffix">{unit}</span>
               </span>
             </label>
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={bin.customGrid === true}
+                  onChange={(e) =>
+                    dispatch(setInsertCustomGridCommand(e.target.checked))
+                  }
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Custom Gridfinity Size</span>
+            </label>
+            {bin.customGrid ? (
+              <>
+                <label className="field">
+                  <span>Grid width</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={1}
+                      value={bin.unitsX}
+                      onChange={(e) =>
+                        dispatch(
+                          setInsertGridUnitsCommand(
+                            clampUnitCount(Number(e.target.value)),
+                            bin.unitsY,
+                          ),
+                          { coalesce: true },
+                        )
+                      }
+                    />
+                    <span className="field-suffix">U</span>
+                  </span>
+                </label>
+                <label className="field">
+                  <span>Grid length</span>
+                  <span className="field-shell">
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={1}
+                      value={bin.unitsY}
+                      onChange={(e) =>
+                        dispatch(
+                          setInsertGridUnitsCommand(
+                            bin.unitsX,
+                            clampUnitCount(Number(e.target.value)),
+                          ),
+                          { coalesce: true },
+                        )
+                      }
+                    />
+                    <span className="field-suffix">U</span>
+                  </span>
+                </label>
+              </>
+            ) : null}
             <p className="hint insert-height">
               Print height {insertHeight.stackMm.toFixed(1)} mm
               {" · "}
@@ -1425,7 +1490,9 @@ export function InsertWorkspace({
               }}
               onMoveEnd={() => {
                 layoutDragRef.current = false;
-                dispatch(autosizeInsertBinCommand());
+                if (!bin.customGrid) {
+                  dispatch(autosizeInsertBinCommand());
+                }
               }}
             />
           </div>

@@ -13,6 +13,9 @@ import {
   setToolOutlinesCommand,
   setToolNameCommand,
   prepareInsertLayoutCommand,
+  autosizeInsertBinCommand,
+  setInsertCustomGridCommand,
+  setInsertGridUnitsCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -221,5 +224,123 @@ describe("prepareInsertLayoutCommand", () => {
         (f) => f.kind === "cavitySubtract" && f.toolId === "t1",
       ),
     ).toBe(true);
+  });
+});
+
+describe("custom insert grid", () => {
+  it("locks width and length so autosize does not shrink the bin", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 2, y: 2 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(setInsertGridUnitsCommand(4, 3));
+    session.dispatch(autosizeInsertBinCommand());
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    expect(bin).toMatchObject({
+      kind: "binShell",
+      unitsX: 4,
+      unitsY: 3,
+      customGrid: true,
+    });
+  });
+
+  it("packs into the locked grid instead of shrinking it", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 0, y: 0 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(setInsertGridUnitsCommand(3, 2));
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "layout",
+        clearanceMm: 0,
+        wallThicknessMm: 1,
+      }),
+    );
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    expect(bin).toMatchObject({
+      kind: "binShell",
+      unitsX: 3,
+      unitsY: 2,
+      customGrid: true,
+    });
+  });
+
+  it("resumes shrink-wrap when custom size is turned off", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 2, y: 2 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(setInsertGridUnitsCommand(4, 3));
+    session.dispatch(setInsertCustomGridCommand(false));
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    expect(bin).toMatchObject({ kind: "binShell", customGrid: false });
+    if (!bin || bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    expect(bin.unitsX * bin.unitsY).toBeLessThan(12);
   });
 });

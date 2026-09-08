@@ -291,6 +291,8 @@ export {
   setAllToolsPocketDepthCommand,
   setArrangementPlacementsCommand,
   setInsertPocketOffsetCommand,
+  setInsertCustomGridCommand,
+  setInsertGridUnitsCommand,
   setToolClearanceCommand,
   setToolDepthCommand,
   setToolNameCommand,

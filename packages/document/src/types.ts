@@ -139,6 +139,8 @@ export type Feature =
       magnets: boolean;
       /** Solid floor between the pocket and the Gridfinity socket (mm). */
       pocketOffsetMm?: number;
+      /** When true, unitsX/unitsY stay user-set instead of shrinking to tools. */
+      customGrid?: boolean;
     }
   | {
       id: string;

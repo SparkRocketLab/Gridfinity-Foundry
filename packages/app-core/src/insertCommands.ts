@@ -319,6 +319,7 @@ export type ConfigureBinShellOptions = {
   heightUnits: number;
   wallThicknessMm?: number;
   pocketOffsetMm?: number;
+  customGrid?: boolean;
 };
 
 export function configureBinShellCommand(
@@ -348,6 +349,9 @@ export function configureBinShellCommand(
           (existing?.kind === "binShell"
             ? existing.pocketOffsetMm
             : INSERT_POCKET_OFFSET_DEFAULT_MM),
+        customGrid:
+          options.customGrid ??
+          (existing?.kind === "binShell" ? existing.customGrid : false),
       });
       const features: Feature[] = [
         feature,
@@ -600,6 +604,9 @@ export function autosizeInsertBinCommand(): Command {
       if (!existing || existing.kind !== "binShell") {
         return doc;
       }
+      if (existing.customGrid) {
+        return applyInsertHeight(doc);
+      }
       const wallThicknessMm = existing.wallThicknessMm;
       const worldTools = doc.tools.map((tool) => {
         const world = toolInWorldSpace(tool, doc.calibrations);
@@ -675,12 +682,34 @@ export function prepareInsertLayoutCommand(options: {
         ...toolInWorldSpace(tool, doc.calibrations),
         clearanceMm: offsetMm,
       }));
-      const packed = smallestPackedBin({
-        tools: worldTools,
-        clearanceMm: PACK_GAP_MM,
-        maxUnits: 12,
-        boundsFor: binInnerBounds(doc, wallThicknessMm),
-      });
+      const lockedGrid =
+        existing?.kind === "binShell" && existing.customGrid === true
+          ? { unitsX: existing.unitsX, unitsY: existing.unitsY }
+          : null;
+      const packed = lockedGrid
+        ? (() => {
+            const inner = binInnerBounds(
+              doc,
+              wallThicknessMm,
+            )(lockedGrid.unitsX, lockedGrid.unitsY);
+            const result = optimizeLayout({
+              tools: worldTools,
+              bounds: inner,
+              clearanceMm: PACK_GAP_MM,
+            });
+            return {
+              unitsX: lockedGrid.unitsX,
+              unitsY: lockedGrid.unitsY,
+              placements: result.placements,
+              fitted: result.fitted,
+            };
+          })()
+        : smallestPackedBin({
+            tools: worldTools,
+            clearanceMm: PACK_GAP_MM,
+            maxUnits: 12,
+            boundsFor: binInnerBounds(doc, wallThicknessMm),
+          });
       const inner = binInnerBounds(doc, wallThicknessMm)(
         packed.unitsX,
         packed.unitsY,
@@ -717,6 +746,7 @@ export function prepareInsertLayoutCommand(options: {
         heightUnits,
         wallThicknessMm,
         pocketOffsetMm,
+        customGrid: lockedGrid !== null,
       }).apply(doc);
       const next: StudioDocument = {
         ...sized,
@@ -739,6 +769,57 @@ export function prepareInsertLayoutCommand(options: {
         }),
       };
       return syncCavitiesCommand().apply(next);
+    },
+    invert: (doc) => doc,
+  };
+}
+
+export function setInsertGridUnitsCommand(
+  unitsX: number,
+  unitsY: number,
+): Command {
+  return {
+    id: "insert-grid-units",
+    type: "SetInsertGridUnits",
+    label: `Grid ${clampUnitCount(unitsX)}×${clampUnitCount(unitsY)}`,
+    apply: (doc) => {
+      const bin = doc.features.find((f) => f.kind === "binShell");
+      const next = configureBinShellCommand({
+        id: bin?.kind === "binShell" ? bin.id : "insert-bin",
+        unitsX,
+        unitsY,
+        heightUnits: bin?.kind === "binShell" ? bin.heightUnits : 1,
+        wallThicknessMm:
+          bin?.kind === "binShell" ? bin.wallThicknessMm : undefined,
+        pocketOffsetMm:
+          bin?.kind === "binShell" ? bin.pocketOffsetMm : undefined,
+        customGrid: true,
+      }).apply(doc);
+      return applyInsertHeight(next);
+    },
+    invert: (doc) => doc,
+  };
+}
+
+export function setInsertCustomGridCommand(enabled: boolean): Command {
+  return {
+    id: `insert-custom-grid-${enabled ? "on" : "off"}`,
+    type: "SetInsertCustomGrid",
+    label: enabled ? "Custom grid on" : "Custom grid off",
+    apply: (doc) => {
+      const bin = doc.features.find((f) => f.kind === "binShell");
+      const next = configureBinShellCommand({
+        id: bin?.kind === "binShell" ? bin.id : "insert-bin",
+        unitsX: bin?.kind === "binShell" ? bin.unitsX : 1,
+        unitsY: bin?.kind === "binShell" ? bin.unitsY : 1,
+        heightUnits: bin?.kind === "binShell" ? bin.heightUnits : 1,
+        wallThicknessMm:
+          bin?.kind === "binShell" ? bin.wallThicknessMm : undefined,
+        pocketOffsetMm:
+          bin?.kind === "binShell" ? bin.pocketOffsetMm : undefined,
+        customGrid: enabled,
+      }).apply(doc);
+      return enabled ? next : autosizeInsertBinCommand().apply(next);
     },
     invert: (doc) => doc,
   };
