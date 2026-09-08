@@ -9,6 +9,7 @@ import {
   spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
+import { buildInsertMesh, pocketsFromDocument } from "../insert/buildInsertMesh.js";
 import { buildBaseplateMesh } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
 import type { EvaluationResult, GeometryKernel, MeshPreview } from "../types.js";
@@ -214,9 +215,43 @@ export function evaluateDocumentMeshes(
     }
   }
 
+  for (const raw of document.features) {
+    if (raw.kind !== "binShell") {
+      continue;
+    }
+    try {
+      const mesh = buildInsertMesh({
+        unitsX: raw.unitsX,
+        unitsY: raw.unitsY,
+        heightUnits: raw.heightUnits,
+        profile: document.gridfinity,
+        magnets: false,
+        tray: true,
+        wallThicknessMm: raw.wallThicknessMm,
+        pocketOffsetMm: raw.pocketOffsetMm,
+        pockets: pocketsFromDocument(document, raw),
+      });
+      meshPreview.push(
+        toPreview(mesh, {
+          id: raw.id,
+          label: `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`,
+          role: "insert",
+        }),
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to build insert mesh",
+        severity: "error",
+      });
+    }
+  }
+
   if (meshPreview.length === 0 && diagnostics.length === 0) {
     diagnostics.push({
-      message: "No baseplate feature in document",
+      message: "No meshable features in document",
       severity: "warning",
     });
   }

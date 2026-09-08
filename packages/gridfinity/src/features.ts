@@ -1,4 +1,5 @@
 import type { Feature } from "@gridfinity-studio/document";
+import { INSERT_POCKET_OFFSET_DEFAULT_MM } from "./insertHeight.js";
 import { clampBuildPlateMm } from "./split.js";
 import { GRIDFINITY, clampSpacerMm } from "./math.js";
 
@@ -16,6 +17,7 @@ export type BinShellOptions = {
   wallThicknessMm?: number;
   stackingLip?: boolean;
   magnets?: boolean;
+  pocketOffsetMm?: number;
   id?: string;
 };
 
@@ -30,6 +32,8 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
       options.wallThicknessMm ?? GRIDFINITY.wallThicknessDefaultMm,
     stackingLip: options.stackingLip ?? true,
     magnets: options.magnets ?? false,
+    pocketOffsetMm:
+      options.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,
   };
 }
 

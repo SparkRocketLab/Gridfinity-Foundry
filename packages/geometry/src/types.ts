@@ -8,7 +8,7 @@ export type MeshPreview = {
   id?: string;
   /** Human-readable label for filenames and UI. */
   label?: string;
-  role?: "baseplate-segment" | "peanut";
+  role?: "baseplate-segment" | "peanut" | "insert";
 };
 
 export type EvaluationResult = {

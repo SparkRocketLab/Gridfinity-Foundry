@@ -59,3 +59,22 @@ export {
   peanutSlotsForSegment,
 } from "./interconnect.js";
 export type { PeanutSlotSite, PlateEdge } from "./interconnect.js";
+
+export {
+  INSERT_LIP_MM,
+  INSERT_POCKET_DEPTH_DEFAULT_MM,
+  INSERT_POCKET_OFFSET_DEFAULT_MM,
+  INSERT_SOCKET_MM,
+  TRACE_OFFSET_LEVELS,
+  TRACE_OFFSET_STEP_MM,
+  clampInsertHeightUnits,
+  insertHeightFromPocketing,
+  insertHeightUnits,
+  insertPrintHeightMm,
+  insertStackHeightMm,
+  maxPocketDepthMm,
+  pocketDepthFromProfile,
+  traceOffsetLevelFromMm,
+  traceOffsetMm,
+} from "./insertHeight.js";
+export type { InsertStackOptions, TraceOffsetLevel } from "./insertHeight.js";

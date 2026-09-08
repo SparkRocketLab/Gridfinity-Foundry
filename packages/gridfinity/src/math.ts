@@ -81,8 +81,8 @@ export function heightMm(
   heightUnits: number,
   profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
 ): number {
-  if (heightUnits < 1) {
-    throw new Error("heightUnits must be >= 1");
+  if (!Number.isFinite(heightUnits) || heightUnits <= 0) {
+    throw new Error("heightUnits must be > 0");
   }
   return heightUnits * profile.heightUnitMm;
 }

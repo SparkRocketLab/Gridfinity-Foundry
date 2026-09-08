@@ -14,6 +14,9 @@ export {
 
 export { WorkerGeometryKernel } from "./baseplate/workerKernel.js";
 
+export { buildInsertMesh, pocketsFromDocument } from "./insert/buildInsertMesh.js";
+export type { InsertMeshParams, PocketRegion } from "./insert/buildInsertMesh.js";
+
 import { BaseplateMeshKernel } from "./baseplate/kernel.js";
 import type { GeometryKernel } from "./types.js";
 

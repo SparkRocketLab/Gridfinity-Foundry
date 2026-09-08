@@ -54,6 +54,7 @@ describe("gridfinity math", () => {
 
   it("computes height from units", () => {
     expect(heightMm(6)).toBe(42);
+    expect(heightMm(3.7)).toBeCloseTo(25.9);
   });
 
   it("clamps generator inputs", () => {

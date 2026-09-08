@@ -263,6 +263,22 @@ export function baseplateExportFilename(
   return `${base}.stl`;
 }
 
+export function insertExportFilename(
+  unitsX: number,
+  unitsY: number,
+  heightUnits: number,
+  format: ExportFormat = "stl",
+): string {
+  const heightLabel = Number.isInteger(heightUnits)
+    ? String(heightUnits)
+    : heightUnits.toFixed(1);
+  const base = `insert-${unitsX}x${unitsY}x${heightLabel}u`;
+  if (format === "step") {
+    return `${base}.step`;
+  }
+  return `${base}.stl`;
+}
+
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "stl",
   "3mf",
