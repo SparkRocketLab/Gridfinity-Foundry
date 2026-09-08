@@ -47,6 +47,8 @@ export type Calibration = {
   referenceSegment: { a: Vec2; b: Vec2 };
   /** Optional 3x3 row-major homography (image → world mm). */
   homography?: number[];
+  /** Image-space paper corners when calibrated from a page. */
+  imageCorners?: Vec2[];
 };
 
 export type Measurement = {
@@ -66,6 +68,12 @@ export type Tool = {
   depthProfile: DepthProfile;
   sourceAssetId?: string;
   clearanceMm?: number;
+  /**
+   * Where `outlines` live. Photo traces stay in image pixels until layout
+   * and mesh evaluation map them through the current paper calibration.
+   * Undefined is treated as `"world"` for older documents.
+   */
+  outlineSpace?: "image" | "world";
 };
 
 export type ArrangementPlacement = {
@@ -129,6 +137,8 @@ export type Feature =
       wallThicknessMm: number;
       stackingLip: boolean;
       magnets: boolean;
+      /** Solid floor between the pocket and the Gridfinity socket (mm). */
+      pocketOffsetMm?: number;
     }
   | {
       id: string;

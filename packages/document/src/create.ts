@@ -19,12 +19,12 @@ export const identityTransform2D = (): Transform2D => ({
   mirrored: false,
 });
 
-const createId = (): string => {
+export function createEntityId(prefix = "id"): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
-  return `id_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-};
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export type CreateDocumentOptions = {
   title?: string;
@@ -38,7 +38,7 @@ export function createEmptyDocument(
   const now = new Date().toISOString();
   return {
     schemaVersion: DOCUMENT_SCHEMA_VERSION,
-    id: options.id ?? createId(),
+    id: options.id ?? createEntityId("doc"),
     meta: {
       title: options.title ?? "Untitled",
       createdAt: now,

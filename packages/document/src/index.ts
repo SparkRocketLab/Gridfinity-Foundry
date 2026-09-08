@@ -20,9 +20,40 @@ export type {
 export {
   DEFAULT_GRIDFINITY_PROFILE,
   createEmptyDocument,
+  createEntityId,
   identityTransform2D,
 } from "./create.js";
 export type { CreateDocumentOptions } from "./create.js";
+
+export {
+  applyTransform2D,
+  calibrationForTool,
+  closestPointOnSegment,
+  imagePointToWorldMm,
+  insertPointOnNearestEdge,
+  insertPointOnNearestOutline,
+  invertTransform2D,
+  migratePhotoToolsToImageSpace,
+  nearestClosedEdge,
+  offsetPolygon,
+  photoToolToImageSpace,
+  pointInPolygon,
+  polygonBounds,
+  polygonSelfIntersects,
+  polygonsOverlap,
+  findToolOutlineIssues,
+  findTraceOutlineIssues,
+  findLayoutOutlineIssues,
+  worldOffsetRings,
+  removeOutlinePoint,
+  signedArea,
+  toolInWorldSpace,
+  toolOutlineBounds,
+  toolOutlinesInWorld,
+  transformPolygon,
+  worldPointToImage,
+} from "./transform2d.js";
+export type { ToolOutlineIssue } from "./transform2d.js";
 
 export { isValidDocument, validateDocument } from "./validate.js";
 export { migrateDocument, migrations } from "./migrate.js";
