@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyDocument } from "@gridfinity-studio/document";
+import { createEmptyDocument, toolOutlineBounds } from "@gridfinity-studio/document";
+import { footprintMm } from "@gridfinity-studio/gridfinity";
 import {
   DocumentSession,
   configureBaseplateCommand,
   setGridSizeCommand,
   setTitleCommand,
   upsertBaseplateCommand,
+  upsertToolCommand,
+  duplicateToolCommand,
+  deleteToolCommand,
+  setToolOutlinesCommand,
+  setToolNameCommand,
+  prepareInsertLayoutCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -61,5 +68,158 @@ describe("DocumentSession", () => {
       spacerWestMm: 1.5,
       spacerEastMm: 2.5,
     });
+  });
+
+  it("upserts tools and undoes delete", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 8 },
+              { x: 0, y: 8 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 0, y: 0 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    expect(session.Document.tools).toHaveLength(1);
+    session.dispatch(duplicateToolCommand("t1"));
+    expect(session.Document.tools).toHaveLength(2);
+    session.dispatch(deleteToolCommand("t1"));
+    expect(session.Document.tools).toHaveLength(1);
+    session.undo();
+    expect(session.Document.tools).toHaveLength(2);
+  });
+
+  it("coalesces a drag into a single undo step", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    const tool = {
+      id: "t1",
+      name: "Wrench",
+      outlines: [
+        {
+          id: "o1",
+          points: [
+            { x: 0, y: 0 },
+            { x: 20, y: 0 },
+            { x: 20, y: 8 },
+            { x: 0, y: 8 },
+          ],
+        },
+      ],
+      transform: {
+        translation: { x: 0, y: 0 },
+        rotationDeg: 0,
+        scale: { x: 1, y: 1 },
+        mirrored: false,
+      },
+      depthProfile: { kind: "constant" as const, depthMm: 12 },
+    };
+    session.dispatch(upsertToolCommand(tool));
+    const moved = (x: number) =>
+      tool.outlines.map((o) => ({
+        ...o,
+        points: o.points.map((p, i) => (i === 0 ? { x, y: 0 } : { ...p })),
+      }));
+    session.dispatch(setToolOutlinesCommand("t1", moved(2)));
+    session.dispatch(setToolOutlinesCommand("t1", moved(4)), { coalesce: true });
+    session.dispatch(setToolOutlinesCommand("t1", moved(8)), { coalesce: true });
+    expect(session.Document.tools[0]!.outlines[0]!.points[0]!.x).toBe(8);
+    session.undo();
+    expect(session.Document.tools[0]!.outlines[0]!.points[0]!.x).toBe(0);
+  });
+
+  it("renames a tool", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [],
+        transform: {
+          translation: { x: 0, y: 0 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(setToolNameCommand("t1", "Hex key"));
+    expect(session.Document.tools[0]!.name).toBe("Hex key");
+  });
+});
+
+describe("prepareInsertLayoutCommand", () => {
+  it("sizes the bin to the smallest grid and places tools on it", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 80, y: 120 },
+              { x: 108, y: 120 },
+              { x: 108, y: 132 },
+              { x: 80, y: 132 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 0, y: 0 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "layout",
+        clearanceMm: 2,
+        wallThicknessMm: 1,
+      }),
+    );
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    expect(bin).toMatchObject({ kind: "binShell", unitsX: 1, unitsY: 1 });
+    if (!bin || bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    expect(bin.heightUnits).toBeCloseTo((5 + 12 + 6.4) / 7);
+    const tool = session.Document.tools[0]!;
+    const box = toolOutlineBounds(
+      tool.outlines,
+      tool.transform,
+      tool.clearanceMm ?? 0,
+    );
+    const inner = footprintMm(1, 1).widthMm - 2;
+    expect((box.minX + box.maxX) / 2).toBeCloseTo(inner / 2, 0);
+    expect((box.minY + box.maxY) / 2).toBeCloseTo(
+      (footprintMm(1, 1).depthMm - 2) / 2,
+      0,
+    );
+    expect(
+      session.Document.features.some(
+        (f) => f.kind === "cavitySubtract" && f.toolId === "t1",
+      ),
+    ).toBe(true);
   });
 });

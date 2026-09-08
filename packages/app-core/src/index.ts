@@ -7,14 +7,9 @@ import {
   clampGridSizeMm,
   clampUnitCount,
 } from "@gridfinity-studio/gridfinity";
+import type { Command } from "./command.js";
 
-export type Command = {
-  id: string;
-  type: string;
-  label: string;
-  apply: (doc: StudioDocument) => StudioDocument;
-  invert: (doc: StudioDocument) => StudioDocument;
-};
+export type { Command } from "./command.js";
 
 export class DocumentSession {
   private document: StudioDocument;
@@ -37,7 +32,37 @@ export class DocumentSession {
     return this.redoStack.length > 0;
   }
 
-  dispatch(command: Command): StudioDocument {
+  replace(document: StudioDocument): StudioDocument {
+    this.document = document;
+    this.undoStack = [];
+    this.redoStack = [];
+    return this.document;
+  }
+
+  dispatch(command: Command, options?: { coalesce?: boolean }): StudioDocument {
+    if (
+      options?.coalesce &&
+      this.undoStack.length > 0
+    ) {
+      const last = this.undoStack[this.undoStack.length - 1]!;
+      if (last.id === command.id && last.type === command.type) {
+        this.document = command.apply(this.document);
+        this.undoStack[this.undoStack.length - 1] = {
+          ...command,
+          invert: last.invert,
+          apply: command.apply,
+        };
+        this.redoStack = [];
+        this.document = {
+          ...this.document,
+          meta: {
+            ...this.document.meta,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        return this.document;
+      }
+    }
     const before = this.document;
     this.document = command.apply(before);
     this.undoStack.push({
@@ -249,3 +274,34 @@ export function configureBaseplateCommand(
     invert: (doc) => doc,
   };
 }
+
+export {
+  autosizeInsertBinCommand,
+  configureBinShellCommand,
+  deleteMeasurementCommand,
+  deleteToolCommand,
+  duplicateToolCommand,
+  fitBinToToolsCommand,
+  mirrorToolCommand,
+  optimizeLayoutCommand,
+  prepareInsertLayoutCommand,
+  replaceDocumentCommand,
+  rotateToolCommand,
+  scaleToolCommand,
+  setAllToolsPocketDepthCommand,
+  setArrangementPlacementsCommand,
+  setInsertPocketOffsetCommand,
+  setToolClearanceCommand,
+  setToolDepthCommand,
+  setToolNameCommand,
+  setToolOutlinesCommand,
+  setToolTransformCommand,
+  setTraceOffsetCommand,
+  syncCavitiesCommand,
+  upsertAssetCommand,
+  upsertCalibrationCommand,
+  upsertMeasurementCommand,
+  upsertToolCommand,
+} from "./insertCommands.js";
+export type { ConfigureBinShellOptions } from "./insertCommands.js";
+
