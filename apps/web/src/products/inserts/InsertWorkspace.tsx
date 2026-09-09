@@ -6,6 +6,8 @@ import {
   prepareInsertLayoutCommand,
   setAllToolsPocketDepthCommand,
   setInsertCustomGridCommand,
+  setInsertCustomGridSizeCommand,
+  setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
   setInsertPocketOffsetCommand,
   setToolNameCommand,
@@ -63,6 +65,7 @@ import {
 import { createStudioGeometryKernel } from "../../geometry/createKernel";
 import { saveProject } from "../../persist/projectStore";
 import type { ProductWorkspaceProps } from "../../studio/types";
+import { NumericField } from "../../studio/DraftNumericField";
 import {
   displayToMm,
   lengthBound,
@@ -1267,6 +1270,11 @@ export function InsertWorkspace({
                 <span className="field-suffix">{unit}</span>
               </span>
             </label>
+            <p className="hint insert-height">
+              Print height {insertHeight.stackMm.toFixed(1)} mm
+              {" · "}
+              {insertHeight.heightUnits.toFixed(1)}U
+            </p>
             <label className="field toggle">
               <span className="toggle-control">
                 <input
@@ -1278,7 +1286,7 @@ export function InsertWorkspace({
                 />
                 <span className="toggle-track" aria-hidden="true" />
               </span>
-              <span>Custom Gridfinity Size</span>
+              <span>Custom Overall Size</span>
             </label>
             {bin.customGrid ? (
               <>
@@ -1328,11 +1336,41 @@ export function InsertWorkspace({
                 </label>
               </>
             ) : null}
-            <p className="hint insert-height">
-              Print height {insertHeight.stackMm.toFixed(1)} mm
-              {" · "}
-              {insertHeight.heightUnits.toFixed(1)}U
-            </p>
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={bin.customGridSize === true}
+                  onChange={(e) =>
+                    dispatch(setInsertCustomGridSizeCommand(e.target.checked))
+                  }
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Custom Grid Size</span>
+            </label>
+            {bin.customGridSize ? (
+              <label className="field">
+                <span>Grid size</span>
+                <span className="field-shell">
+                  <NumericField
+                    min={lengthBound(10, lengthUnit)}
+                    max={lengthBound(100, lengthUnit)}
+                    step={lengthStep(lengthUnit, 0.5)}
+                    value={mmToDisplay(doc.gridfinity.gridSizeMm, lengthUnit)}
+                    onCommit={(display) =>
+                      dispatch(
+                        setInsertGridSizeMmCommand(
+                          displayToMm(display, lengthUnit),
+                        ),
+                        { coalesce: true },
+                      )
+                    }
+                  />
+                  <span className="field-suffix">{unit}</span>
+                </span>
+              </label>
+            ) : null}
             <span className="field-label">Trace offset</span>
             <div className="mode-switch trace-offset" role="radiogroup" aria-label="Trace offset">
               {TRACE_OFFSET_LEVELS.map((level) => (
@@ -1354,19 +1392,6 @@ export function InsertWorkspace({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                dispatch(
-                  prepareInsertLayoutCommand({
-                    arrangementId: "insert-layout",
-                    clearanceMm: traceOffset,
-                  }),
-                )
-              }
-            >
-              Auto-place
-            </button>
             {layoutIssues.length > 0 ? (
               <ul className="layout-issues">
                 {layoutIssues.map((issue, index) => (
@@ -1389,6 +1414,20 @@ export function InsertWorkspace({
               </ul>
             ) : null}
             <h2>Tools</h2>
+            <button
+              type="button"
+              className="layout-autoplace"
+              onClick={() =>
+                dispatch(
+                  prepareInsertLayoutCommand({
+                    arrangementId: "insert-layout",
+                    clearanceMm: traceOffset,
+                  }),
+                )
+              }
+            >
+              Auto-place
+            </button>
             {doc.tools.length === 0 ? <p className="hint">No tools yet</p> : null}
             <ul className="tool-list">
               {doc.tools.map((tool) => (

@@ -141,6 +141,8 @@ export type Feature =
       pocketOffsetMm?: number;
       /** When true, unitsX/unitsY stay user-set instead of shrinking to tools. */
       customGrid?: boolean;
+      /** When true, gridfinity.gridSizeMm is user-set instead of the 42 mm default. */
+      customGridSize?: boolean;
     }
   | {
       id: string;

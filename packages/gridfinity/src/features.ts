@@ -19,6 +19,7 @@ export type BinShellOptions = {
   magnets?: boolean;
   pocketOffsetMm?: number;
   customGrid?: boolean;
+  customGridSize?: boolean;
   id?: string;
 };
 
@@ -36,6 +37,7 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
     pocketOffsetMm:
       options.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,
     customGrid: options.customGrid === true,
+    customGridSize: options.customGridSize === true,
   };
 }
 

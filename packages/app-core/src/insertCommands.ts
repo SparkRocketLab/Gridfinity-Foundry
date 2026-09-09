@@ -12,11 +12,13 @@ import type {
 } from "@gridfinity-studio/document";
 import {
   createEntityId,
+  DEFAULT_GRIDFINITY_PROFILE,
   toolInWorldSpace,
 } from "@gridfinity-studio/document";
 import {
   buildBinShellFeature,
   buildCavitySubtractFeature,
+  clampGridSizeMm,
   clampUnitCount,
   footprintMm,
   INSERT_POCKET_DEPTH_DEFAULT_MM,
@@ -320,6 +322,7 @@ export type ConfigureBinShellOptions = {
   wallThicknessMm?: number;
   pocketOffsetMm?: number;
   customGrid?: boolean;
+  customGridSize?: boolean;
 };
 
 export function configureBinShellCommand(
@@ -352,6 +355,9 @@ export function configureBinShellCommand(
         customGrid:
           options.customGrid ??
           (existing?.kind === "binShell" ? existing.customGrid : false),
+        customGridSize:
+          options.customGridSize ??
+          (existing?.kind === "binShell" ? existing.customGridSize : false),
       });
       const features: Feature[] = [
         feature,
@@ -820,6 +826,76 @@ export function setInsertCustomGridCommand(enabled: boolean): Command {
         customGrid: enabled,
       }).apply(doc);
       return enabled ? next : autosizeInsertBinCommand().apply(next);
+    },
+    invert: (doc) => doc,
+  };
+}
+
+function patchBinShell(
+  doc: StudioDocument,
+  patch: Partial<ConfigureBinShellOptions>,
+): StudioDocument {
+  const bin = doc.features.find((f) => f.kind === "binShell");
+  return configureBinShellCommand({
+    id: bin?.kind === "binShell" ? bin.id : "insert-bin",
+    unitsX: bin?.kind === "binShell" ? bin.unitsX : 1,
+    unitsY: bin?.kind === "binShell" ? bin.unitsY : 1,
+    heightUnits: bin?.kind === "binShell" ? bin.heightUnits : 1,
+    wallThicknessMm: bin?.kind === "binShell" ? bin.wallThicknessMm : undefined,
+    pocketOffsetMm: bin?.kind === "binShell" ? bin.pocketOffsetMm : undefined,
+    customGrid: bin?.kind === "binShell" ? bin.customGrid : false,
+    customGridSize: bin?.kind === "binShell" ? bin.customGridSize : false,
+    ...patch,
+  }).apply(doc);
+}
+
+export function setInsertGridSizeMmCommand(gridSizeMm: number): Command {
+  const nextSize = clampGridSizeMm(gridSizeMm);
+  return {
+    id: "insert-grid-size-mm",
+    type: "SetInsertGridSizeMm",
+    label: `Grid size ${nextSize} mm`,
+    apply: (doc) => {
+      const withSize = {
+        ...doc,
+        gridfinity: {
+          ...doc.gridfinity,
+          gridSizeMm: nextSize,
+        },
+      };
+      const flagged = patchBinShell(withSize, { customGridSize: true });
+      const bin = flagged.features.find((f) => f.kind === "binShell");
+      if (bin?.kind === "binShell" && bin.customGrid) {
+        return applyInsertHeight(flagged);
+      }
+      return autosizeInsertBinCommand().apply(flagged);
+    },
+    invert: (doc) => doc,
+  };
+}
+
+export function setInsertCustomGridSizeCommand(enabled: boolean): Command {
+  return {
+    id: `insert-custom-grid-size-${enabled ? "on" : "off"}`,
+    type: "SetInsertCustomGridSize",
+    label: enabled ? "Custom grid size on" : "Custom grid size off",
+    apply: (doc) => {
+      const withFlag = patchBinShell(doc, { customGridSize: enabled });
+      if (enabled) {
+        return withFlag;
+      }
+      const reset = {
+        ...withFlag,
+        gridfinity: {
+          ...withFlag.gridfinity,
+          gridSizeMm: DEFAULT_GRIDFINITY_PROFILE.gridSizeMm,
+        },
+      };
+      const bin = reset.features.find((f) => f.kind === "binShell");
+      if (bin?.kind === "binShell" && bin.customGrid) {
+        return applyInsertHeight(reset);
+      }
+      return autosizeInsertBinCommand().apply(reset);
     },
     invert: (doc) => doc,
   };

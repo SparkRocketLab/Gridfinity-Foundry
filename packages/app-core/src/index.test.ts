@@ -15,6 +15,8 @@ import {
   prepareInsertLayoutCommand,
   autosizeInsertBinCommand,
   setInsertCustomGridCommand,
+  setInsertCustomGridSizeCommand,
+  setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
 } from "./index.js";
 
@@ -342,5 +344,21 @@ describe("custom insert grid", () => {
       throw new Error("expected bin shell");
     }
     expect(bin.unitsX * bin.unitsY).toBeLessThan(12);
+  });
+
+  it("sets a custom Gridfinity pitch and restores 42 mm when turned off", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(setInsertCustomGridSizeCommand(true));
+    expect(session.Document.gridfinity.gridSizeMm).toBe(42);
+    const on = session.Document.features.find((f) => f.kind === "binShell");
+    expect(on).toMatchObject({ kind: "binShell", customGridSize: true });
+
+    session.dispatch(setInsertGridSizeMmCommand(40));
+    expect(session.Document.gridfinity.gridSizeMm).toBe(40);
+
+    session.dispatch(setInsertCustomGridSizeCommand(false));
+    expect(session.Document.gridfinity.gridSizeMm).toBe(42);
+    const off = session.Document.features.find((f) => f.kind === "binShell");
+    expect(off).toMatchObject({ kind: "binShell", customGridSize: false });
   });
 });

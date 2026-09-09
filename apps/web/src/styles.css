@@ -1016,6 +1016,11 @@ button:disabled {
   gap: 0.3rem;
 }
 
+.layout-autoplace {
+  width: 100%;
+  margin: 0.35rem 0 0;
+}
+
 .tool-list li {
   border: 1px solid var(--line);
   background: #fff;

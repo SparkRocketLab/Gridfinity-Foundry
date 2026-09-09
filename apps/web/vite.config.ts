@@ -10,7 +10,15 @@ export default defineConfig({
     format: "es",
   },
   optimizeDeps: {
-    exclude: ["@gridfinity-studio/geometry", "@gridfinity-studio/vision"],
+    exclude: [
+      "@gridfinity-studio/app-core",
+      "@gridfinity-studio/document",
+      "@gridfinity-studio/exporters",
+      "@gridfinity-studio/geometry",
+      "@gridfinity-studio/gridfinity",
+      "@gridfinity-studio/packing",
+      "@gridfinity-studio/vision",
+    ],
     include: ["heic2any"],
   },
 });

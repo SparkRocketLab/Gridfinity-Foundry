@@ -1,14 +1,66 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Component, Suspense, lazy, useCallback, useMemo, useState, type ReactNode } from "react";
 import { BaseplateWorkspace } from "./products/baseplate/BaseplateWorkspace";
 import { HomeScreen } from "./studio/HomeScreen";
 import { StudioTopbar } from "./studio/Topbar";
-import type { StudioProduct, StudioScreen, WorkspaceChrome } from "./studio/types";
+import type {
+  ProductWorkspaceProps,
+  StudioProduct,
+  StudioScreen,
+  WorkspaceChrome,
+} from "./studio/types";
 import type { LengthUnit } from "./units";
 
-const InsertWorkspace = lazy(async () => {
-  const mod = await import("./products/inserts/InsertWorkspace");
-  return { default: mod.InsertWorkspace };
-});
+function loadInsertWorkspace() {
+  return import("./products/inserts/InsertWorkspace").then((mod) => ({
+    default: mod.InsertWorkspace,
+  }));
+}
+
+class LoadErrorBoundary extends Component<
+  { children: ReactNode; onRetry: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="upload-gate">
+          <p className="error">{this.state.error.message}</p>
+          <button type="button" onClick={this.props.onRetry}>
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function CutoutHost(props: ProductWorkspaceProps) {
+  const [generation, setGeneration] = useState(0);
+  const Workspace = useMemo(() => lazy(loadInsertWorkspace), [generation]);
+  return (
+    <LoadErrorBoundary
+      key={generation}
+      onRetry={() => setGeneration((n) => n + 1)}
+    >
+      <Suspense
+        fallback={
+          <div className="upload-gate">
+            <p className="upload-gate-status">Loading Cutout…</p>
+          </div>
+        }
+      >
+        <Workspace {...props} />
+      </Suspense>
+    </LoadErrorBoundary>
+  );
+}
 
 const EMPTY_CHROME: WorkspaceChrome = {
   canUndo: false,
@@ -31,15 +83,6 @@ export function App() {
   const [baseplateChrome, setBaseplateChrome] = useState<WorkspaceChrome>(EMPTY_CHROME);
   const [insertChrome, setInsertChrome] = useState<WorkspaceChrome>(EMPTY_INSERT_CHROME);
 
-  useEffect(() => {
-    if (screen === "baseplate") {
-      setBaseplateVisited(true);
-    }
-    if (screen === "inserts") {
-      setInsertsVisited(true);
-    }
-  }, [screen]);
-
   const onBaseplateChrome = useCallback((chrome: WorkspaceChrome) => {
     setBaseplateChrome(chrome);
   }, []);
@@ -49,6 +92,12 @@ export function App() {
 
   const choose = (product: StudioProduct) => {
     setScreen(product);
+    if (product === "baseplate") {
+      setBaseplateVisited(true);
+    }
+    if (product === "inserts") {
+      setInsertsVisited(true);
+    }
   };
 
   const chrome = screen === "inserts" ? insertChrome : baseplateChrome;
@@ -92,22 +141,14 @@ export function App() {
           className={screen === "inserts" ? "workspace-host" : "workspace-host is-hidden"}
           hidden={screen !== "inserts"}
         >
-          <Suspense
-            fallback={
-              <div className="upload-gate">
-                <p className="upload-gate-status">Loading Cutout…</p>
-              </div>
-            }
-          >
-            <InsertWorkspace
-              lengthUnit={lengthUnit}
-              onLengthUnitChange={setLengthUnit}
-              product="inserts"
-              onProductChange={choose}
-              onChromeChange={onInsertChrome}
-              active={screen === "inserts"}
-            />
-          </Suspense>
+          <CutoutHost
+            lengthUnit={lengthUnit}
+            onLengthUnitChange={setLengthUnit}
+            product="inserts"
+            onProductChange={choose}
+            onChromeChange={onInsertChrome}
+            active={screen === "inserts"}
+          />
         </div>
       ) : null}
     </div>
