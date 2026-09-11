@@ -1,3 +1,6 @@
+import baseplatePhoto from "./home-baseplate.png";
+import cutoutPhoto from "./home-cutout.png";
+
 export function BoxIcon() {
   return (
     <svg className="home-card-icon" viewBox="0 0 180 130" aria-hidden="true">
@@ -17,35 +20,13 @@ export function BoxIcon() {
 
 export function BaseplateIcon() {
   return (
-    <svg className="home-card-icon" viewBox="0 0 180 130" aria-hidden="true">
-      <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round">
-        <path d="M90 22 L158 52 L90 82 L22 52 Z" fill="#dceafc" />
-        <path d="M22 52 V78 L90 108 V82 Z" fill="#f3f8fe" />
-        <path d="M158 52 V78 L90 108 V82 Z" fill="#ebf3fd" />
-        <path d="M67 42 L112 62" />
-        <path d="M45 52 L90 72" />
-        <path d="M112 42 L157 62" />
-        <path d="M34 57 L79 37" />
-        <path d="M101 67 L146 47" />
-        <path d="M56 72 L101 52" />
-      </g>
-    </svg>
+    <img className="home-card-photo" src={baseplatePhoto} alt="" draggable={false} />
   );
 }
 
 export function CutoutIcon() {
   return (
-    <svg className="home-card-icon" viewBox="0 0 180 130" aria-hidden="true">
-      <g fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round">
-        <path d="M38 40 L142 40 L158 78 L158 108 L22 108 L22 78 Z" fill="#ebf3fd" />
-        <path d="M38 40 L90 18 L142 40 L90 58 Z" fill="#d3e4fb" />
-        <path
-          d="M78 52 C78 46 84 42 90 42 C96 42 102 46 102 52 L104 70 C110 72 114 78 114 86 C114 94 104 98 90 98 C76 98 66 94 66 86 C66 78 70 72 76 70 Z"
-          fill="#fff"
-        />
-        <path d="M90 42 V52" />
-      </g>
-    </svg>
+    <img className="home-card-photo" src={cutoutPhoto} alt="" draggable={false} />
   );
 }
 

@@ -65,7 +65,7 @@ export function HomeScreen({ onChoose }: HomeScreenProps) {
               <li key={card.id}>
                 <article className={`home-card${card.available ? "" : " is-soon"}`}>
                   {card.badge ? <span className="home-card-badge">{card.badge}</span> : null}
-                  <div className="home-card-art">
+                  <div className="home-card-art" aria-hidden="true">
                     <Icon />
                   </div>
                   <h3>{card.title}</h3>

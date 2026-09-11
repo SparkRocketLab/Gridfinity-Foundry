@@ -194,14 +194,24 @@ html:has(.app.is-home) body {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 8.5rem;
+  height: 8.75rem;
   color: var(--accent);
-  margin: 0.35rem 0 0.4rem;
+  margin: 0.15rem 0 0.55rem;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff;
 }
 
 .home-card-icon {
   width: 9.5rem;
   height: auto;
+  display: block;
+}
+
+.home-card-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
 }
 
