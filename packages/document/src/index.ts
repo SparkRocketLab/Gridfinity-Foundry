@@ -14,6 +14,7 @@ export type {
   StudioDocument,
   Tool,
   Transform2D,
+  BuiltinShapeKind,
   Vec2,
 } from "./types.js";
 

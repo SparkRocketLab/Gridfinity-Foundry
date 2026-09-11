@@ -18,12 +18,15 @@ import {
   upsertAssetCommand,
   upsertCalibrationCommand,
   upsertToolCommand,
+  addInsertShapeCommand,
+  setFingerNotchSlotCommand,
 } from "@gridfinity-studio/app-core";
 import {
   createEmptyDocument,
   createEntityId,
   findLayoutOutlineIssues,
   findTraceOutlineIssues,
+  applyTransform2D,
   identityTransform2D,
   insertPointOnNearestOutline,
   invertTransform2D,
@@ -42,14 +45,22 @@ import type { EvaluationResult } from "@gridfinity-studio/geometry";
 import {
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   INSERT_POCKET_OFFSET_DEFAULT_MM,
+  FINGER_NOTCH_DIAMETER_MM,
   TRACE_OFFSET_LEVELS,
   buildBinShellFeature,
   clampUnitCount,
+  fingerNotchByMovingEnd,
+  fingerNotchEndLocals,
+  fingerNotchFromSegment,
+  fingerNotchLengthMm,
+  fingerNotchPoints,
   footprintMm,
   insertHeightFromPocketing,
+  isBuiltinShape,
   maxPocketDepthMm,
   traceOffsetLevelFromMm,
   traceOffsetMm,
+  type FingerNotchEnd,
 } from "@gridfinity-studio/gridfinity";
 import {
   applyHomography,
@@ -194,6 +205,16 @@ export function InsertWorkspace({
   const detectGen = useRef(0);
   const pointDragRef = useRef(false);
   const layoutDragRef = useRef(false);
+  const notchDrawStartRef = useRef<Vec2 | null>(null);
+  const [drawingNotch, setDrawingNotch] = useState(false);
+  const [drawPreview, setDrawPreview] = useState<{ a: Vec2; b: Vec2 } | null>(
+    null,
+  );
+  const cancelNotchDraw = () => {
+    notchDrawStartRef.current = null;
+    setDrawPreview(null);
+    setDrawingNotch(false);
+  };
   const [selectedVertex, setSelectedVertex] = useState<{
     toolId: string;
     outlineIndex: number;
@@ -227,13 +248,17 @@ export function InsertWorkspace({
     },
     doc.gridfinity,
   );
+  const photoTools = useMemo(
+    () => doc.tools.filter((tool) => !isBuiltinShape(tool)),
+    [doc.tools],
+  );
   const layoutTools = useMemo(
     () => doc.tools.map((tool) => toolInWorldSpace(tool, doc.calibrations)),
     [doc.tools, doc.calibrations],
   );
   const traceIssues = useMemo(
-    () => findTraceOutlineIssues(doc.tools),
-    [doc.tools],
+    () => findTraceOutlineIssues(photoTools),
+    [photoTools],
   );
   const layoutIssues = useMemo(
     () => findLayoutOutlineIssues(layoutTools),
@@ -252,7 +277,9 @@ export function InsertWorkspace({
     command: Parameters<DocumentSession["dispatch"]>[0],
     options?: { coalesce?: boolean },
   ) => {
-    setDoc(session.dispatch(command, options));
+    const next = session.dispatch(command, options);
+    setDoc(next);
+    return next;
   };
 
   const syncUiFromDoc = (next: typeof doc) => {
@@ -847,6 +874,30 @@ export function InsertWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, mode, action, selectedVertex, doc]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!active || mode !== "layout" || !drawingNotch) {
+        return;
+      }
+      if (event.key !== "Escape") {
+        return;
+      }
+      if ((event.target as HTMLElement | null)?.tagName === "INPUT") {
+        return;
+      }
+      event.preventDefault();
+      cancelNotchDraw();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, mode, drawingNotch]);
+
+  useEffect(() => {
+    if (mode !== "layout") {
+      cancelNotchDraw();
+    }
+  }, [mode]);
+
   const onPaperCornerDrag = (index: number, imagePt: Vec2) => {
     if (!paperImageCorners) {
       return;
@@ -897,6 +948,26 @@ export function InsertWorkspace({
   };
 
   const selected = doc.tools.find((t) => t.id === selectedToolId);
+  const notchPreview = useMemo(() => {
+    if (!drawPreview) {
+      return null;
+    }
+    const slot = fingerNotchFromSegment(drawPreview.a, drawPreview.b);
+    return fingerNotchPoints(FINGER_NOTCH_DIAMETER_MM, slot.lengthMm).map((p) =>
+      applyTransform2D(p, slot.transform),
+    );
+  }, [drawPreview]);
+  const notchHandles = useMemo(() => {
+    if (!selected || selected.builtinShape !== "fingerNotch" || drawingNotch) {
+      return [];
+    }
+    const length = fingerNotchLengthMm(selected.outlines[0]?.points ?? []);
+    const ends = fingerNotchEndLocals(length);
+    return [
+      { id: "minus", point: applyTransform2D(ends.minus, selected.transform) },
+      { id: "plus", point: applyTransform2D(ends.plus, selected.transform) },
+    ];
+  }, [selected, drawingNotch]);
 
   const goToTrace = () => {
     setMode("photo");
@@ -951,6 +1022,54 @@ export function InsertWorkspace({
 
   const renameTool = (toolId: string, name: string) => {
     dispatch(setToolNameCommand(toolId, name), { coalesce: true });
+  };
+
+  const addFingerNotch = () => {
+    if (drawingNotch) {
+      cancelNotchDraw();
+      return;
+    }
+    setDrawingNotch(true);
+    setDrawPreview(null);
+  };
+
+  const finishNotchDraw = (world: Vec2) => {
+    const start = notchDrawStartRef.current;
+    notchDrawStartRef.current = null;
+    setDrawPreview(null);
+    setDrawingNotch(false);
+    if (!start) {
+      return;
+    }
+    const slot = fingerNotchFromSegment(start, world);
+    const next = dispatch(
+      addInsertShapeCommand("fingerNotch", {
+        lengthMm: slot.lengthMm,
+        transform: slot.transform,
+      }),
+    );
+    const added = next.tools.find(
+      (tool) => !doc.tools.some((existing) => existing.id === tool.id),
+    );
+    if (added) {
+      setSelectedToolId(added.id);
+    }
+    if (bin?.kind === "binShell" && !bin.customGrid) {
+      dispatch(autosizeInsertBinCommand());
+    }
+  };
+
+  const rotateSelected = () => {
+    if (!selected) {
+      return;
+    }
+    dispatch(
+      setToolTransformCommand(selected.id, {
+        ...selected.transform,
+        rotationDeg: selected.transform.rotationDeg + 90,
+      }),
+      { coalesce: true },
+    );
   };
 
   const workflowTabs = (
@@ -1119,12 +1238,12 @@ export function InsertWorkspace({
               >
                 Add tool
               </button>
-              {doc.tools.length === 0 ? (
+              {photoTools.length === 0 ? (
                 <p className="hint">Find tools on the page, or add one by clicking it.</p>
               ) : (
                 <>
                   <ul className="tool-list">
-                    {doc.tools.map((tool) => (
+                    {photoTools.map((tool) => (
                       <li
                         key={tool.id}
                         className={[
@@ -1413,6 +1532,21 @@ export function InsertWorkspace({
                 ))}
               </ul>
             ) : null}
+            <h2>Shapes</h2>
+            <button
+              type="button"
+              className={["layout-shape", drawingNotch ? "primary" : undefined]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={addFingerNotch}
+            >
+              Finger notch
+            </button>
+            <p className="hint">
+              {drawingNotch
+                ? "Click and drag across the bin to draw the slot. Press Esc to cancel."
+                : "Draw a slot, then drag the squares on the rounded ends to change length. It sits 2 mm above the pocket floor with a rounded bottom."}
+            </p>
             <h2>Tools</h2>
             <button
               type="button"
@@ -1450,6 +1584,25 @@ export function InsertWorkspace({
                 </li>
               ))}
             </ul>
+            {selected ? (
+              <div className="tool-actions">
+                {selected.builtinShape === "fingerNotch" ? (
+                  <button type="button" onClick={rotateSelected}>
+                    Rotate 90°
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch(deleteToolCommand(selected.id));
+                    setSelectedToolId(null);
+                    setSelectedVertex(null);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
@@ -1484,7 +1637,7 @@ export function InsertWorkspace({
                   imageUrl={photoUrl}
                   imageWidth={photo?.widthPx ?? imageSize.w}
                   imageHeight={photo?.heightPx ?? imageSize.h}
-                  tools={doc.tools}
+                  tools={photoTools}
                   selectedToolId={selectedToolId}
                   issueToolIds={traceIssueIds}
                   measurements={doc.measurements}
@@ -1520,6 +1673,9 @@ export function InsertWorkspace({
               tools={layoutTools}
               selectedToolId={selectedToolId}
               issueToolIds={layoutIssueIds}
+              drawing={drawingNotch}
+              previewOutline={notchPreview}
+              handles={notchHandles}
               onSelect={setSelectedToolId}
               onMove={(id: string, transform: Transform2D) => {
                 dispatch(setToolTransformCommand(id, transform), {
@@ -1528,6 +1684,45 @@ export function InsertWorkspace({
                 layoutDragRef.current = true;
               }}
               onMoveEnd={() => {
+                layoutDragRef.current = false;
+                if (!bin.customGrid) {
+                  dispatch(autosizeInsertBinCommand());
+                }
+              }}
+              onDrawStart={(world) => {
+                notchDrawStartRef.current = world;
+                setDrawPreview({ a: world, b: world });
+              }}
+              onDrawMove={(world) => {
+                const start = notchDrawStartRef.current;
+                if (!start) {
+                  return;
+                }
+                setDrawPreview({ a: start, b: world });
+              }}
+              onDrawEnd={finishNotchDraw}
+              onDrawCancel={cancelNotchDraw}
+              onHandleMove={(id, world) => {
+                if (!selected || selected.builtinShape !== "fingerNotch") {
+                  return;
+                }
+                const slot = fingerNotchByMovingEnd(
+                  fingerNotchLengthMm(selected.outlines[0]?.points ?? []),
+                  selected.transform,
+                  id as FingerNotchEnd,
+                  world,
+                );
+                dispatch(
+                  setFingerNotchSlotCommand(
+                    selected.id,
+                    slot.lengthMm,
+                    slot.transform,
+                  ),
+                  { coalesce: layoutDragRef.current },
+                );
+                layoutDragRef.current = true;
+              }}
+              onHandleMoveEnd={() => {
                 layoutDragRef.current = false;
                 if (!bin.customGrid) {
                   dispatch(autosizeInsertBinCommand());

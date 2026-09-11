@@ -1016,7 +1016,8 @@ button:disabled {
   gap: 0.3rem;
 }
 
-.layout-autoplace {
+.layout-autoplace,
+.layout-shape {
   width: 100%;
   margin: 0.35rem 0 0;
 }
@@ -1086,7 +1087,12 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin-bottom: 0.75rem;
+  margin: 0.75rem 0 0.75rem;
+}
+
+.tool-actions .field {
+  width: 100%;
+  margin: 0;
 }
 
 .canvas-stage {
@@ -1128,6 +1134,11 @@ button:disabled {
 
 .layout-canvas:active {
   cursor: grabbing;
+}
+
+.layout-canvas.is-drawing,
+.layout-canvas.is-drawing:active {
+  cursor: crosshair;
 }
 
 .photo-view {

@@ -18,6 +18,8 @@ export default defineConfig({
       "@gridfinity-studio/gridfinity",
       "@gridfinity-studio/packing",
       "@gridfinity-studio/vision",
+      "replicad",
+      "replicad-opencascadejs",
     ],
     include: ["heic2any"],
   },

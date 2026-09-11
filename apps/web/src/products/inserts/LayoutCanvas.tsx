@@ -1,6 +1,22 @@
 import { useEffect, useRef } from "react";
 import type { Tool, Transform2D, Vec2 } from "@gridfinity-studio/document";
 import { applyTransform2D, offsetPolygon } from "@gridfinity-studio/document";
+import { isBuiltinShape } from "@gridfinity-studio/gridfinity";
+
+const PAD = 28;
+const HANDLE_SIZE = 7;
+const HANDLE_HIT = 11;
+const BIN_FILL = "#c5c9cf";
+const BIN_STROKE = "#6b7280";
+const TOOL_FILL = "#ffffff";
+const TOOL_STROKE = "#1f2328";
+const TOOL_SELECTED_FILL = "#f7f9fb";
+const NOTCH_FILL = "#d8dbe0";
+const NOTCH_STROKE = "#d06a32";
+const ISSUE_FILL = "rgba(194,59,42,0.18)";
+const ISSUE_STROKE = "#c23b2a";
+
+type LayoutHandle = { id: string; point: Vec2 };
 
 type LayoutCanvasProps = {
   widthMm: number;
@@ -10,9 +26,18 @@ type LayoutCanvasProps = {
   tools: Tool[];
   selectedToolId: string | null;
   issueToolIds?: ReadonlySet<string>;
+  drawing?: boolean;
+  previewOutline?: Vec2[] | null;
+  handles?: LayoutHandle[];
   onSelect: (toolId: string | null) => void;
   onMove: (toolId: string, transform: Transform2D) => void;
   onMoveEnd?: () => void;
+  onDrawStart?: (world: Vec2) => void;
+  onDrawMove?: (world: Vec2) => void;
+  onDrawEnd?: (world: Vec2) => void;
+  onDrawCancel?: () => void;
+  onHandleMove?: (id: string, world: Vec2) => void;
+  onHandleMoveEnd?: () => void;
 };
 
 function worldToCanvas(
@@ -58,6 +83,76 @@ function canvasToWorld(
   };
 }
 
+function hitHandle(
+  pt: Vec2,
+  handles: LayoutHandle[],
+  widthMm: number,
+  depthMm: number,
+  canvasW: number,
+  canvasH: number,
+): string | null {
+  for (let i = handles.length - 1; i >= 0; i -= 1) {
+    const handle = handles[i]!;
+    const hp = worldToCanvas(handle.point, widthMm, depthMm, canvasW, canvasH, PAD);
+    if (
+      Math.abs(pt.x - hp.x) <= HANDLE_HIT / 2 &&
+      Math.abs(pt.y - hp.y) <= HANDLE_HIT / 2
+    ) {
+      return handle.id;
+    }
+  }
+  return null;
+}
+
+function strokeRing(
+  ctx: CanvasRenderingContext2D,
+  ring: Vec2[],
+  fill: string,
+  stroke: string,
+  lineWidth: number,
+  dashed = false,
+) {
+  if (ring.length < 2) {
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(ring[0]!.x, ring[0]!.y);
+  for (const p of ring.slice(1)) {
+    ctx.lineTo(p.x, p.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.setLineDash(dashed ? [3.5, 2.75] : []);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function toolCanvasRing(
+  tool: Tool,
+  widthMm: number,
+  depthMm: number,
+  canvasW: number,
+  canvasH: number,
+): Vec2[][] {
+  return tool.outlines.map((outline) =>
+    offsetPolygon(
+      outline.points.map((p) => applyTransform2D(p, tool.transform)),
+      tool.clearanceMm ?? 0,
+    ).map((p) => worldToCanvas(p, widthMm, depthMm, canvasW, canvasH, PAD)),
+  );
+}
+
+function hitToolsInOrder(tools: Tool[]): Tool[] {
+  const traces = tools.filter((tool) => !isBuiltinShape(tool));
+  const notches = tools.filter((tool) => isBuiltinShape(tool));
+  return [...traces].reverse().concat([...notches].reverse());
+}
+
 export function LayoutCanvas({
   widthMm,
   depthMm,
@@ -66,16 +161,33 @@ export function LayoutCanvas({
   tools,
   selectedToolId,
   issueToolIds,
+  drawing = false,
+  previewOutline,
+  handles = [],
   onSelect,
   onMove,
   onMoveEnd,
+  onDrawStart,
+  onDrawMove,
+  onDrawEnd,
+  onDrawCancel,
+  onHandleMove,
+  onHandleMoveEnd,
 }: LayoutCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const dragRef = useRef<{
-    toolId: string;
-    start: Vec2;
-    origin: Transform2D;
-  } | null>(null);
+  const sizeRef = useRef({ w: 640, h: 480 });
+  const dragRef = useRef<
+    | { kind: "tool"; toolId: string; start: Vec2; origin: Transform2D }
+    | { kind: "handle"; id: string }
+    | { kind: "draw" }
+    | null
+  >(null);
+
+  useEffect(() => {
+    if (!drawing && dragRef.current?.kind === "draw") {
+      dragRef.current = null;
+    }
+  }, [drawing]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -85,31 +197,37 @@ export function LayoutCanvas({
     const parent = canvas.parentElement;
     const w = parent?.clientWidth ?? 640;
     const h = parent?.clientHeight ?? 480;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.max(1, Math.round(w * dpr));
+    const bh = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
     }
+    sizeRef.current = { w, h };
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return;
     }
-    const pad = 28;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#e8eef4";
     ctx.fillRect(0, 0, w, h);
-    const origin = worldToCanvas({ x: 0, y: 0 }, widthMm, depthMm, w, h, pad);
-    const far = worldToCanvas({ x: widthMm, y: depthMm }, widthMm, depthMm, w, h, pad);
-    ctx.fillStyle = "#fff";
-    ctx.strokeStyle = "#1f6feb";
-    ctx.lineWidth = 2;
+    const origin = worldToCanvas({ x: 0, y: 0 }, widthMm, depthMm, w, h, PAD);
+    const far = worldToCanvas({ x: widthMm, y: depthMm }, widthMm, depthMm, w, h, PAD);
+    ctx.fillStyle = BIN_FILL;
+    ctx.strokeStyle = BIN_STROKE;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 3.5]);
     ctx.fillRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
     ctx.strokeRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
+    ctx.setLineDash([]);
 
-    ctx.strokeStyle = "rgba(31,111,235,0.28)";
+    ctx.strokeStyle = "rgba(80,88,98,0.28)";
     ctx.lineWidth = 1;
     for (let col = 1; col < unitsX; col += 1) {
       const x = (col / unitsX) * widthMm;
-      const a = worldToCanvas({ x, y: 0 }, widthMm, depthMm, w, h, pad);
-      const b = worldToCanvas({ x, y: depthMm }, widthMm, depthMm, w, h, pad);
+      const a = worldToCanvas({ x, y: 0 }, widthMm, depthMm, w, h, PAD);
+      const b = worldToCanvas({ x, y: depthMm }, widthMm, depthMm, w, h, PAD);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -117,8 +235,8 @@ export function LayoutCanvas({
     }
     for (let row = 1; row < unitsY; row += 1) {
       const y = (row / unitsY) * depthMm;
-      const a = worldToCanvas({ x: 0, y }, widthMm, depthMm, w, h, pad);
-      const b = worldToCanvas({ x: widthMm, y }, widthMm, depthMm, w, h, pad);
+      const a = worldToCanvas({ x: 0, y }, widthMm, depthMm, w, h, PAD);
+      const b = worldToCanvas({ x: widthMm, y }, widthMm, depthMm, w, h, PAD);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -135,35 +253,75 @@ export function LayoutCanvas({
       far.y - 18,
     );
 
-    for (const tool of tools) {
+    const drawTool = (tool: Tool) => {
       const selected = tool.id === selectedToolId;
       const issue = issueToolIds?.has(tool.id) ?? false;
-      for (const outline of tool.outlines) {
-        const ring = offsetPolygon(
-          outline.points.map((p) => applyTransform2D(p, tool.transform)),
-          tool.clearanceMm ?? 0,
-        ).map((p) => worldToCanvas(p, widthMm, depthMm, w, h, pad));
-        if (ring.length < 2) {
+      const notch = isBuiltinShape(tool);
+      for (const ring of toolCanvasRing(tool, widthMm, depthMm, w, h)) {
+        if (notch) {
+          strokeRing(
+            ctx,
+            ring,
+            NOTCH_FILL,
+            issue ? ISSUE_STROKE : NOTCH_STROKE,
+            selected || issue ? 1.25 : 1,
+            true,
+          );
           continue;
         }
-        ctx.beginPath();
-        ctx.moveTo(ring[0]!.x, ring[0]!.y);
-        for (const p of ring.slice(1)) {
-          ctx.lineTo(p.x, p.y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = issue
-          ? "rgba(194,59,42,0.28)"
-          : selected
-            ? "rgba(31,111,235,0.28)"
-            : "rgba(194,59,42,0.22)";
-        ctx.strokeStyle = issue ? "#c23b2a" : selected ? "#1f6feb" : "#c23b2a";
-        ctx.lineWidth = selected || issue ? 2.5 : 1.5;
-        ctx.fill();
-        ctx.stroke();
+        strokeRing(
+          ctx,
+          ring,
+          issue ? ISSUE_FILL : selected ? TOOL_SELECTED_FILL : TOOL_FILL,
+          issue ? ISSUE_STROKE : TOOL_STROKE,
+          selected || issue ? 1.25 : 1,
+        );
       }
+    };
+
+    for (const tool of tools.filter((tool) => isBuiltinShape(tool))) {
+      drawTool(tool);
     }
-  }, [widthMm, depthMm, unitsX, unitsY, tools, selectedToolId, issueToolIds]);
+    if (previewOutline && previewOutline.length >= 2) {
+      const ring = previewOutline.map((p) =>
+        worldToCanvas(p, widthMm, depthMm, w, h, PAD),
+      );
+      strokeRing(ctx, ring, NOTCH_FILL, NOTCH_STROKE, 1, true);
+    }
+    for (const tool of tools.filter((tool) => !isBuiltinShape(tool))) {
+      drawTool(tool);
+    }
+
+    for (const handle of handles) {
+      const p = worldToCanvas(handle.point, widthMm, depthMm, w, h, PAD);
+      ctx.fillStyle = "#fff";
+      ctx.strokeStyle = NOTCH_STROKE;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([]);
+      ctx.fillRect(
+        p.x - HANDLE_SIZE / 2,
+        p.y - HANDLE_SIZE / 2,
+        HANDLE_SIZE,
+        HANDLE_SIZE,
+      );
+      ctx.strokeRect(
+        p.x - HANDLE_SIZE / 2,
+        p.y - HANDLE_SIZE / 2,
+        HANDLE_SIZE,
+        HANDLE_SIZE,
+      );
+    }
+  }, [
+    widthMm,
+    depthMm,
+    unitsX,
+    unitsY,
+    tools,
+    selectedToolId,
+    issueToolIds,
+    previewOutline,
+    handles,
+  ]);
 
   const eventToCanvas = (event: React.PointerEvent<HTMLCanvasElement>): Vec2 => {
     const canvas = canvasRef.current!;
@@ -174,23 +332,45 @@ export function LayoutCanvas({
   return (
     <canvas
       ref={canvasRef}
-      className="layout-canvas"
+      className={["layout-canvas", drawing ? "is-drawing" : undefined]
+        .filter(Boolean)
+        .join(" ")}
       onPointerDown={(event) => {
         const canvas = canvasRef.current;
         if (!canvas) {
           return;
         }
         const pt = eventToCanvas(event);
+        const { w, h } = sizeRef.current;
         const world = canvasToWorld(
           pt,
           widthMm,
           depthMm,
-          canvas.width,
-          canvas.height,
-          28,
+          w,
+          h,
+          PAD,
         );
+        if (drawing) {
+          dragRef.current = { kind: "draw" };
+          onDrawStart?.(world);
+          canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+        const handleId = hitHandle(
+          pt,
+          handles,
+          widthMm,
+          depthMm,
+          w,
+          h,
+        );
+        if (handleId) {
+          dragRef.current = { kind: "handle", id: handleId };
+          canvas.setPointerCapture(event.pointerId);
+          return;
+        }
         let hit: Tool | null = null;
-        for (const tool of [...tools].reverse()) {
+        for (const tool of hitToolsInOrder(tools)) {
           const pts = toolWorldPoints(tool);
           if (pts.length === 0) {
             continue;
@@ -210,6 +390,7 @@ export function LayoutCanvas({
         onSelect(hit?.id ?? null);
         if (hit) {
           dragRef.current = {
+            kind: "tool",
             toolId: hit.id,
             start: world,
             origin: hit.transform,
@@ -223,14 +404,23 @@ export function LayoutCanvas({
         if (!drag || !canvas) {
           return;
         }
+        const { w, h } = sizeRef.current;
         const world = canvasToWorld(
           eventToCanvas(event),
           widthMm,
           depthMm,
-          canvas.width,
-          canvas.height,
-          28,
+          w,
+          h,
+          PAD,
         );
+        if (drag.kind === "draw") {
+          onDrawMove?.(world);
+          return;
+        }
+        if (drag.kind === "handle") {
+          onHandleMove?.(drag.id, world);
+          return;
+        }
         onMove(drag.toolId, {
           ...drag.origin,
           translation: {
@@ -239,15 +429,46 @@ export function LayoutCanvas({
           },
         });
       }}
-      onPointerUp={() => {
-        if (dragRef.current) {
-          dragRef.current = null;
-          onMoveEnd?.();
+      onPointerUp={(event) => {
+        const drag = dragRef.current;
+        const canvas = canvasRef.current;
+        dragRef.current = null;
+        if (!drag) {
+          return;
         }
+        if (drag.kind === "draw") {
+          if (canvas) {
+            const { w, h } = sizeRef.current;
+            const world = canvasToWorld(
+              eventToCanvas(event),
+              widthMm,
+              depthMm,
+              w,
+              h,
+              PAD,
+            );
+            onDrawEnd?.(world);
+          }
+          return;
+        }
+        if (drag.kind === "handle") {
+          onHandleMoveEnd?.();
+          return;
+        }
+        onMoveEnd?.();
       }}
       onPointerCancel={() => {
-        if (dragRef.current) {
-          dragRef.current = null;
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag?.kind === "draw") {
+          onDrawCancel?.();
+          return;
+        }
+        if (drag?.kind === "handle") {
+          onHandleMoveEnd?.();
+          return;
+        }
+        if (drag?.kind === "tool") {
           onMoveEnd?.();
         }
       }}

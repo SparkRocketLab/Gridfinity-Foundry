@@ -4,8 +4,11 @@ import {
   createEmptyDocument,
   identityTransform2D,
 } from "@gridfinity-studio/document";
-import { buildBinShellFeature } from "@gridfinity-studio/gridfinity";
-import { footprintMm, heightMm } from "@gridfinity-studio/gridfinity";
+import {
+  buildBinShellFeature,
+  footprintMm,
+  heightMm,
+} from "@gridfinity-studio/gridfinity";
 import {
   buildInsertMesh,
   evaluateDocumentMeshes,
@@ -202,5 +205,416 @@ describe("evaluateDocumentMeshes insert", () => {
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     expect(errors).toEqual([]);
     expect(result.meshPreview.some((m) => m.role === "insert")).toBe(true);
+  });
+
+  it("cuts a finger notch after overlapping tool pockets", () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 3,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    const tools = [
+      {
+        id: "t1",
+        name: "hex",
+        outlines: [
+          {
+            id: "o",
+            points: [
+              { x: 8, y: 8 },
+              { x: 28, y: 8 },
+              { x: 28, y: 18 },
+              { x: 8, y: 18 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant" as const, depthMm: 10 },
+      },
+      {
+        id: "n1",
+        name: "Finger notch",
+        builtinShape: "fingerNotch" as const,
+        outlineSpace: "world" as const,
+        outlines: [
+          {
+            id: "slot",
+            points: [
+              { x: 0, y: 9 },
+              { x: 50, y: 9 },
+              { x: 50, y: 31 },
+              { x: 0, y: 31 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant" as const, depthMm: 13 },
+      },
+    ];
+    const document = { ...doc, features: [bin], tools };
+    const pockets = pocketsFromDocument(document, bin);
+    expect(pockets.some((p) => p.role === "fingerNotch")).toBe(true);
+    expect(
+      pockets.find((p) => p.role === "fingerNotch")?.depthMm,
+    ).toBe(13);
+    expect(
+      pockets.find((p) => p.role === "fingerNotch")?.slot?.diameterMm,
+    ).toBeCloseTo(22);
+    const result = evaluateDocumentMeshes(document);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    expect(errors).toEqual([]);
+    expect(result.meshPreview.some((m) => m.role === "insert")).toBe(true);
+  });
+
+  it("keeps each tool pocket at its own depth and notch width", () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 3,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    if (bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    const pockets = pocketsFromDocument(
+      {
+        ...doc,
+        features: [bin],
+        tools: [
+          {
+            id: "t1",
+            name: "hex",
+            outlines: [
+              {
+                id: "o",
+                points: [
+                  { x: 8, y: 8 },
+                  { x: 28, y: 8 },
+                  { x: 28, y: 18 },
+                  { x: 8, y: 18 },
+                ],
+              },
+            ],
+            transform: identityTransform2D(),
+            depthProfile: { kind: "constant", depthMm: 12 },
+          },
+          {
+            id: "t2",
+            name: "driver",
+            outlines: [
+              {
+                id: "o2",
+                points: [
+                  { x: 32, y: 8 },
+                  { x: 48, y: 8 },
+                  { x: 48, y: 20 },
+                  { x: 32, y: 20 },
+                ],
+              },
+            ],
+            transform: identityTransform2D(),
+            depthProfile: { kind: "constant", depthMm: 7 },
+          },
+          {
+            id: "n1",
+            name: "Finger notch",
+            builtinShape: "fingerNotch",
+            outlineSpace: "world",
+            outlines: [
+              {
+                id: "slot",
+                points: [
+                  { x: -8, y: -8 },
+                  { x: 8, y: -8 },
+                  { x: 8, y: 8 },
+                  { x: -8, y: 8 },
+                ],
+              },
+            ],
+            transform: identityTransform2D(),
+            depthProfile: { kind: "constant", depthMm: 9 },
+          },
+        ],
+      },
+      bin,
+    );
+    expect(pockets.find((p) => p.role === "pocket" && p.depthMm === 12)).toBeTruthy();
+    expect(pockets.find((p) => p.role === "pocket" && p.depthMm === 7)).toBeTruthy();
+    expect(pockets.find((p) => p.role === "fingerNotch")?.depthMm).toBe(9);
+    expect(pockets.find((p) => p.role === "fingerNotch")?.slot?.diameterMm).toBeCloseTo(16);
+  });
+
+  it("keeps the finger notch 2 mm above the pocket with a U-shaped trough", () => {
+    const topZ = heightMm(6);
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: false,
+      wallThicknessMm: 1,
+      pocketOffsetMm: 2,
+      pockets: [
+        {
+          role: "pocket",
+          depthMm: 20,
+          points: [
+            { x: 18, y: 12 },
+            { x: 48, y: 12 },
+            { x: 48, y: 52 },
+            { x: 18, y: 52 },
+          ],
+        },
+        {
+          role: "fingerNotch",
+          depthMm: 18,
+          points: [
+            { x: 6, y: 24 },
+            { x: 60, y: 24 },
+            { x: 60, y: 40 },
+            { x: 6, y: 40 },
+          ],
+        },
+      ],
+    });
+    const zs: number[] = [];
+    for (let i = 2; i < mesh.positions.length; i += 3) {
+      zs.push(mesh.positions[i]!);
+    }
+    const pocketFloor = topZ - 20;
+    const notchFloor = topZ - 18;
+    const troughRadius = 8;
+    expect(zs.some((z) => Math.abs(z - pocketFloor) < 0.25)).toBe(true);
+    expect(zs.some((z) => Math.abs(z - notchFloor) < 0.35)).toBe(true);
+    expect(
+      zs.some((z) => Math.abs(z - (notchFloor + troughRadius)) < 0.35),
+    ).toBe(true);
+  });
+
+  it("builds a half-pipe trough with hemispherical ends", () => {
+    const topZ = heightMm(6);
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: false,
+      wallThicknessMm: 1,
+      pocketOffsetMm: 2,
+      pockets: [
+        {
+          role: "fingerNotch",
+          depthMm: 18,
+          points: [
+            { x: 10, y: 20 },
+            { x: 50, y: 20 },
+            { x: 50, y: 42 },
+            { x: 10, y: 42 },
+          ],
+        },
+      ],
+    });
+    const notchFloor = topZ - 18;
+    let foundFloor = false;
+    let maxY = -Infinity;
+    let minY = Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (Math.abs(z - notchFloor) < 0.4) {
+        foundFloor = true;
+      }
+      if (Math.abs(z - (notchFloor + 11)) < 0.4) {
+        maxY = Math.max(maxY, y);
+        minY = Math.min(minY, y);
+      }
+    }
+    expect(foundFloor).toBe(true);
+    expect(maxY - minY).toBeGreaterThan(20);
+  });
+
+  it("keeps both hemispherical ends when a pocket crosses the notch", () => {
+    const topZ = heightMm(6);
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: false,
+      wallThicknessMm: 1,
+      pocketOffsetMm: 2,
+      pockets: [
+        {
+          role: "pocket",
+          depthMm: 20,
+          points: [
+            { x: 22, y: 8 },
+            { x: 50, y: 8 },
+            { x: 50, y: 54 },
+            { x: 22, y: 54 },
+          ],
+        },
+        {
+          role: "fingerNotch",
+          depthMm: 18,
+          points: [
+            { x: 8, y: 20 },
+            { x: 64, y: 20 },
+            { x: 64, y: 42 },
+            { x: 8, y: 42 },
+          ],
+        },
+      ],
+    });
+    const notchFloor = topZ - 18;
+    const equatorZ = notchFloor + 11;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const z = mesh.positions[i + 2]!;
+      if (Math.abs(z - equatorZ) < 0.5) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+      }
+    }
+    expect(minX).toBeLessThan(12);
+    expect(maxX).toBeGreaterThan(60);
+  });
+
+  it("does not put the finger groove on the tool pocket floor", () => {
+    const topZ = heightMm(6);
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: false,
+      wallThicknessMm: 1,
+      pocketOffsetMm: 2,
+      pockets: [
+        {
+          role: "pocket",
+          depthMm: 20,
+          points: [
+            { x: 20, y: 10 },
+            { x: 52, y: 10 },
+            { x: 52, y: 54 },
+            { x: 20, y: 54 },
+          ],
+        },
+        {
+          role: "fingerNotch",
+          depthMm: 18,
+          points: [
+            { x: 6, y: 20 },
+            { x: 66, y: 20 },
+            { x: 66, y: 42 },
+            { x: 6, y: 42 },
+          ],
+        },
+      ],
+    });
+    const notchFloor = topZ - 18;
+    let grooveInsidePocket = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (
+        Math.abs(z - notchFloor) < 0.45 &&
+        x > 24 &&
+        x < 48 &&
+        y > 24 &&
+        y < 38
+      ) {
+        grooveInsidePocket += 1;
+      }
+    }
+    expect(grooveInsidePocket).toBe(0);
+  });
+
+  it("keeps the pocket outline under the groove radius without a wall across the U", () => {
+    const topZ = heightMm(6);
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: false,
+      wallThicknessMm: 1,
+      pocketOffsetMm: 2,
+      pockets: [
+        {
+          role: "pocket",
+          depthMm: 20,
+          points: [
+            { x: 20, y: 10 },
+            { x: 52, y: 10 },
+            { x: 52, y: 54 },
+            { x: 20, y: 54 },
+          ],
+        },
+        {
+          role: "fingerNotch",
+          depthMm: 18,
+          points: [
+            { x: 6, y: 20 },
+            { x: 66, y: 20 },
+            { x: 66, y: 42 },
+            { x: 6, y: 42 },
+          ],
+        },
+      ],
+    });
+    const pocketFloor = topZ - 20;
+    const notchFloor = topZ - 18;
+    let underRadius = 0;
+    let openingCurtain = 0;
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const verts = [0, 1, 2].map((k) => {
+        const idx = mesh.indices[i + k]! * 3;
+        return {
+          x: mesh.positions[idx]!,
+          y: mesh.positions[idx + 1]!,
+          z: mesh.positions[idx + 2]!,
+        };
+      });
+      if (verts.some((v) => Math.abs(v.x - 20) > 0.25)) {
+        continue;
+      }
+      const ys = verts.map((v) => v.y);
+      const zs = verts.map((v) => v.z);
+      const zMin = Math.min(...zs);
+      const zMax = Math.max(...zs);
+      const yMin = Math.min(...ys);
+      const yMax = Math.max(...ys);
+      if (
+        yMax < 24 &&
+        yMin > 19 &&
+        zMin < pocketFloor + 0.4 &&
+        zMax > notchFloor + 4
+      ) {
+        underRadius += 1;
+      }
+      if (
+        yMin > 28 &&
+        yMax < 35 &&
+        zMin < notchFloor + 0.6 &&
+        zMax > notchFloor + 4
+      ) {
+        openingCurtain += 1;
+      }
+    }
+    expect(underRadius).toBeGreaterThan(0);
+    expect(openingCurtain).toBe(0);
   });
 });

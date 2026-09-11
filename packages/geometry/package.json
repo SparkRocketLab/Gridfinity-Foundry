@@ -22,7 +22,10 @@
   "dependencies": {
     "@gridfinity-studio/document": "0.1.0",
     "@gridfinity-studio/gridfinity": "0.1.0",
-    "earcut": "^3.0.1"
+    "earcut": "^3.0.1",
+    "polygon-clipping": "^0.15.7",
+    "replicad": "^1.1.0",
+    "replicad-opencascadejs": "^1.1.0"
   },
   "devDependencies": {
     "@types/earcut": "^3.0.0",

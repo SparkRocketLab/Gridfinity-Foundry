@@ -11,8 +11,16 @@ export type MeshPreview = {
   role?: "baseplate-segment" | "peanut" | "insert";
 };
 
+/** B-rep export payload from the OpenCascade insert kernel. */
+export type SolidPreview = {
+  id?: string;
+  label?: string;
+  role?: MeshPreview["role"];
+  step: Uint8Array;
+};
+
 export type EvaluationResult = {
-  solids: unknown[];
+  solids: SolidPreview[];
   curves: unknown[];
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
   meshPreview: MeshPreview[];

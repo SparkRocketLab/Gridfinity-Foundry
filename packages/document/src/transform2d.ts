@@ -739,7 +739,12 @@ export function worldOffsetRings(tool: Tool): Vec2[][] {
 }
 
 function collectOutlineIssues(
-  prepared: Array<{ id: string; name: string; rings: Vec2[][] }>,
+  prepared: Array<{
+    id: string;
+    name: string;
+    rings: Vec2[][];
+    ignoreOverlap?: boolean;
+  }>,
   selfIntersections: boolean,
 ): ToolOutlineIssue[] {
   const issues: ToolOutlineIssue[] = [];
@@ -769,6 +774,9 @@ function collectOutlineIssues(
   }
   for (let i = 0; i < prepared.length; i += 1) {
     for (let j = i + 1; j < prepared.length; j += 1) {
+      if (prepared[i]!.ignoreOverlap || prepared[j]!.ignoreOverlap) {
+        continue;
+      }
       const overlaps = prepared[i]!.rings.some((ra) =>
         prepared[j]!.rings.some((rb) => polygonsOverlap(ra, rb)),
       );
@@ -805,6 +813,7 @@ export function findLayoutOutlineIssues(tools: Tool[]): ToolOutlineIssue[] {
       id: tool.id,
       name: tool.name,
       rings: worldOffsetRings(tool),
+      ignoreOverlap: tool.builtinShape != null,
     })),
     false,
   );

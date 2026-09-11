@@ -123,4 +123,30 @@ describe("exportModel step", () => {
     expect(result.filename).toBe("baseplate-2x1-42mm.zip");
     expect(result.bytes.byteLength).toBeGreaterThan(100);
   });
+
+  it("uses B-rep STEP bytes when the evaluation includes a solid", async () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const step = new TextEncoder().encode(
+      "ISO-10303-21;OPENCASCADE-SOLID;END-ISO-10303-21;",
+    );
+    const result = await exportModel(
+      {
+        solids: [
+          { id: "insert-1", label: "insert-2x1x6", role: "insert", step },
+        ],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          { ...mesh, id: "insert-1", label: "insert-2x1x6", role: "insert" },
+        ],
+      },
+      "step",
+      { filename: "insert-2x1x6u.step" },
+    );
+    expect(new TextDecoder().decode(result.bytes)).toContain("OPENCASCADE-SOLID");
+  });
 });

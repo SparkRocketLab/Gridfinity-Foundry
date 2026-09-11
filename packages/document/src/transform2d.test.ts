@@ -280,6 +280,27 @@ describe("findLayoutOutlineIssues", () => {
     tool.clearanceMm = 3;
     expect(findLayoutOutlineIssues([tool])).toEqual([]);
   });
+
+  it("allows a finger notch to cross a tool pocket", () => {
+    const tool = squareTool("world", [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 12 },
+      { x: 0, y: 12 },
+    ]);
+    tool.id = "tool";
+    tool.name = "Wrench";
+    const notch = squareTool("world", [
+      { x: 8, y: -4 },
+      { x: 40, y: -4 },
+      { x: 40, y: 8 },
+      { x: 8, y: 8 },
+    ]);
+    notch.id = "notch";
+    notch.name = "Finger notch";
+    notch.builtinShape = "fingerNotch";
+    expect(findLayoutOutlineIssues([tool, notch])).toEqual([]);
+  });
 });
 
 describe("findToolOutlineIssues", () => {

@@ -10,6 +10,7 @@ import {
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, pocketsFromDocument } from "../insert/buildInsertMesh.js";
+import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { buildBaseplateMesh } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
 import type { EvaluationResult, GeometryKernel, MeshPreview } from "../types.js";
@@ -74,6 +75,7 @@ function meshBoundsXY(mesh: {
 /** Evaluate baseplate features into triangle meshes (sync). */
 export function evaluateDocumentMeshes(
   document: StudioDocument,
+  options?: { skipInserts?: boolean },
 ): EvaluationResult {
   const meshPreview: MeshPreview[] = [];
   const diagnostics: EvaluationResult["diagnostics"] = [];
@@ -215,41 +217,47 @@ export function evaluateDocumentMeshes(
     }
   }
 
-  for (const raw of document.features) {
-    if (raw.kind !== "binShell") {
-      continue;
-    }
-    try {
-      const mesh = buildInsertMesh({
-        unitsX: raw.unitsX,
-        unitsY: raw.unitsY,
-        heightUnits: raw.heightUnits,
-        profile: document.gridfinity,
-        magnets: false,
-        tray: true,
-        wallThicknessMm: raw.wallThicknessMm,
-        pocketOffsetMm: raw.pocketOffsetMm,
-        pockets: pocketsFromDocument(document, raw),
-      });
-      meshPreview.push(
-        toPreview(mesh, {
-          id: raw.id,
-          label: `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`,
-          role: "insert",
-        }),
-      );
-    } catch (error) {
-      diagnostics.push({
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to build insert mesh",
-        severity: "error",
-      });
+  if (!options?.skipInserts) {
+    for (const raw of document.features) {
+      if (raw.kind !== "binShell") {
+        continue;
+      }
+      try {
+        const mesh = buildInsertMesh({
+          unitsX: raw.unitsX,
+          unitsY: raw.unitsY,
+          heightUnits: raw.heightUnits,
+          profile: document.gridfinity,
+          magnets: false,
+          tray: true,
+          wallThicknessMm: raw.wallThicknessMm,
+          pocketOffsetMm: raw.pocketOffsetMm,
+          pockets: pocketsFromDocument(document, raw),
+        });
+        meshPreview.push(
+          toPreview(mesh, {
+            id: raw.id,
+            label: `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`,
+            role: "insert",
+          }),
+        );
+      } catch (error) {
+        diagnostics.push({
+          message:
+            error instanceof Error
+              ? error.message
+              : "Failed to build insert mesh",
+          severity: "error",
+        });
+      }
     }
   }
 
-  if (meshPreview.length === 0 && diagnostics.length === 0) {
+  if (
+    meshPreview.length === 0 &&
+    diagnostics.length === 0 &&
+    !options?.skipInserts
+  ) {
     diagnostics.push({
       message: "No meshable features in document",
       severity: "warning",
@@ -262,6 +270,91 @@ export function evaluateDocumentMeshes(
     diagnostics,
     meshPreview,
   };
+}
+
+async function appendOpenCascadeInserts(
+  document: StudioDocument,
+  result: EvaluationResult,
+): Promise<void> {
+  for (const raw of document.features) {
+    if (raw.kind !== "binShell") {
+      continue;
+    }
+    const label = `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`;
+    const params = {
+      unitsX: raw.unitsX,
+      unitsY: raw.unitsY,
+      heightUnits: raw.heightUnits,
+      profile: document.gridfinity,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: raw.wallThicknessMm,
+      pocketOffsetMm: raw.pocketOffsetMm,
+      pockets: pocketsFromDocument(document, raw),
+    };
+    try {
+      const { buildInsertSolid } = await import("../insert/buildInsertSolid.js");
+      const built = await buildInsertSolid(params);
+      result.meshPreview.push(
+        toPreview(built.mesh, {
+          id: raw.id,
+          label,
+          role: "insert",
+        }),
+      );
+      result.solids.push({
+        id: raw.id,
+        label,
+        role: "insert",
+        step: built.step,
+      });
+      result.diagnostics.push(...built.diagnostics);
+    } catch (error) {
+      result.diagnostics.push({
+        message:
+          error instanceof Error
+            ? `OpenCascade insert failed (${error.message}); using triangle mesh.`
+            : "OpenCascade insert failed; using triangle mesh.",
+        severity: "warning",
+      });
+      try {
+        const mesh = buildInsertMesh(params);
+        result.meshPreview.push(
+          toPreview(mesh, {
+            id: raw.id,
+            label,
+            role: "insert",
+          }),
+        );
+      } catch (meshError) {
+        result.diagnostics.push({
+          message:
+            meshError instanceof Error
+              ? meshError.message
+              : "Failed to build insert mesh",
+          severity: "error",
+        });
+      }
+    }
+  }
+  if (result.meshPreview.length === 0 && result.diagnostics.length === 0) {
+    result.diagnostics.push({
+      message: "No meshable features in document",
+      severity: "warning",
+    });
+  }
+}
+
+/** Worker path: OpenCascade inserts when the WASM kernel is loaded. */
+export async function evaluateDocument(
+  document: StudioDocument,
+): Promise<EvaluationResult> {
+  if (!isOpenCascadeReady()) {
+    return evaluateDocumentMeshes(document);
+  }
+  const result = evaluateDocumentMeshes(document, { skipInserts: true });
+  await appendOpenCascadeInserts(document, result);
+  return result;
 }
 
 /**

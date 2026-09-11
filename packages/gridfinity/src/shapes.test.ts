@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyTransform2D,
+  identityTransform2D,
+  polygonBounds,
+  signedArea,
+} from "@gridfinity-studio/document";
+import {
+  FINGER_NOTCH_DIAMETER_MM,
+  FINGER_NOTCH_ABOVE_POCKET_MM,
+  FINGER_NOTCH_LENGTH_DEFAULT_MM,
+  fingerNotchByMovingEnd,
+  fingerNotchDepthMm,
+  fingerNotchEndLocals,
+  fingerNotchFromSegment,
+  fingerNotchLengthMm,
+  fingerNotchDiameterMm,
+  fingerNotchPoints,
+  fingerNotchPolygon,
+} from "./shapes.js";
+
+describe("finger notch shape", () => {
+  it("builds a 40 mm stadium with 22 mm rounded ends", () => {
+    const points = fingerNotchPoints();
+    const bounds = polygonBounds(points);
+    expect(FINGER_NOTCH_DIAMETER_MM).toBe(22);
+    expect(FINGER_NOTCH_LENGTH_DEFAULT_MM).toBe(40);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(40, 4);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(22, 4);
+    expect(signedArea(points)).toBeGreaterThan(0);
+    expect(fingerNotchLengthMm(points)).toBeCloseTo(40, 4);
+    expect(fingerNotchDiameterMm(points)).toBeCloseTo(22, 4);
+  });
+
+  it("reads a custom slot width from the outline", () => {
+    const points = fingerNotchPoints(16, 50);
+    expect(fingerNotchDiameterMm(points)).toBeCloseTo(16, 4);
+    expect(fingerNotchLengthMm(points)).toBeCloseTo(50, 4);
+  });
+
+  it("expands into a longer slot", () => {
+    const short = polygonBounds(fingerNotchPoints(22, 22));
+    const long = polygonBounds(fingerNotchPoints(22, 80));
+    expect(short.maxX - short.minX).toBeCloseTo(22, 4);
+    expect(long.maxX - long.minX).toBeCloseTo(80, 4);
+    expect(long.maxY - long.minY).toBeCloseTo(22, 4);
+  });
+
+  it("sits 2 mm above the tool pocket floor", () => {
+    expect(FINGER_NOTCH_ABOVE_POCKET_MM).toBe(2);
+    expect(fingerNotchDepthMm(20)).toBe(18);
+    expect(fingerNotchDepthMm(1)).toBe(0.4);
+  });
+
+  it("stores the outline as a polygon", () => {
+    const outline = fingerNotchPolygon("notch-1", 22, 50);
+    expect(outline.id).toBe("notch-1");
+    expect(outline.points.length).toBeGreaterThan(16);
+  });
+
+  it("builds a slot from a drawn segment", () => {
+    const horizontal = fingerNotchFromSegment({ x: 0, y: 0 }, { x: 80, y: 0 });
+    expect(horizontal.lengthMm).toBeCloseTo(80, 4);
+    expect(horizontal.transform.translation.x).toBeCloseTo(40, 4);
+    expect(horizontal.transform.translation.y).toBeCloseTo(0, 4);
+    expect(horizontal.transform.rotationDeg).toBeCloseTo(0, 4);
+
+    const vertical = fingerNotchFromSegment({ x: 10, y: 10 }, { x: 10, y: 90 });
+    expect(vertical.lengthMm).toBeCloseTo(80, 4);
+    expect(vertical.transform.translation.x).toBeCloseTo(10, 4);
+    expect(vertical.transform.translation.y).toBeCloseTo(50, 4);
+    expect(vertical.transform.rotationDeg).toBeCloseTo(90, 4);
+  });
+
+  it("keeps the start end fixed when the drawn stroke is shorter than the diameter", () => {
+    const slot = fingerNotchFromSegment({ x: 0, y: 0 }, { x: 5, y: 0 });
+    expect(slot.lengthMm).toBe(FINGER_NOTCH_DIAMETER_MM);
+    expect(slot.transform.translation.x).toBeCloseTo(FINGER_NOTCH_DIAMETER_MM / 2, 4);
+    const ends = fingerNotchEndLocals(slot.lengthMm);
+    const minus = applyTransform2D(ends.minus, slot.transform);
+    expect(minus.x).toBeCloseTo(0, 4);
+    expect(minus.y).toBeCloseTo(0, 4);
+  });
+
+  it("resizes and rotates from one end while keeping the other fixed", () => {
+    const length = 40;
+    const transform = identityTransform2D();
+    const before = fingerNotchEndLocals(length);
+    const minusBefore = applyTransform2D(before.minus, transform);
+    const moved = fingerNotchByMovingEnd(length, transform, "plus", {
+      x: 50,
+      y: 12,
+    });
+    const after = fingerNotchEndLocals(moved.lengthMm);
+    const minusAfter = applyTransform2D(after.minus, moved.transform);
+    const plusAfter = applyTransform2D(after.plus, moved.transform);
+    expect(minusAfter.x).toBeCloseTo(minusBefore.x, 4);
+    expect(minusAfter.y).toBeCloseTo(minusBefore.y, 4);
+    expect(plusAfter.x).toBeCloseTo(50, 4);
+    expect(plusAfter.y).toBeCloseTo(12, 4);
+    expect(moved.lengthMm).toBeCloseTo(Math.hypot(70, 12), 4);
+    expect(moved.transform.rotationDeg).toBeCloseTo(
+      (Math.atan2(12, 70) * 180) / Math.PI,
+      4,
+    );
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyDocument, toolOutlineBounds } from "@gridfinity-studio/document";
+import { createEmptyDocument, identityTransform2D, toolOutlineBounds } from "@gridfinity-studio/document";
 import { footprintMm } from "@gridfinity-studio/gridfinity";
 import {
   DocumentSession,
@@ -18,6 +18,12 @@ import {
   setInsertCustomGridSizeCommand,
   setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
+  addInsertShapeCommand,
+  setTraceOffsetCommand,
+  setToolTransformCommand,
+  setFingerNotchLengthCommand,
+  setFingerNotchSlotCommand,
+  setAllToolsPocketDepthCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -360,5 +366,178 @@ describe("custom insert grid", () => {
     expect(session.Document.gridfinity.gridSizeMm).toBe(42);
     const off = session.Document.features.find((f) => f.kind === "binShell");
     expect(off).toMatchObject({ kind: "binShell", customGridSize: false });
+  });
+});
+
+describe("insert layout shapes", () => {
+  it("adds a world-space finger notch at the bin center", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 4, y: 4 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "insert-layout",
+        clearanceMm: 1.5,
+        wallThicknessMm: 1,
+      }),
+    );
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch");
+    expect(notch).toMatchObject({
+      name: "Finger notch",
+      outlineSpace: "world",
+      builtinShape: "fingerNotch",
+      clearanceMm: 0,
+    });
+    expect(notch?.outlines[0]?.points.length).toBeGreaterThan(8);
+    expect(notch?.depthProfile).toMatchObject({
+      kind: "constant",
+      depthMm: 10,
+    });
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    if (!bin || bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    const inner = footprintMm(bin.unitsX, bin.unitsY).widthMm - 2;
+    expect(notch?.transform.translation.x).toBeCloseTo(inner / 2, 0);
+  });
+
+  it("leaves finger notches in place when auto-placing traces", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: {
+          translation: { x: 4, y: 4 },
+          rotationDeg: 0,
+          scale: { x: 1, y: 1 },
+          mirrored: false,
+        },
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "insert-layout",
+        clearanceMm: 1.5,
+        wallThicknessMm: 1,
+      }),
+    );
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const before = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    const parked = {
+      ...before.transform,
+      translation: { x: 8, y: 3 },
+    };
+    session.dispatch(setToolTransformCommand(before.id, parked));
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "insert-layout",
+        clearanceMm: 1.5,
+        wallThicknessMm: 1,
+      }),
+    );
+    const after = session.Document.tools.find((t) => t.builtinShape === "fingerNotch");
+    expect(after?.transform.translation).toEqual(parked.translation);
+    expect(after?.clearanceMm).toBe(0);
+  });
+
+  it("does not apply trace offset to finger notches", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    session.dispatch(setTraceOffsetCommand("large"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch");
+    expect(notch?.clearanceMm).toBe(0);
+  });
+
+  it("expands a finger notch slot and keeps it 2 mm above the pocket floor", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    session.dispatch(setFingerNotchLengthCommand(notch.id, 80));
+    const expanded = session.Document.tools.find((t) => t.id === notch.id)!;
+    const xs = expanded.outlines[0]!.points.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(80, 4);
+    session.dispatch(setAllToolsPocketDepthCommand(20));
+    const afterDepth = session.Document.tools.find((t) => t.id === notch.id)!;
+    expect(afterDepth.depthProfile).toMatchObject({
+      kind: "constant",
+      depthMm: 18,
+    });
+  });
+
+  it("places a finger notch from a drawn slot", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      addInsertShapeCommand("fingerNotch", {
+        lengthMm: 80,
+        transform: {
+          ...identityTransform2D(),
+          translation: { x: 30, y: 12 },
+          rotationDeg: 90,
+        },
+      }),
+    );
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch");
+    const xs = notch?.outlines[0]?.points.map((p) => p.x) ?? [];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(80, 4);
+    expect(notch?.transform.translation).toEqual({ x: 30, y: 12 });
+    expect(notch?.transform.rotationDeg).toBe(90);
+  });
+
+  it("resizes a finger notch slot and transform together", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    session.dispatch(
+      setFingerNotchSlotCommand(notch.id, 64, {
+        ...notch.transform,
+        translation: { x: 18, y: 9 },
+        rotationDeg: 45,
+      }),
+    );
+    const updated = session.Document.tools.find((t) => t.id === notch.id)!;
+    const xs = updated.outlines[0]!.points.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(64, 4);
+    expect(updated.transform.translation).toEqual({ x: 18, y: 9 });
+    expect(updated.transform.rotationDeg).toBe(45);
+    const placement = session.Document.arrangements
+      .flatMap((arr) => arr.placements)
+      .find((p) => p.toolId === notch.id);
+    expect(placement?.transform.translation).toEqual({ x: 18, y: 9 });
   });
 });

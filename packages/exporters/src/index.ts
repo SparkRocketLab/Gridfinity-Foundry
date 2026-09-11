@@ -1,5 +1,5 @@
 import { zipSync } from "fflate";
-import type { EvaluationResult, MeshPreview } from "@gridfinity-studio/geometry";
+import type { EvaluationResult, MeshPreview, SolidPreview } from "@gridfinity-studio/geometry";
 import { writeStep } from "./step.js";
 
 export type ExportFormat = "stl" | "3mf" | "step" | "dxf" | "svg" | "pdf";
@@ -168,6 +168,32 @@ function zipExtension(filename: string, formatExt: string): string {
     .replace(/\.zip$/i, ".zip");
 }
 
+function isSolidPreview(value: unknown): value is SolidPreview {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "step" in value &&
+    (value as SolidPreview).step instanceof Uint8Array
+  );
+}
+
+function stepBytesForPart(
+  evaluation: EvaluationResult,
+  mesh: MeshPreview,
+  index: number,
+): Uint8Array {
+  const solid = evaluation.solids.find(
+    (item) =>
+      isSolidPreview(item) &&
+      ((mesh.id != null && item.id === mesh.id) ||
+        (mesh.label != null && item.label === mesh.label)),
+  );
+  if (solid) {
+    return solid.step;
+  }
+  return writeStep(localizeMeshXY(mesh), partNameForMesh(mesh, index));
+}
+
 /**
  * Exporters consume evaluated meshes/solids from the geometry kernel —
  * never live UI scene graphs.
@@ -193,10 +219,7 @@ export async function exportModel(
   if (!splitZip || meshes.length === 1) {
     const bytes =
       format === "step"
-        ? writeStep(
-            localizeMeshXY(meshes[0]!),
-            partNameForMesh(meshes[0]!, 0),
-          )
+        ? stepBytesForPart(evaluation, meshes[0]!, 0)
         : writeBinaryStl(meshes);
 
     return {
@@ -222,7 +245,9 @@ export async function exportModel(
     }
     usedNames.add(filename);
     files[filename] =
-      format === "step" ? writeStep(local, base) : writeBinaryStl([local]);
+      format === "step"
+        ? stepBytesForPart(evaluation, mesh, index)
+        : writeBinaryStl([local]);
   }
 
   const zipped = zipSync(files);

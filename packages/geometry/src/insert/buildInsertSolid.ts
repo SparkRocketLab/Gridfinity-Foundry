@@ -1,0 +1,241 @@
+import type { Transform2D, Vec2 } from "@gridfinity-studio/document";
+import {
+  GRIDFINITY,
+  INSERT_POCKET_OFFSET_DEFAULT_MM,
+  cellCenterMm,
+  fingerNotchPoints,
+  footprintMm,
+  heightMm,
+} from "@gridfinity-studio/gridfinity";
+import {
+  draw,
+  drawRoundedRectangle,
+  makeCylinder,
+  makeSphere,
+  type Shape3D,
+} from "replicad";
+import type { BuiltMesh } from "../baseplate/meshBuilder.js";
+import type { InsertMeshParams } from "./buildInsertMesh.js";
+import { stepBytesFromShape, tessellateShape } from "./tessellate.js";
+
+export type InsertSolidResult = {
+  mesh: BuiltMesh;
+  step: Uint8Array;
+  diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
+};
+
+function asSolid(shape: unknown): Shape3D {
+  const candidate = shape as Shape3D;
+  if (typeof candidate?.fuse !== "function" || typeof candidate?.cut !== "function") {
+    throw new Error("OpenCascade did not return a solid");
+  }
+  return candidate;
+}
+
+function uniqueRing(points: Vec2[]): Vec2[] {
+  const ring: Vec2[] = [];
+  for (const p of points) {
+    const last = ring[ring.length - 1];
+    if (last && Math.hypot(p.x - last.x, p.y - last.y) < 1e-6) {
+      continue;
+    }
+    ring.push(p);
+  }
+  if (ring.length > 1) {
+    const first = ring[0]!;
+    const last = ring[ring.length - 1]!;
+    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) {
+      ring.pop();
+    }
+  }
+  return ring;
+}
+
+function prismFromRing(points: Vec2[], zTop: number, heightMm: number): Shape3D {
+  const ring = uniqueRing(points);
+  if (ring.length < 3) {
+    throw new Error("Pocket outline needs at least 3 points");
+  }
+  const first = ring[0]!;
+  const pen = draw([first.x, first.y]);
+  for (let i = 1; i < ring.length; i += 1) {
+    const p = ring[i]!;
+    pen.lineTo([p.x, p.y]);
+  }
+  const travel = Math.max(0.4, heightMm);
+  return asSolid(pen.close().sketchOnPlane("XY", zTop).extrude(-travel));
+}
+
+function applySlotTransform(shape: Shape3D, transform: Transform2D): Shape3D {
+  let next = shape;
+  const sx = transform.scale.x || 1;
+  const sy = transform.scale.y || 1;
+  if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) {
+    const uniform = (Math.abs(sx) + Math.abs(sy)) / 2;
+    next = next.scale(uniform);
+  }
+  if (transform.mirrored) {
+    next = next.mirror("YZ");
+  }
+  if (Math.abs(transform.rotationDeg) > 1e-6) {
+    next = next.rotate(transform.rotationDeg, [0, 0, 0], [0, 0, 1]);
+  }
+  return next.translate(transform.translation.x, transform.translation.y, 0);
+}
+
+function notchCutter(
+  slot: { transform: Transform2D; lengthMm: number; diameterMm: number },
+  depthMm: number,
+  topZ: number,
+): Shape3D {
+  const diameter = Math.max(1, slot.diameterMm);
+  const depth = Math.max(0.4, depthMm);
+  const radius = Math.min(diameter / 2, depth);
+  const length = Math.max(diameter, slot.lengthMm);
+  const halfStraight = Math.max(0, length - diameter) / 2;
+  const floorZ = topZ - depth;
+  const troughTop = floorZ + radius;
+  const local = fingerNotchPoints(diameter, length);
+  let cutter = prismFromRing(local, topZ + 1, topZ + 1 - troughTop + 0.2);
+  if (halfStraight > 0.05) {
+    cutter = cutter.fuse(
+      makeCylinder(radius, 2 * halfStraight, [-halfStraight, 0, troughTop], [1, 0, 0]),
+    );
+  }
+  cutter = cutter.fuse(makeSphere(radius).translate(halfStraight, 0, troughTop));
+  cutter = cutter.fuse(makeSphere(radius).translate(-halfStraight, 0, troughTop));
+  return applySlotTransform(cutter, slot.transform);
+}
+
+function trayBody(params: InsertMeshParams, topZ: number): Shape3D {
+  const { unitsX, unitsY, profile, tray } = params;
+  const outer = footprintMm(unitsX, unitsY, profile);
+  const shrink = tray ? 0 : 0.8;
+  const widthMm = outer.widthMm - shrink;
+  const depthMm = outer.depthMm - shrink;
+  const baseZ = tray ? GRIDFINITY.baseThicknessMm : 0;
+  const radius = Math.min(GRIDFINITY.socketCornerRadiusMm, widthMm / 4, depthMm / 4);
+  let body = asSolid(
+    drawRoundedRectangle(widthMm, depthMm, radius)
+      .translate(widthMm / 2, depthMm / 2)
+      .sketchOnPlane("XY", baseZ)
+      .extrude(Math.max(0.4, topZ - baseZ)),
+  );
+  if (!tray) {
+    return body;
+  }
+  const pitch = profile.gridSizeMm;
+  const cupBottom =
+    pitch - 2 * (GRIDFINITY.socketBigTaperMm + GRIDFINITY.binClearanceMm / 2);
+  const cupTop = pitch - GRIDFINITY.binClearanceMm;
+  const rBot = Math.max(GRIDFINITY.socketCornerRadiusMm - GRIDFINITY.socketBigTaperMm, 0.8);
+  const rTop = GRIDFINITY.socketCornerRadiusMm;
+  for (let col = 0; col < unitsX; col += 1) {
+    for (let row = 0; row < unitsY; row += 1) {
+      const c = cellCenterMm(col, row, profile);
+      const cx = c.x - GRIDFINITY.binClearanceMm / 2;
+      const cy = c.y - GRIDFINITY.binClearanceMm / 2;
+      const bottomSketch = drawRoundedRectangle(cupBottom, cupBottom, rBot)
+        .translate(cx, cy)
+        .sketchOnPlane("XY", 0);
+      const topSketch = drawRoundedRectangle(cupTop, cupTop, rTop)
+        .translate(cx, cy)
+        .sketchOnPlane("XY", baseZ);
+      if (!("loftWith" in bottomSketch) || typeof bottomSketch.loftWith !== "function") {
+        throw new Error("OpenCascade sketch does not support loft");
+      }
+      body = asSolid(body.fuse(bottomSketch.loftWith(topSketch as never, { ruled: true })));
+    }
+  }
+  return body;
+}
+
+function cutSafe(
+  body: Shape3D,
+  tool: Shape3D,
+  diagnostics: InsertSolidResult["diagnostics"],
+  label: string,
+): Shape3D {
+  try {
+    return body.cut(tool);
+  } catch (error) {
+    diagnostics.push({
+      message:
+        error instanceof Error
+          ? `Skipped ${label}: ${error.message}`
+          : `Skipped ${label}`,
+      severity: "warning",
+    });
+    return body;
+  }
+}
+
+export async function buildInsertSolid(
+  params: InsertMeshParams,
+): Promise<InsertSolidResult> {
+  const diagnostics: InsertSolidResult["diagnostics"] = [];
+  const topZ = heightMm(params.heightUnits, params.profile);
+  const pocketOffsetMm = Math.max(
+    0,
+    params.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,
+  );
+  const floorMin = Math.max(
+    (params.tray ? GRIDFINITY.baseThicknessMm : 0) + pocketOffsetMm,
+    params.magnets ? GRIDFINITY.magnetDepthMm + GRIDFINITY.magnetFloorMm : 0,
+  );
+  const maxDepth = Math.max(0.4, topZ - floorMin);
+  let body = trayBody(params, topZ);
+
+  const pockets = params.pockets.filter((p) => p.points.length >= 3);
+  const layoutPockets = pockets.filter((p) => p.role !== "fingerNotch");
+  const notchPockets = pockets.filter((p) => p.role === "fingerNotch");
+
+  for (const [index, pocket] of layoutPockets.entries()) {
+    const depth = Math.min(Math.max(pocket.depthMm, 0.4), maxDepth);
+    try {
+      body = cutSafe(
+        body,
+        prismFromRing(pocket.points, topZ + 1, depth + 1),
+        diagnostics,
+        `pocket ${index + 1}`,
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Invalid pocket ${index + 1}: ${error.message}`
+            : "Invalid pocket outline",
+        severity: "warning",
+      });
+    }
+  }
+
+  for (const [index, notch] of notchPockets.entries()) {
+    const slot = notch.slot;
+    if (!slot) {
+      diagnostics.push({
+        message: `Finger notch ${index + 1} is missing a slot pose`,
+        severity: "warning",
+      });
+      continue;
+    }
+    const depth = Math.min(Math.max(notch.depthMm, 0.4), maxDepth);
+    try {
+      body = cutSafe(body, notchCutter(slot, depth, topZ), diagnostics, `finger notch ${index + 1}`);
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Invalid finger notch ${index + 1}: ${error.message}`
+            : "Invalid finger notch",
+        severity: "warning",
+      });
+    }
+  }
+
+  return {
+    mesh: tessellateShape(body),
+    step: await stepBytesFromShape(body),
+    diagnostics,
+  };
+}

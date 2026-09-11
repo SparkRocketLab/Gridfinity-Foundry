@@ -74,7 +74,11 @@ export type Tool = {
    * Undefined is treated as `"world"` for older documents.
    */
   outlineSpace?: "image" | "world";
+  /** Built-in layout primitive (not a photo trace). */
+  builtinShape?: BuiltinShapeKind;
 };
+
+export type BuiltinShapeKind = "fingerNotch";
 
 export type ArrangementPlacement = {
   toolId: string;
