@@ -16,6 +16,7 @@ import {
 } from "replicad";
 import type { BuiltMesh } from "../baseplate/meshBuilder.js";
 import type { InsertMeshParams } from "./buildInsertMesh.js";
+import { asSolid } from "../opencascade/solid.js";
 import { stepBytesFromShape, tessellateShape } from "./tessellate.js";
 
 export type InsertSolidResult = {
@@ -23,14 +24,6 @@ export type InsertSolidResult = {
   step: Uint8Array;
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
 };
-
-function asSolid(shape: unknown): Shape3D {
-  const candidate = shape as Shape3D;
-  if (typeof candidate?.fuse !== "function" || typeof candidate?.cut !== "function") {
-    throw new Error("OpenCascade did not return a solid");
-  }
-  return candidate;
-}
 
 function uniqueRing(points: Vec2[]): Vec2[] {
   const ring: Vec2[] = [];

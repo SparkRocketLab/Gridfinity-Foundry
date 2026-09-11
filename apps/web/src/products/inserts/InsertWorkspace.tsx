@@ -41,7 +41,10 @@ import {
   type Vec2,
 } from "@gridfinity-studio/document";
 import { insertExportFilename, exportModel } from "@gridfinity-studio/exporters";
-import type { EvaluationResult } from "@gridfinity-studio/geometry";
+import {
+  isEvaluationCancelled,
+  type EvaluationResult,
+} from "@gridfinity-studio/geometry";
 import {
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   INSERT_POCKET_OFFSET_DEFAULT_MM,
@@ -75,6 +78,15 @@ import {
 } from "@gridfinity-studio/vision";
 import { createStudioGeometryKernel } from "../../geometry/createKernel";
 import { saveProject } from "../../persist/projectStore";
+import {
+  ExportDialog,
+  createExportUi,
+  exportDialogTitle,
+  holdCompletedExport,
+  triggerBrowserDownload,
+  waitForPaint,
+  type ExportUiState,
+} from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { NumericField } from "../../studio/DraftNumericField";
 import {
@@ -192,6 +204,8 @@ export function InsertWorkspace({
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportUi, setExportUi] = useState<ExportUiState | null>(null);
+  const exportingRef = useRef(false);
   const [traceStatus, setTraceStatus] = useState<string | null>(null);
   const [imageSize, setImageSize] = useState({ w: 800, h: 600 });
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -317,13 +331,15 @@ export function InsertWorkspace({
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Evaluation failed");
-          setBusy(false);
+        if (cancelled || isEvaluationCancelled(err)) {
+          return;
         }
+        setError(err instanceof Error ? err.message : "Evaluation failed");
+        setBusy(false);
       });
     return () => {
       cancelled = true;
+      kernel.cancel?.();
     };
   }, [doc, kernel]);
 
@@ -354,24 +370,44 @@ export function InsertWorkspace({
       setError(outlineIssueMessage(layoutIssues[0]!, "layout"));
       return;
     }
-    if (!evaluation || !bin || bin.kind !== "binShell") {
+    if (!evaluation || !bin || bin.kind !== "binShell" || exportingRef.current) {
       return;
     }
+    exportingRef.current = true;
+    setExportUi(createExportUi("insert", format));
+    await waitForPaint();
     try {
+      setExportUi((current) =>
+        current
+          ? { ...current, description: "Writing the file…", fraction: 0.55 }
+          : current,
+      );
       const file = await exportModel(evaluation, format, {
         filename: insertExportFilename(bin.unitsX, bin.unitsY, bin.heightUnits, format),
         splitZip: false,
       });
-      const blob = new Blob([new Uint8Array(file.bytes)], { type: file.mimeType });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = file.filename;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      setExportUi((current) =>
+        current
+          ? { ...current, description: "Starting download…", fraction: 1 }
+          : current,
+      );
+      triggerBrowserDownload(file);
+      await holdCompletedExport();
+      setExportUi(null);
+      exportingRef.current = false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed");
+      const message = err instanceof Error ? err.message : "Export failed";
+      setExportUi((current) =>
+        current
+          ? { ...current, error: message }
+          : { ...createExportUi("insert", format), error: message },
+      );
     }
+  };
+
+  const dismissExport = () => {
+    exportingRef.current = false;
+    setExportUi(null);
   };
 
   const openPhotoPicker = () => {
@@ -1143,7 +1179,8 @@ export function InsertWorkspace({
         Boolean(photoUrl) &&
         mode === "preview" &&
         Boolean(evaluation?.meshPreview.length) &&
-        layoutIssues.length === 0,
+        layoutIssues.length === 0 &&
+        !exportUi,
       showExport: Boolean(photoUrl) && mode === "preview",
       showHistory: Boolean(photoUrl),
       onUndo: undo,
@@ -1151,7 +1188,7 @@ export function InsertWorkspace({
       onExport: download,
       tabs: photoUrl ? workflowTabs : undefined,
     });
-  }, [active, doc, evaluation, layoutIssues.length, mode, onChromeChange, photoUrl, session.CanUndo, session.CanRedo]);
+  }, [active, doc, evaluation, exportUi, layoutIssues.length, mode, onChromeChange, photoUrl, session.CanUndo, session.CanRedo]);
 
   return (
     <>
@@ -1751,6 +1788,16 @@ export function InsertWorkspace({
           e.target.value = "";
         }}
       />
+      {exportUi ? (
+        <ExportDialog
+          open
+          title={exportDialogTitle(exportUi.format)}
+          description={exportUi.description}
+          fraction={exportUi.fraction}
+          error={exportUi.error}
+          onDismiss={dismissExport}
+        />
+      ) : null}
     </>
   );
 }

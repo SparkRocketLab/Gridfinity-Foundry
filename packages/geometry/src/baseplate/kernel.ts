@@ -11,9 +11,14 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, pocketsFromDocument } from "../insert/buildInsertMesh.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
-import { buildBaseplateMesh } from "./buildBaseplateMesh.js";
+import { buildBaseplateMesh, type BaseplateMeshParams } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
-import type { EvaluationResult, GeometryKernel, MeshPreview } from "../types.js";
+import type { EvaluationResult, ExportPartsOptions, GeometryKernel, MeshPreview } from "../types.js";
+
+export type MeshEvaluateOptions = {
+  skipInserts?: boolean;
+  skipBaseplates?: boolean;
+};
 
 function translateMesh(
   mesh: {
@@ -72,148 +77,291 @@ function meshBoundsXY(mesh: {
   return { minX, maxX, minY, maxY };
 }
 
+function segmentPositionsForFeature(
+  result: EvaluationResult,
+  featureId: string,
+): Float32Array {
+  const parts = result.meshPreview.filter(
+    (m) => m.role === "baseplate-segment" && m.id?.startsWith(`${featureId}-`),
+  );
+  const merged = new Float32Array(parts.reduce((n, m) => n + m.positions.length, 0));
+  let o = 0;
+  for (const m of parts) {
+    merged.set(m.positions, o);
+    o += m.positions.length;
+  }
+  return merged;
+}
+
+function notePeanutKeys(
+  result: EvaluationResult,
+  featureId: string,
+  count: number,
+): void {
+  if (count <= 0) {
+    return;
+  }
+  result.peanutKeyPlan = { featureId, count };
+  result.diagnostics.push({
+    message: `${count} peanut connector${count === 1 ? "" : "s"}`,
+    severity: "warning",
+  });
+}
+
+function appendPeanutKeys(
+  result: EvaluationResult,
+  featureId: string,
+  peanutSlotTotal: number,
+  peanut: {
+    mesh: {
+      positions: Float32Array;
+      normals: Float32Array;
+      indices: Uint32Array;
+    };
+    step?: Uint8Array;
+  },
+  options?: { notify?: boolean },
+): void {
+  if (peanutSlotTotal <= 0) {
+    return;
+  }
+  const assembly = meshBoundsXY({
+    positions: segmentPositionsForFeature(result, featureId),
+  });
+  const peanutLen = peanutHalfLengthMm() * 2;
+  const pitchX = peanutLen + PEANUT.peanutGapMm;
+  const startX = assembly.maxX + PEANUT.stripGapMm + peanutLen / 2;
+  const startY = assembly.minY + peanutLen / 2;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(peanutSlotTotal)));
+  for (let i = 0; i < peanutSlotTotal; i += 1) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const id = `${featureId}-peanut-${i}`;
+    const label = `peanut-${i + 1}`;
+    result.meshPreview.push(
+      toPreview(
+        translateMesh(peanut.mesh, startX + col * pitchX, startY + row * pitchX),
+        { id, label, role: "peanut" },
+      ),
+    );
+    if (peanut.step) {
+      result.solids.push({
+        id,
+        label,
+        role: "peanut",
+        step: peanut.step,
+      });
+    }
+  }
+  if (options?.notify !== false) {
+    result.diagnostics.push({
+      message: `${peanutSlotTotal} peanut connector${peanutSlotTotal === 1 ? "" : "s"}`,
+      severity: "warning",
+    });
+  }
+}
+
+export function withPeanutKeys(
+  result: EvaluationResult,
+  peanut: {
+    mesh: {
+      positions: Float32Array;
+      normals: Float32Array;
+      indices: Uint32Array;
+    };
+    step?: Uint8Array;
+  },
+): EvaluationResult {
+  const plan = result.peanutKeyPlan;
+  if (!plan || plan.count <= 0) {
+    return result;
+  }
+  if (result.meshPreview.some((mesh) => mesh.role === "peanut")) {
+    return result;
+  }
+  const next: EvaluationResult = {
+    ...result,
+    meshPreview: [...result.meshPreview],
+    solids: [...result.solids],
+    diagnostics: [...result.diagnostics],
+  };
+  appendPeanutKeys(next, plan.featureId, plan.count, peanut, { notify: false });
+  return next;
+}
+
+export function applyExportGeometry(
+  evaluation: EvaluationResult,
+  built: EvaluationResult,
+): EvaluationResult {
+  const byId = new Map(
+    built.meshPreview
+      .filter((mesh) => mesh.role === "baseplate-segment" && mesh.id)
+      .map((mesh) => [mesh.id, mesh]),
+  );
+  const meshPreview =
+    byId.size === 0
+      ? evaluation.meshPreview
+      : evaluation.meshPreview.map((mesh) => {
+          if (mesh.role !== "baseplate-segment" || !mesh.id) {
+            return mesh;
+          }
+          return byId.get(mesh.id) ?? mesh;
+        });
+  return {
+    ...evaluation,
+    meshPreview: [...meshPreview],
+    solids: [...evaluation.solids, ...built.solids],
+    diagnostics: [...evaluation.diagnostics, ...built.diagnostics],
+  };
+}
+
+export async function buildPeanutExportPrototype(): Promise<{
+  mesh: {
+    positions: Float32Array;
+    normals: Float32Array;
+    indices: Uint32Array;
+  };
+  step?: Uint8Array;
+}> {
+  if (isOpenCascadeReady()) {
+    try {
+      const { buildPeanutSolid } = await import("./buildBaseplateSolid.js");
+      const built = await buildPeanutSolid();
+      if (!built.mesh) {
+        throw new Error("OpenCascade peanut produced no mesh");
+      }
+      return { mesh: built.mesh, step: built.step };
+    } catch {
+      // Fall through to the triangle-mesh peanut.
+    }
+  }
+  return { mesh: buildPeanutMesh() };
+}
+
+function segmentLabel(
+  featureId: string,
+  segment: { id: string; tileRow: number; tileCol: number; unitsX: number; unitsY: number },
+): { id: string; label: string } {
+  return {
+    id: `${featureId}-${segment.id}`,
+    label: `segment-${segment.tileRow}-${segment.tileCol}-${segment.unitsX}x${segment.unitsY}`,
+  };
+}
+
+function meshParamsForSegment(
+  document: StudioDocument,
+  feature: {
+    magnets?: boolean;
+    screws?: boolean;
+    ultralight?: boolean;
+    interconnects?: boolean;
+  },
+  segment: { unitsX: number; unitsY: number },
+  spacers: ReturnType<typeof spacersForSegment>,
+): BaseplateMeshParams {
+  return {
+    columns: segment.unitsX,
+    rows: segment.unitsY,
+    profile: document.gridfinity,
+    magnets: feature.magnets,
+    screws: feature.screws,
+    ultralight: feature.ultralight,
+    interconnects: feature.interconnects,
+    spacers,
+  };
+}
+
 /** Evaluate baseplate features into triangle meshes (sync). */
 export function evaluateDocumentMeshes(
   document: StudioDocument,
-  options?: { skipInserts?: boolean },
+  options?: MeshEvaluateOptions,
 ): EvaluationResult {
   const meshPreview: MeshPreview[] = [];
   const diagnostics: EvaluationResult["diagnostics"] = [];
+  const result: EvaluationResult = {
+    solids: [],
+    curves: [],
+    diagnostics,
+    meshPreview,
+  };
 
-  for (const raw of document.features) {
-    if (raw.kind !== "baseplate") {
-      continue;
-    }
-    try {
-      const feature = normalizeBaseplateFeature(raw);
-      if (feature.kind !== "baseplate") {
+  if (!options?.skipBaseplates) {
+    for (const raw of document.features) {
+      if (raw.kind !== "baseplate") {
         continue;
       }
-
-      const plan = splitBaseplatePlan({
-        unitsX: feature.unitsX,
-        unitsY: feature.unitsY,
-        buildPlateWidthMm: feature.buildPlateWidthMm,
-        buildPlateDepthMm: feature.buildPlateDepthMm,
-        splitToBuildPlate: feature.splitToBuildPlate,
-        profile: document.gridfinity,
-      });
-
-      const plateSpacers = normalizeSpacers({
-        westMm: feature.spacerWestMm,
-        eastMm: feature.spacerEastMm,
-        southMm: feature.spacerSouthMm,
-        northMm: feature.spacerNorthMm,
-      });
-
-      let peanutSlotTotal = 0;
-
-      for (const segment of plan.segments) {
-        const spacers = spacersForSegment(plan, segment, plateSpacers);
-        const local = buildBaseplateMesh({
-          columns: segment.unitsX,
-          rows: segment.unitsY,
-          profile: document.gridfinity,
-          magnets: feature.magnets,
-          screws: feature.screws,
-          ultralight: feature.ultralight,
-          interconnects: feature.interconnects,
-          spacers,
-        });
-        const origin = segmentAssemblyOriginMm(
-          plan,
-          segment,
-          document.gridfinity,
-          plateSpacers,
-        );
-        const placed = translateMesh(local, origin.x, origin.y);
-        meshPreview.push(
-          toPreview(placed, {
-            id: `${feature.id}-${segment.id}`,
-            label: `segment-${segment.tileRow}-${segment.tileCol}-${segment.unitsX}x${segment.unitsY}`,
-            role: "baseplate-segment",
-          }),
-        );
-
-        if (feature.interconnects) {
-          peanutSlotTotal += peanutSlotsForSegment(
-            segment.unitsX,
-            segment.unitsY,
-            document.gridfinity,
-            spacers,
-          ).length;
+      try {
+        const feature = normalizeBaseplateFeature(raw);
+        if (feature.kind !== "baseplate") {
+          continue;
         }
-      }
 
-      if (feature.interconnects && peanutSlotTotal > 0) {
-        const peanut = buildPeanutMesh();
-        const assembly = meshBoundsXY({
-          positions: (() => {
-            // Bounds of all baseplate segments so far for this feature.
-            const parts = meshPreview.filter(
-              (m) =>
-                m.role === "baseplate-segment" &&
-                m.id?.startsWith(`${feature.id}-`),
-            );
-            const merged = new Float32Array(
-              parts.reduce((n, m) => n + m.positions.length, 0),
-            );
-            let o = 0;
-            for (const m of parts) {
-              merged.set(m.positions, o);
-              o += m.positions.length;
-            }
-            return merged;
-          })(),
+        const plan = splitBaseplatePlan({
+          unitsX: feature.unitsX,
+          unitsY: feature.unitsY,
+          buildPlateWidthMm: feature.buildPlateWidthMm,
+          buildPlateDepthMm: feature.buildPlateDepthMm,
+          splitToBuildPlate: feature.splitToBuildPlate,
+          profile: document.gridfinity,
         });
 
-        const peanutLen = peanutHalfLengthMm() * 2;
-        const pitchX = peanutLen + PEANUT.peanutGapMm;
-        const startX = assembly.maxX + PEANUT.stripGapMm + peanutLen / 2;
-        const startY = assembly.minY + peanutLen / 2;
+        const plateSpacers = normalizeSpacers({
+          westMm: feature.spacerWestMm,
+          eastMm: feature.spacerEastMm,
+          southMm: feature.spacerSouthMm,
+          northMm: feature.spacerNorthMm,
+        });
 
-        // Pack peanuts in a row east of the plate; wrap into extra rows if needed.
-        const cols = Math.max(
-          1,
-          Math.ceil(Math.sqrt(peanutSlotTotal)),
-        );
-        for (let i = 0; i < peanutSlotTotal; i += 1) {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const placedPeanut = translateMesh(
-            peanut,
-            startX + col * pitchX,
-            startY + row * pitchX,
+        let peanutSlotTotal = 0;
+
+        for (const segment of plan.segments) {
+          const spacers = spacersForSegment(plan, segment, plateSpacers);
+          const local = buildBaseplateMesh(
+            meshParamsForSegment(document, feature, segment, spacers),
           );
+          const origin = segmentAssemblyOriginMm(
+            plan,
+            segment,
+            document.gridfinity,
+            plateSpacers,
+          );
+          const meta = segmentLabel(feature.id, segment);
           meshPreview.push(
-            toPreview(placedPeanut, {
-              id: `${feature.id}-peanut-${i}`,
-              label: `peanut-${i + 1}`,
-              role: "peanut",
+            toPreview(translateMesh(local, origin.x, origin.y), {
+              ...meta,
+              role: "baseplate-segment",
             }),
           );
+
+          if (feature.interconnects) {
+            peanutSlotTotal += peanutSlotsForSegment(
+              segment.unitsX,
+              segment.unitsY,
+              document.gridfinity,
+              spacers,
+            ).length;
+          }
         }
 
-        diagnostics.push({
-          message: `${peanutSlotTotal} peanut connector${peanutSlotTotal === 1 ? "" : "s"}`,
-          severity: "warning",
-        });
-      }
+        if (feature.interconnects) {
+          notePeanutKeys(result, feature.id, peanutSlotTotal);
+        }
 
-      if (plan.segments.length > 1) {
+        if (plan.segments.length > 1) {
+          diagnostics.push({
+            message: `${plan.segments.length} segments`,
+            severity: "warning",
+          });
+        }
+      } catch (error) {
         diagnostics.push({
-          message: `${plan.segments.length} segments`,
-          severity: "warning",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Failed to build baseplate mesh",
+          severity: "error",
         });
       }
-    } catch (error) {
-      diagnostics.push({
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to build baseplate mesh",
-        severity: "error",
-      });
     }
   }
 
@@ -256,7 +404,8 @@ export function evaluateDocumentMeshes(
   if (
     meshPreview.length === 0 &&
     diagnostics.length === 0 &&
-    !options?.skipInserts
+    !options?.skipInserts &&
+    !options?.skipBaseplates
   ) {
     diagnostics.push({
       message: "No meshable features in document",
@@ -264,12 +413,131 @@ export function evaluateDocumentMeshes(
     });
   }
 
-  return {
+  return result;
+}
+
+/** OpenCascade rebuild used at download time. Preview uses triangle meshes. */
+export async function exportDocumentSolids(
+  document: StudioDocument,
+  options?: {
+    mesh?: boolean;
+    step?: boolean;
+    onProgress?: (progress: { label: string; fraction: number }) => void;
+  },
+): Promise<EvaluationResult> {
+  const result: EvaluationResult = {
     solids: [],
     curves: [],
-    diagnostics,
-    meshPreview,
+    diagnostics: [],
+    meshPreview: [],
   };
+  const wantMesh = options?.mesh === true;
+  const wantStep = options?.step ?? !wantMesh;
+  if (!wantMesh && !wantStep) {
+    return result;
+  }
+  if (!isOpenCascadeReady()) {
+    return result;
+  }
+  const { buildBaseplateSolid } = await import("./buildBaseplateSolid.js");
+
+  for (const raw of document.features) {
+    if (raw.kind !== "baseplate") {
+      continue;
+    }
+    try {
+      const feature = normalizeBaseplateFeature(raw);
+      if (feature.kind !== "baseplate") {
+        continue;
+      }
+
+      const plan = splitBaseplatePlan({
+        unitsX: feature.unitsX,
+        unitsY: feature.unitsY,
+        buildPlateWidthMm: feature.buildPlateWidthMm,
+        buildPlateDepthMm: feature.buildPlateDepthMm,
+        splitToBuildPlate: feature.splitToBuildPlate,
+        profile: document.gridfinity,
+      });
+
+      const plateSpacers = normalizeSpacers({
+        westMm: feature.spacerWestMm,
+        eastMm: feature.spacerEastMm,
+        southMm: feature.spacerSouthMm,
+        northMm: feature.spacerNorthMm,
+      });
+      const total = plan.segments.length;
+
+      for (const [index, segment] of plan.segments.entries()) {
+        options?.onProgress?.({
+          label:
+            total > 1
+              ? `Building segment ${index + 1} of ${total}…`
+              : wantMesh
+                ? "Tessellating the solid…"
+                : "Writing the STEP solid…",
+          fraction: index / Math.max(total, 1),
+        });
+        const spacers = spacersForSegment(plan, segment, plateSpacers);
+        const params = meshParamsForSegment(document, feature, segment, spacers);
+        const origin = segmentAssemblyOriginMm(
+          plan,
+          segment,
+          document.gridfinity,
+          plateSpacers,
+        );
+        const meta = segmentLabel(feature.id, segment);
+        try {
+          const built = await buildBaseplateSolid(params, {
+            mesh: wantMesh,
+            step: wantStep,
+          });
+          if (wantMesh && built.mesh) {
+            result.meshPreview.push(
+              toPreview(translateMesh(built.mesh, origin.x, origin.y), {
+                ...meta,
+                role: "baseplate-segment",
+              }),
+            );
+          }
+          if (wantStep && built.step) {
+            result.solids.push({
+              ...meta,
+              role: "baseplate-segment",
+              step: built.step,
+            });
+          }
+          result.diagnostics.push(...built.diagnostics);
+        } catch (error) {
+          result.diagnostics.push({
+            message:
+              error instanceof Error
+                ? `OpenCascade export failed (${error.message}).`
+                : "OpenCascade export failed.",
+            severity: "warning",
+          });
+        }
+        options?.onProgress?.({
+          label:
+            total > 1
+              ? `Built segment ${index + 1} of ${total}`
+              : wantMesh
+                ? "Solid tessellated"
+                : "STEP solid ready",
+          fraction: (index + 1) / Math.max(total, 1),
+        });
+      }
+    } catch (error) {
+      result.diagnostics.push({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to export baseplate solids",
+        severity: "error",
+      });
+    }
+  }
+  return result;
 }
 
 async function appendOpenCascadeInserts(
@@ -345,11 +613,16 @@ async function appendOpenCascadeInserts(
   }
 }
 
-/** Worker path: OpenCascade inserts when the WASM kernel is loaded. */
+/**
+ * Viewport path: triangle meshes for baseplates.
+ * Inserts still use OpenCascade when WASM is loaded. Baseplate STEP is
+ * rebuilt at export via {@link exportDocumentSolids}.
+ */
 export async function evaluateDocument(
   document: StudioDocument,
 ): Promise<EvaluationResult> {
-  if (!isOpenCascadeReady()) {
+  const hasInserts = document.features.some((feature) => feature.kind === "binShell");
+  if (!hasInserts || !isOpenCascadeReady()) {
     return evaluateDocumentMeshes(document);
   }
   const result = evaluateDocumentMeshes(document, { skipInserts: true });
@@ -364,5 +637,23 @@ export async function evaluateDocument(
 export class BaseplateMeshKernel implements GeometryKernel {
   async evaluate(document: StudioDocument): Promise<EvaluationResult> {
     return evaluateDocumentMeshes(document);
+  }
+
+  cancel(): void {}
+
+  async withExportParts(
+    evaluation: EvaluationResult,
+    options?: ExportPartsOptions,
+  ): Promise<EvaluationResult> {
+    options?.onProgress?.({
+      label: "Preparing export parts…",
+      fraction: 0.4,
+    });
+    const next = withPeanutKeys(
+      evaluation,
+      await buildPeanutExportPrototype(),
+    );
+    options?.onProgress?.({ label: "Packing the download…", fraction: 0.95 });
+    return next;
   }
 }

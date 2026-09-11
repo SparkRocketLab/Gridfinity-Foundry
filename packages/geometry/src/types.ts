@@ -11,7 +11,7 @@ export type MeshPreview = {
   role?: "baseplate-segment" | "peanut" | "insert";
 };
 
-/** B-rep export payload from the OpenCascade insert kernel. */
+/** B-rep export payload from the OpenCascade kernel. */
 export type SolidPreview = {
   id?: string;
   label?: string;
@@ -24,12 +24,36 @@ export type EvaluationResult = {
   curves: unknown[];
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
   meshPreview: MeshPreview[];
+  /** Male peanut keys are built at export time, not for the viewport. */
+  peanutKeyPlan?: { featureId: string; count: number };
 };
 
 /**
  * Geometry kernel boundary. Implementations should keep heavy work off the UI thread
  * (e.g. via a Web Worker). Meshes are previews/export triangulation — never document truth.
  */
+export type ExportProgress = {
+  label: string;
+  fraction: number;
+};
+
+export type ExportPartsOptions = {
+  /** Tessellate the OpenCascade solid for STL. Preview keeps the fast mesh. */
+  mesh?: boolean;
+  /** Rebuild B-rep STEP for baseplate segments. Preview skips this. */
+  step?: boolean;
+  /** Needed when {@link mesh} or {@link step} is true so the worker can rebuild. */
+  document?: StudioDocument;
+  onProgress?: (progress: ExportProgress) => void;
+};
+
 export interface GeometryKernel {
   evaluate(document: StudioDocument): Promise<EvaluationResult>;
+  /** Drop in-flight work. No-op for sync mesh kernels. */
+  cancel?(): void;
+  /** Add peanut keys (and other export-only parts) just before download. */
+  withExportParts(
+    evaluation: EvaluationResult,
+    options?: ExportPartsOptions,
+  ): Promise<EvaluationResult>;
 }

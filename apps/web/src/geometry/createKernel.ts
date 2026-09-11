@@ -9,8 +9,7 @@ import EvaluateWorker from "./evaluate.worker?worker";
 
 export function createStudioGeometryKernel(): GeometryKernel {
   try {
-    const worker = new EvaluateWorker();
-    return new WorkerGeometryKernel(worker);
+    return new WorkerGeometryKernel(() => new EvaluateWorker());
   } catch {
     return new BaseplateMeshKernel();
   }

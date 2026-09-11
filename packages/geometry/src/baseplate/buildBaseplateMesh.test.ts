@@ -3,7 +3,12 @@ import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { createEmptyDocument } from "@gridfinity-studio/document";
 import { GRIDFINITY, buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh, socketLevels, ultralightPocketRing } from "./buildBaseplateMesh.js";
-import { evaluateDocumentMeshes } from "./kernel.js";
+import {
+  BaseplateMeshKernel,
+  evaluateDocument,
+  evaluateDocumentMeshes,
+  exportDocumentSolids,
+} from "./kernel.js";
 
 describe("socketLevels", () => {
   it("uses vertical walls to the bottom with no lower 45° taper", () => {
@@ -569,6 +574,43 @@ describe("evaluateDocumentMeshes", () => {
     expect(result.meshPreview[0]!.positions.length).toBeGreaterThan(0);
   });
 
+  it("skipBaseplates leaves an empty preview", () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({ unitsX: 2, unitsY: 2, magnets: false }),
+    );
+    const result = evaluateDocumentMeshes(doc, {
+      skipBaseplates: true,
+      skipInserts: true,
+    });
+    expect(result.meshPreview).toHaveLength(0);
+    expect(result.solids).toHaveLength(0);
+  });
+
+  it("evaluateDocument previews baseplates as triangle meshes", async () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({ unitsX: 2, unitsY: 2, magnets: false }),
+    );
+    const result = await evaluateDocument(doc);
+    const meshes = evaluateDocumentMeshes(doc);
+    expect(result.meshPreview).toHaveLength(1);
+    expect(result.solids).toHaveLength(0);
+    expect(result.meshPreview[0]!.positions.length).toBe(
+      meshes.meshPreview[0]!.positions.length,
+    );
+  });
+
+  it("exportDocumentSolids without OpenCascade returns no STEP", async () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({ unitsX: 2, unitsY: 2, magnets: true }),
+    );
+    const result = await exportDocumentSolids(doc);
+    expect(result.solids).toHaveLength(0);
+    expect(result.meshPreview).toHaveLength(0);
+  });
+
   it("splits oversized plates across the build bed", () => {
     const doc = createEmptyDocument();
     doc.features.push(
@@ -587,7 +629,7 @@ describe("evaluateDocumentMeshes", () => {
     );
   });
 
-  it("adds peanut keys beside the plate when interconnects are on", () => {
+  it("records peanut connectors for export without putting them in the preview", () => {
     const doc = createEmptyDocument();
     doc.features.push(
       buildBaseplateFeature({
@@ -602,12 +644,34 @@ describe("evaluateDocumentMeshes", () => {
     );
     const peanuts = result.meshPreview.filter((m) => m.role === "peanut");
     expect(segments).toHaveLength(1);
-    expect(peanuts.length).toBeGreaterThan(0);
+    expect(peanuts).toHaveLength(0);
+    expect(result.peanutKeyPlan?.count).toBeGreaterThan(0);
     expect(
       result.diagnostics.some((d) => d.message.includes("peanut")),
     ).toBe(true);
+  });
 
-    // Peanuts sit east of the plate.
+  it("adds peanut keys beside the plate for export", async () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 3,
+        unitsY: 2,
+        interconnects: true,
+      }),
+    );
+    const preview = evaluateDocumentMeshes(doc);
+    const result = await new BaseplateMeshKernel().withExportParts(preview);
+    const segments = result.meshPreview.filter(
+      (m) => m.role === "baseplate-segment",
+    );
+    const peanuts = result.meshPreview.filter((m) => m.role === "peanut");
+    expect(segments).toHaveLength(1);
+    expect(peanuts.length).toBeGreaterThan(0);
+    expect(preview.meshPreview.filter((m) => m.role === "peanut")).toHaveLength(
+      0,
+    );
+
     let plateMaxX = -Infinity;
     for (const mesh of segments) {
       for (let i = 0; i < mesh.positions.length; i += 3) {

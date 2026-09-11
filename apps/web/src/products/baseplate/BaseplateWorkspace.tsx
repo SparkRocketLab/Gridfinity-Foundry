@@ -20,7 +20,10 @@ import {
   baseplateExportFilename,
   exportModel,
 } from "@gridfinity-studio/exporters";
-import type { EvaluationResult } from "@gridfinity-studio/geometry";
+import {
+  isEvaluationCancelled,
+  type EvaluationResult,
+} from "@gridfinity-studio/geometry";
 import { createStudioGeometryKernel } from "../../geometry/createKernel";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
 import {
@@ -30,6 +33,21 @@ import {
   lengthStep,
   mmToDisplay,
 } from "../../units";
+import {
+  ExportDialog,
+  createExportUi,
+  exportDialogTitle,
+  holdCompletedExport,
+  triggerBrowserDownload,
+  waitForPaint,
+  type ExportUiState,
+} from "../../studio/ExportDialog";
+import {
+  GeometryPipelineStatus,
+  meshPipelineStatus,
+  solidPipelineStatus,
+  type SolidProgress,
+} from "../../studio/GeometryPipelineStatus";
 import type { ProductWorkspaceProps } from "../../studio/types";
 
 type PlateStyle = "ultralightweight" | "lightweight" | "magnets" | "screws";
@@ -105,8 +123,17 @@ export function BaseplateWorkspace({
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [buildPlateDepth, setBuildPlateDepth] = useState(DEFAULT_BUILD_PLATE_MM);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const meshBusyRef = useRef(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportUi, setExportUi] = useState<ExportUiState | null>(null);
+  const exportingRef = useRef(false);
+  const [solidProgress, setSolidProgress] = useState<SolidProgress>({
+    phase: "waiting",
+    label: "Waiting for mesh",
+    fraction: 0,
+  });
+  const solidJobRef = useRef<Promise<EvaluationResult> | null>(null);
 
   const unit = lengthLabel(lengthUnit);
 
@@ -182,6 +209,9 @@ export function BaseplateWorkspace({
       skipDebounce.current = false;
       return;
     }
+    kernel.cancel?.();
+    setBusy(true);
+    setError(null);
     const handle = window.setTimeout(() => {
       const { magnets, screws, ultralight } = flagsFromPlateStyle(plateStyle);
       setDoc(
@@ -220,30 +250,104 @@ export function BaseplateWorkspace({
     edgeSpacers.southMm,
     edgeSpacers.northMm,
     session,
+    kernel,
   ]);
 
   useEffect(() => {
     let cancelled = false;
+    meshBusyRef.current = true;
     setBusy(true);
     setError(null);
+    solidJobRef.current = null;
+    setSolidProgress({
+      phase: "waiting",
+      label: "Waiting for mesh",
+      fraction: 0,
+    });
     void kernel
       .evaluate(doc)
       .then((result) => {
         if (!cancelled) {
+          meshBusyRef.current = false;
           setEvaluation(result);
+          setSolidProgress({
+            phase: "generating",
+            label: "Generating solid…",
+            fraction: 0.06,
+          });
           setBusy(false);
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Evaluation failed");
-          setBusy(false);
+        if (cancelled || isEvaluationCancelled(err)) {
+          return;
         }
+        setError(err instanceof Error ? err.message : "Evaluation failed");
+        meshBusyRef.current = false;
+        setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+      kernel.cancel?.();
+    };
+  }, [doc, kernel]);
+
+  useEffect(() => {
+    if (busy || meshBusyRef.current || !evaluation) {
+      return;
+    }
+    let cancelled = false;
+    const report = (label: string, fraction: number) => {
+      if (cancelled) {
+        return;
+      }
+      setSolidProgress({ phase: "generating", label, fraction });
+      setExportUi((current) =>
+        current && !current.error
+          ? { ...current, description: label, fraction }
+          : current,
+      );
+    };
+    if (!solidJobRef.current) {
+      setSolidProgress({
+        phase: "generating",
+        label: "Generating solid…",
+        fraction: 0.06,
+      });
+      solidJobRef.current = kernel.withExportParts(evaluation, {
+        document: doc,
+        mesh: true,
+        step: true,
+        onProgress: (progress) => {
+          report(progress.label, progress.fraction);
+        },
+      });
+    }
+    void solidJobRef.current
+      .then(() => {
+        if (cancelled) {
+          return;
+        }
+        setSolidProgress({
+          phase: "ready",
+          label: "Solid ready",
+          fraction: 1,
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled || isEvaluationCancelled(err)) {
+          return;
+        }
+        setSolidProgress({
+          phase: "error",
+          label: err instanceof Error ? err.message : "Solid failed",
+          fraction: 0,
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [doc, kernel]);
+  }, [busy, doc, evaluation, kernel]);
 
   const syncFromDoc = (next: typeof doc) => {
     setDoc(next);
@@ -288,12 +392,42 @@ export function BaseplateWorkspace({
   };
 
   const download = async (format: "stl" | "step") => {
-    if (!evaluation || !plate || plate.kind !== "baseplate") {
+    if (!evaluation || !plate || plate.kind !== "baseplate" || exportingRef.current) {
       return;
     }
+    exportingRef.current = true;
+    setExportUi(createExportUi("baseplate", format));
+    await waitForPaint();
     try {
-      const multi = evaluation.meshPreview.length > 1;
-      const file = await exportModel(evaluation, format, {
+      const ready = await (solidJobRef.current ??
+        kernel.withExportParts(evaluation, {
+          document: doc,
+          mesh: format === "stl",
+          step: format === "step",
+          onProgress: (progress) => {
+            setSolidProgress({
+              phase: "generating",
+              label: progress.label,
+              fraction: progress.fraction,
+            });
+            setExportUi((current) =>
+              current
+                ? {
+                    ...current,
+                    description: progress.label,
+                    fraction: progress.fraction,
+                  }
+                : current,
+            );
+          },
+        }));
+      setExportUi((current) =>
+        current
+          ? { ...current, description: "Writing the file…", fraction: 0.96 }
+          : current,
+      );
+      const multi = ready.meshPreview.length > 1;
+      const file = await exportModel(ready, format, {
         filename: baseplateExportFilename(
           plate.unitsX,
           plate.unitsY,
@@ -303,18 +437,28 @@ export function BaseplateWorkspace({
         ),
         splitZip: multi,
       });
-      const blob = new Blob([new Uint8Array(file.bytes)], {
-        type: file.mimeType,
-      });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = file.filename;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      setExportUi((current) =>
+        current
+          ? { ...current, description: "Starting download…", fraction: 1 }
+          : current,
+      );
+      triggerBrowserDownload(file);
+      await holdCompletedExport();
+      setExportUi(null);
+      exportingRef.current = false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed");
+      const message = err instanceof Error ? err.message : "Export failed";
+      setExportUi((current) =>
+        current
+          ? { ...current, error: message }
+          : { ...createExportUi("baseplate", format), error: message },
+      );
     }
+  };
+
+  const dismissExport = () => {
+    exportingRef.current = false;
+    setExportUi(null);
   };
 
   useEffect(() => {
@@ -324,12 +468,12 @@ export function BaseplateWorkspace({
     onChromeChange({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
-      canExport: Boolean(evaluation?.meshPreview.length),
+      canExport: Boolean(evaluation?.meshPreview.length) && !exportUi,
       onUndo: undo,
       onRedo: redo,
       onExport: download,
     });
-  }, [active, doc, evaluation, onChromeChange, session.CanUndo, session.CanRedo]);
+  }, [active, doc, evaluation, exportUi, onChromeChange, session.CanUndo, session.CanRedo]);
 
   const toggleSizeByDrawer = (enabled: boolean) => {
     if (enabled) {
@@ -366,6 +510,7 @@ export function BaseplateWorkspace({
   };
 
   return (
+    <>
     <div className="workspace">
       <aside className="dock">
         <label className="field">
@@ -629,19 +774,34 @@ export function BaseplateWorkspace({
               max {plan.maxCellsX}×{plan.maxCellsY} per bed
             </p>
           ) : null}
-          <p className="note" key={busy ? "busy" : "ready"}>
-            {busy ? "Updating mesh…" : "Mesh ready"}
-            {evaluation?.diagnostics[0]
-              ? ` · ${evaluation.diagnostics[0].message}`
-              : ""}
-          </p>
+          <GeometryPipelineStatus
+            mesh={meshPipelineStatus(busy)}
+            solid={solidPipelineStatus(busy, solidProgress)}
+          />
+          {evaluation?.diagnostics[0] ? (
+            <p className="hint">{evaluation.diagnostics[0].message}</p>
+          ) : null}
           {error ? <p className="error">{error}</p> : null}
         </section>
       </aside>
 
       <main className="stage">
-        <BaseplateViewport meshes={evaluation?.meshPreview ?? []} />
+        <BaseplateViewport
+          meshes={evaluation?.meshPreview ?? []}
+          generating={busy && !evaluation?.meshPreview.length}
+        />
       </main>
     </div>
+      {exportUi ? (
+        <ExportDialog
+          open
+          title={exportDialogTitle(exportUi.format)}
+          description={exportUi.description}
+          fraction={exportUi.fraction}
+          error={exportUi.error}
+          onDismiss={dismissExport}
+        />
+      ) : null}
+    </>
   );
 }

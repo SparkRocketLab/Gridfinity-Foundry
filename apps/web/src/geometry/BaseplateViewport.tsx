@@ -308,8 +308,10 @@ function CameraRig({
 
 export function BaseplateViewport({
   meshes,
+  generating = false,
 }: {
   meshes: MeshPreview[];
+  generating?: boolean;
 }) {
   const [viewCommand, setViewCommand] = useState<ViewCommand | null>(null);
   const cameraStateRef = useRef<CameraOrientationState>({
@@ -359,6 +361,11 @@ export function BaseplateViewport({
           cameraState={cameraStateRef.current}
         />
       </Canvas>
+      {generating ? (
+        <div className="viewport-generating" role="status">
+          <span>Generating model…</span>
+        </div>
+      ) : null}
       <ViewportOrientation
         cameraStateRef={cameraStateRef}
         onHome={requestHome}

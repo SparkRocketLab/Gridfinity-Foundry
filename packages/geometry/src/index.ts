@@ -1,5 +1,7 @@
 export type {
   EvaluationResult,
+  ExportPartsOptions,
+  ExportProgress,
   GeometryKernel,
   MeshPreview,
   SolidPreview,
@@ -12,9 +14,13 @@ export {
   BaseplateMeshKernel,
   evaluateDocument,
   evaluateDocumentMeshes,
+  exportDocumentSolids,
+  applyExportGeometry,
+  withPeanutKeys,
+  buildPeanutExportPrototype,
 } from "./baseplate/kernel.js";
 
-export { WorkerGeometryKernel } from "./baseplate/workerKernel.js";
+export { WorkerGeometryKernel, isEvaluationCancelled } from "./baseplate/workerKernel.js";
 
 export { buildInsertMesh, pocketsFromDocument } from "./insert/buildInsertMesh.js";
 export type { InsertMeshParams, PocketRegion } from "./insert/buildInsertMesh.js";
