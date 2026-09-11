@@ -335,10 +335,12 @@ export function BaseplateWorkspace({
       });
     }
     void solidJobRef.current
-      .then(() => {
+      .then((result) => {
         if (cancelled) {
           return;
         }
+        // Swap the fast preview mesh for the OpenCascade tessellation.
+        setEvaluation(result);
         setSolidProgress({
           phase: "ready",
           label: "Solid ready",

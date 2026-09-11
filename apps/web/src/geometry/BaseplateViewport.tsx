@@ -243,6 +243,9 @@ function CameraRig({
 
   useLayoutEffect(() => {
     if (meshes.length === 0 || !controlsRef.current) {
+      if (meshes.length === 0) {
+        fittedKey.current = "";
+      }
       return;
     }
     if (viewSize.width < 2 || viewSize.height < 2) {
@@ -253,6 +256,7 @@ function CameraRig({
     if (key === fittedKey.current) {
       return;
     }
+    const isInitialFit = fittedKey.current === "";
     fittedKey.current = key;
 
     const box = computeMeshesBox(meshes);
@@ -262,6 +266,23 @@ function CameraRig({
 
     const center = new THREE.Vector3();
     box.getCenter(center);
+    const controls = controlsRef.current;
+    tweenRef.current = null;
+    controls.enabled = true;
+
+    if (!isInitialFit) {
+      // Keep the user's orbit/zoom when the mesh is rebuilt (e.g. solid tessellation).
+      const offset = camera.position.clone().sub(controls.target);
+      controls.target.copy(center);
+      camera.position.copy(center).add(offset);
+      const distance = Math.max(offset.length(), 1);
+      camera.near = Math.max(distance / 200, 0.1);
+      camera.far = Math.max(distance * 20, 5000);
+      camera.updateProjectionMatrix();
+      controls.update();
+      return;
+    }
+
     const sphere = new THREE.Sphere();
     box.getBoundingSphere(sphere);
     const distance = fitDistance(camera, viewSize, sphere.radius);
@@ -274,10 +295,8 @@ function CameraRig({
     camera.lookAt(center);
     camera.updateProjectionMatrix();
 
-    tweenRef.current = null;
-    controlsRef.current.enabled = true;
-    controlsRef.current.target.copy(center);
-    controlsRef.current.update();
+    controls.target.copy(center);
+    controls.update();
   }, [camera, meshes, viewSize.height, viewSize.width]);
 
   useLayoutEffect(() => {
