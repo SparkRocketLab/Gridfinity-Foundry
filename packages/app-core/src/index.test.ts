@@ -23,6 +23,8 @@ import {
   setToolTransformCommand,
   setFingerNotchLengthCommand,
   setFingerNotchSlotCommand,
+  setFingerNotchDiameterCommand,
+  setFingerNotchDepthCommand,
   setAllToolsPocketDepthCommand,
 } from "./index.js";
 
@@ -539,5 +541,102 @@ describe("insert layout shapes", () => {
       .flatMap((arr) => arr.placements)
       .find((p) => p.toolId === notch.id);
     expect(placement?.transform.translation).toEqual({ x: 18, y: 9 });
+  });
+
+  it("adds a finger notch 20 mm wide and 2 mm above the tool pocket", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    const ys = notch.outlines[0]!.points.map((p) => p.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(20, 4);
+    expect(notch.depthProfile).toMatchObject({
+      kind: "constant",
+      depthMm: 18,
+    });
+  });
+
+  it("places a finger notch with a custom diameter and depth", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      addInsertShapeCommand("fingerNotch", {
+        lengthMm: 50,
+        transform: {
+          ...identityTransform2D(),
+          translation: { x: 12, y: 8 },
+        },
+        diameterMm: 16,
+        depthMm: 7,
+      }),
+    );
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    const xs = notch.outlines[0]!.points.map((p) => p.x);
+    const ys = notch.outlines[0]!.points.map((p) => p.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(50, 4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(16, 4);
+    expect(notch.depthProfile).toMatchObject({
+      kind: "constant",
+      depthMm: 7,
+    });
+  });
+
+  it("changes finger notch diameter without resetting length", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    session.dispatch(setFingerNotchLengthCommand(notch.id, 80));
+    session.dispatch(setFingerNotchDiameterCommand(notch.id, 16));
+    const updated = session.Document.tools.find((t) => t.id === notch.id)!;
+    const xs = updated.outlines[0]!.points.map((p) => p.x);
+    const ys = updated.outlines[0]!.points.map((p) => p.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(80, 4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(16, 4);
+  });
+
+  it("keeps a custom finger notch diameter when the slot is dragged", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    session.dispatch(setFingerNotchDiameterCommand(notch.id, 16));
+    session.dispatch(
+      setFingerNotchSlotCommand(notch.id, 64, {
+        ...notch.transform,
+        translation: { x: 18, y: 9 },
+      }),
+    );
+    const updated = session.Document.tools.find((t) => t.id === notch.id)!;
+    const ys = updated.outlines[0]!.points.map((p) => p.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(16, 4);
+  });
+
+  it("keeps a custom finger notch depth when the tool pocket changes", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(addInsertShapeCommand("fingerNotch"));
+    const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
+    expect(notch.depthProfile).toMatchObject({ kind: "constant", depthMm: 10 });
+    session.dispatch(setFingerNotchDepthCommand(notch.id, 6));
+    session.dispatch(setAllToolsPocketDepthCommand(20));
+    const after = session.Document.tools.find((t) => t.id === notch.id)!;
+    const wrench = session.Document.tools.find((t) => t.id === "t1")!;
+    expect(after.depthProfile).toMatchObject({ kind: "constant", depthMm: 6 });
+    expect(wrench.depthProfile).toMatchObject({ kind: "constant", depthMm: 20 });
   });
 });

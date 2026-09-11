@@ -9,6 +9,7 @@ import {
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_ABOVE_POCKET_MM,
   FINGER_NOTCH_LENGTH_DEFAULT_MM,
+  clampFingerNotchDiameterMm,
   fingerNotchByMovingEnd,
   fingerNotchDepthMm,
   fingerNotchEndLocals,
@@ -20,16 +21,16 @@ import {
 } from "./shapes.js";
 
 describe("finger notch shape", () => {
-  it("builds a 40 mm stadium with 22 mm rounded ends", () => {
+  it("builds a 40 mm stadium with 20 mm rounded ends", () => {
     const points = fingerNotchPoints();
     const bounds = polygonBounds(points);
-    expect(FINGER_NOTCH_DIAMETER_MM).toBe(22);
+    expect(FINGER_NOTCH_DIAMETER_MM).toBe(20);
     expect(FINGER_NOTCH_LENGTH_DEFAULT_MM).toBe(40);
     expect(bounds.maxX - bounds.minX).toBeCloseTo(40, 4);
-    expect(bounds.maxY - bounds.minY).toBeCloseTo(22, 4);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(20, 4);
     expect(signedArea(points)).toBeGreaterThan(0);
     expect(fingerNotchLengthMm(points)).toBeCloseTo(40, 4);
-    expect(fingerNotchDiameterMm(points)).toBeCloseTo(22, 4);
+    expect(fingerNotchDiameterMm(points)).toBeCloseTo(20, 4);
   });
 
   it("reads a custom slot width from the outline", () => {
@@ -70,6 +71,19 @@ describe("finger notch shape", () => {
     expect(vertical.transform.translation.x).toBeCloseTo(10, 4);
     expect(vertical.transform.translation.y).toBeCloseTo(50, 4);
     expect(vertical.transform.rotationDeg).toBeCloseTo(90, 4);
+  });
+
+  it("clamps finger notch diameter", () => {
+    expect(clampFingerNotchDiameterMm(Number.NaN)).toBe(FINGER_NOTCH_DIAMETER_MM);
+    expect(clampFingerNotchDiameterMm(1)).toBe(4);
+    expect(clampFingerNotchDiameterMm(16)).toBe(16);
+    expect(clampFingerNotchDiameterMm(200)).toBe(80);
+  });
+
+  it("keeps a custom diameter when the drawn stroke is shorter than the slot", () => {
+    const slot = fingerNotchFromSegment({ x: 0, y: 0 }, { x: 5, y: 0 }, 16);
+    expect(slot.lengthMm).toBe(16);
+    expect(slot.transform.translation.x).toBeCloseTo(8, 4);
   });
 
   it("keeps the start end fixed when the drawn stroke is shorter than the diameter", () => {

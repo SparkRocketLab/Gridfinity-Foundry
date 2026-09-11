@@ -20,6 +20,8 @@ import {
   upsertToolCommand,
   addInsertShapeCommand,
   setFingerNotchSlotCommand,
+  setFingerNotchDiameterCommand,
+  setFingerNotchDepthCommand,
 } from "@gridfinity-studio/app-core";
 import {
   createEmptyDocument,
@@ -49,10 +51,15 @@ import {
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   INSERT_POCKET_OFFSET_DEFAULT_MM,
   FINGER_NOTCH_DIAMETER_MM,
+  FINGER_NOTCH_DIAMETER_MIN_MM,
+  FINGER_NOTCH_DIAMETER_MAX_MM,
   TRACE_OFFSET_LEVELS,
   buildBinShellFeature,
+  clampFingerNotchDiameterMm,
   clampUnitCount,
   fingerNotchByMovingEnd,
+  fingerNotchDepthMm,
+  fingerNotchDiameterMm,
   fingerNotchEndLocals,
   fingerNotchFromSegment,
   fingerNotchLengthMm,
@@ -61,6 +68,7 @@ import {
   insertHeightFromPocketing,
   isBuiltinShape,
   maxPocketDepthMm,
+  pocketDepthFromProfile,
   traceOffsetLevelFromMm,
   traceOffsetMm,
   type FingerNotchEnd,
@@ -224,10 +232,15 @@ export function InsertWorkspace({
   const [drawPreview, setDrawPreview] = useState<{ a: Vec2; b: Vec2 } | null>(
     null,
   );
+  const [notchDraft, setNotchDraft] = useState<{
+    diameterMm: number;
+    depthMm: number;
+  } | null>(null);
   const cancelNotchDraw = () => {
     notchDrawStartRef.current = null;
     setDrawPreview(null);
     setDrawingNotch(false);
+    setNotchDraft(null);
   };
   const [selectedVertex, setSelectedVertex] = useState<{
     toolId: string;
@@ -250,14 +263,18 @@ export function InsertWorkspace({
     doc.arrangements.find((a) => a.id === "insert-layout") ?? doc.arrangements[0];
   const traceOffset = arrangement?.clearanceMm ?? traceOffsetMm("small");
   const traceLevel = traceOffsetLevelFromMm(traceOffset);
-  const pocketDepth = maxPocketDepthMm(doc.tools, defaultDepth);
+  const layoutPocketDepth = maxPocketDepthMm(
+    doc.tools.filter((tool) => !isBuiltinShape(tool)),
+    defaultDepth,
+  );
+  const pocketDepth = layoutPocketDepth;
   const pocketOffset =
     bin?.kind === "binShell"
       ? (bin.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM)
       : INSERT_POCKET_OFFSET_DEFAULT_MM;
   const insertHeight = insertHeightFromPocketing(
     {
-      pocketDepthMm: pocketDepth,
+      pocketDepthMm: maxPocketDepthMm(doc.tools, defaultDepth),
       pocketOffsetMm: pocketOffset,
     },
     doc.gridfinity,
@@ -984,26 +1001,72 @@ export function InsertWorkspace({
   };
 
   const selected = doc.tools.find((t) => t.id === selectedToolId);
+  const selectedNotchDiameter =
+    selected?.builtinShape === "fingerNotch"
+      ? fingerNotchDiameterMm(selected.outlines[0]?.points ?? [])
+      : FINGER_NOTCH_DIAMETER_MM;
   const notchPreview = useMemo(() => {
     if (!drawPreview) {
       return null;
     }
-    const slot = fingerNotchFromSegment(drawPreview.a, drawPreview.b);
-    return fingerNotchPoints(FINGER_NOTCH_DIAMETER_MM, slot.lengthMm).map((p) =>
+    const diameter = notchDraft?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM;
+    const slot = fingerNotchFromSegment(drawPreview.a, drawPreview.b, diameter);
+    return fingerNotchPoints(diameter, slot.lengthMm).map((p) =>
       applyTransform2D(p, slot.transform),
     );
-  }, [drawPreview]);
+  }, [drawPreview, notchDraft?.diameterMm]);
   const notchHandles = useMemo(() => {
     if (!selected || selected.builtinShape !== "fingerNotch" || drawingNotch) {
       return [];
     }
     const length = fingerNotchLengthMm(selected.outlines[0]?.points ?? []);
-    const ends = fingerNotchEndLocals(length);
+    const diameter = fingerNotchDiameterMm(selected.outlines[0]?.points ?? []);
+    const ends = fingerNotchEndLocals(length, diameter);
     return [
       { id: "minus", point: applyTransform2D(ends.minus, selected.transform) },
       { id: "plus", point: applyTransform2D(ends.plus, selected.transform) },
     ];
   }, [selected, drawingNotch]);
+  const editingNotch =
+    drawingNotch && notchDraft
+      ? notchDraft
+      : selected?.builtinShape === "fingerNotch"
+        ? {
+            diameterMm: selectedNotchDiameter,
+            depthMm: pocketDepthFromProfile(
+              selected.depthProfile,
+              fingerNotchDepthMm(layoutPocketDepth),
+            ),
+          }
+        : null;
+
+  const setEditingNotchDiameter = (diameterMm: number) => {
+    const diameter = clampFingerNotchDiameterMm(diameterMm);
+    if (drawingNotch) {
+      setNotchDraft((draft) =>
+        draft ? { ...draft, diameterMm: diameter } : draft,
+      );
+      return;
+    }
+    if (!selected || selected.builtinShape !== "fingerNotch") {
+      return;
+    }
+    dispatch(setFingerNotchDiameterCommand(selected.id, diameter), {
+      coalesce: true,
+    });
+  };
+
+  const setEditingNotchDepth = (depthMm: number) => {
+    const depth = Math.max(0.4, depthMm);
+    if (drawingNotch) {
+      setNotchDraft((draft) => (draft ? { ...draft, depthMm: depth } : draft));
+      return;
+    }
+    if (!selected || selected.builtinShape !== "fingerNotch") {
+      return;
+    }
+    dispatch(setFingerNotchDepthCommand(selected.id, depth), { coalesce: true });
+  };
 
   const goToTrace = () => {
     setMode("photo");
@@ -1065,23 +1128,33 @@ export function InsertWorkspace({
       cancelNotchDraw();
       return;
     }
+    setSelectedToolId(null);
+    setNotchDraft({
+      diameterMm: FINGER_NOTCH_DIAMETER_MM,
+      depthMm: fingerNotchDepthMm(layoutPocketDepth),
+    });
     setDrawingNotch(true);
     setDrawPreview(null);
   };
 
   const finishNotchDraw = (world: Vec2) => {
     const start = notchDrawStartRef.current;
+    const draft = notchDraft;
     notchDrawStartRef.current = null;
     setDrawPreview(null);
     setDrawingNotch(false);
+    setNotchDraft(null);
     if (!start) {
       return;
     }
-    const slot = fingerNotchFromSegment(start, world);
+    const diameter = draft?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM;
+    const slot = fingerNotchFromSegment(start, world, diameter);
     const next = dispatch(
       addInsertShapeCommand("fingerNotch", {
         lengthMm: slot.lengthMm,
         transform: slot.transform,
+        diameterMm: diameter,
+        depthMm: draft?.depthMm ?? fingerNotchDepthMm(layoutPocketDepth),
       }),
     );
     const added = next.tools.find(
@@ -1569,7 +1642,7 @@ export function InsertWorkspace({
                 ))}
               </ul>
             ) : null}
-            <h2>Shapes</h2>
+            <h2>Add Shapes</h2>
             <button
               type="button"
               className={["layout-shape", drawingNotch ? "primary" : undefined]
@@ -1579,11 +1652,12 @@ export function InsertWorkspace({
             >
               Finger notch
             </button>
-            <p className="hint">
-              {drawingNotch
-                ? "Click and drag across the bin to draw the slot. Press Esc to cancel."
-                : "Draw a slot, then drag the squares on the rounded ends to change length. It sits 2 mm above the pocket floor with a rounded bottom."}
-            </p>
+            {drawingNotch ? (
+              <p className="hint">
+                Click and drag across the bin to draw the slot. Press Esc to
+                cancel.
+              </p>
+            ) : null}
             <h2>Tools</h2>
             <button
               type="button"
@@ -1610,34 +1684,113 @@ export function InsertWorkspace({
                   ]
                     .filter(Boolean)
                     .join(" ") || undefined}
-                  onClick={() => setSelectedToolId(tool.id)}
+                  onClick={() => {
+                    cancelNotchDraw();
+                    setSelectedToolId(tool.id);
+                  }}
                 >
                   <input
                     value={tool.name}
                     aria-label="Tool name"
-                    onFocus={() => setSelectedToolId(tool.id)}
+                    onFocus={() => {
+                      cancelNotchDraw();
+                      setSelectedToolId(tool.id);
+                    }}
                     onChange={(e) => renameTool(tool.id, e.target.value)}
                   />
                 </li>
               ))}
             </ul>
-            {selected ? (
+            {editingNotch || selected ? (
               <div className="tool-actions">
-                {selected.builtinShape === "fingerNotch" ? (
-                  <button type="button" onClick={rotateSelected}>
-                    Rotate 90°
-                  </button>
+                {editingNotch ? (
+                  <div className="shape-fields">
+                    <label className="field">
+                      <span>Diameter</span>
+                      <span className="field-shell">
+                        <NumericField
+                          min={lengthBound(
+                            FINGER_NOTCH_DIAMETER_MIN_MM,
+                            lengthUnit,
+                          )}
+                          max={lengthBound(
+                            FINGER_NOTCH_DIAMETER_MAX_MM,
+                            lengthUnit,
+                          )}
+                          step={lengthStep(lengthUnit, 0.5)}
+                          value={mmToDisplay(
+                            editingNotch.diameterMm,
+                            lengthUnit,
+                          )}
+                          onCommit={(display) =>
+                            setEditingNotchDiameter(
+                              displayToMm(display, lengthUnit),
+                            )
+                          }
+                        />
+                        <span className="field-suffix">{unit}</span>
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span>Depth</span>
+                      <span className="field-shell">
+                        <NumericField
+                          min={lengthBound(0.4, lengthUnit)}
+                          max={lengthBound(80, lengthUnit)}
+                          step={lengthStep(lengthUnit, 0.5)}
+                          value={mmToDisplay(editingNotch.depthMm, lengthUnit)}
+                          onCommit={(display) =>
+                            setEditingNotchDepth(
+                              displayToMm(display, lengthUnit),
+                            )
+                          }
+                        />
+                        <span className="field-suffix">{unit}</span>
+                      </span>
+                    </label>
+                  </div>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    dispatch(deleteToolCommand(selected.id));
-                    setSelectedToolId(null);
-                    setSelectedVertex(null);
-                  }}
-                >
-                  Delete
-                </button>
+                {selected ? (
+                  <div className="tool-actions-row">
+                    {selected.builtinShape === "fingerNotch" ? (
+                      <button type="button" onClick={rotateSelected}>
+                        Rotate 90°
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        dispatch(deleteToolCommand(selected.id));
+                        setSelectedToolId(null);
+                        setSelectedVertex(null);
+                      }}
+                    >
+                      <svg
+                        className="btn-icon"
+                        viewBox="0 0 16 16"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M3.5 4.5h9M6.5 4.5V3.25h3V4.5M5 4.5l.5 8.25h5L11 4.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M7 7v4M9 7v4"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      Delete
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -1743,11 +1896,15 @@ export function InsertWorkspace({
                 if (!selected || selected.builtinShape !== "fingerNotch") {
                   return;
                 }
+                const diameter = fingerNotchDiameterMm(
+                  selected.outlines[0]?.points ?? [],
+                );
                 const slot = fingerNotchByMovingEnd(
                   fingerNotchLengthMm(selected.outlines[0]?.points ?? []),
                   selected.transform,
                   id as FingerNotchEnd,
                   world,
+                  diameter,
                 );
                 dispatch(
                   setFingerNotchSlotCommand(

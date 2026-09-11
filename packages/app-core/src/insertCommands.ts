@@ -27,12 +27,16 @@ import {
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_LENGTH_DEFAULT_MM,
   clampInsertHeightUnits,
+  clampFingerNotchDiameterMm,
   clampFingerNotchLengthMm,
   insertHeightFromPocketing,
   maxPocketDepthMm,
+  pocketDepthFromProfile,
   traceOffsetMm,
   fingerNotchPolygon,
   fingerNotchDepthMm,
+  fingerNotchDiameterMm,
+  fingerNotchLengthMm,
   isBuiltinShape,
   type TraceOffsetLevel,
 } from "@gridfinity-studio/gridfinity";
@@ -161,7 +165,12 @@ function withShapePlacement(doc: StudioDocument, tool: Tool): StudioDocument {
 
 export function addInsertShapeCommand(
   kind: "fingerNotch",
-  placement?: { lengthMm: number; transform: Transform2D },
+  placement?: {
+    lengthMm: number;
+    transform: Transform2D;
+    diameterMm?: number;
+    depthMm?: number;
+  },
 ): Command {
   return {
     id: `add-shape-${kind}-${Date.now()}`,
@@ -177,8 +186,16 @@ export function addInsertShapeCommand(
         doc.tools.filter((tool) => !isBuiltinShape(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
       );
+      const diameter = clampFingerNotchDiameterMm(
+        placement?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM,
+      );
       const length = clampFingerNotchLengthMm(
         placement?.lengthMm ?? FINGER_NOTCH_LENGTH_DEFAULT_MM,
+        diameter,
+      );
+      const depth = Math.max(
+        0.4,
+        placement?.depthMm ?? fingerNotchDepthMm(layoutDepth),
       );
       const transform = placement?.transform ?? {
         ...identityTransform2D(),
@@ -191,37 +208,68 @@ export function addInsertShapeCommand(
         id: createEntityId("shape"),
         name: nextShapeName(doc.tools, "Finger notch"),
         outlines: [
-          fingerNotchPolygon(
-            createEntityId("outline"),
-            FINGER_NOTCH_DIAMETER_MM,
-            length,
-          ),
+          fingerNotchPolygon(createEntityId("outline"), diameter, length),
         ],
         outlineSpace: "world",
         builtinShape: kind,
         transform,
         depthProfile: {
           kind: "constant",
-          depthMm: fingerNotchDepthMm(layoutDepth),
+          depthMm: depth,
         },
         clearanceMm: 0,
       };
       const withTool = upsertToolCommand(tool).apply(doc);
-      return syncCavitiesCommand().apply(withShapePlacement(withTool, tool));
+      return applyInsertHeight(
+        syncCavitiesCommand().apply(withShapePlacement(withTool, tool)),
+      );
     },
     invert: (doc) => doc,
   };
+}
+
+function fingerNotchToolDiameterMm(tool: Tool): number {
+  return clampFingerNotchDiameterMm(
+    fingerNotchDiameterMm(tool.outlines[0]?.points ?? []),
+  );
 }
 
 export function setFingerNotchLengthCommand(
   toolId: string,
   lengthMm: number,
 ): Command {
-  const length = clampFingerNotchLengthMm(lengthMm);
   return {
     id: `finger-notch-length-${toolId}`,
     type: "SetFingerNotchLength",
-    label: `Finger notch ${length} mm`,
+    label: `Finger notch ${clampFingerNotchLengthMm(lengthMm)} mm`,
+    apply: (doc) => ({
+      ...doc,
+      tools: doc.tools.map((tool) => {
+        if (tool.id !== toolId || tool.builtinShape !== "fingerNotch") {
+          return tool;
+        }
+        const diameter = fingerNotchToolDiameterMm(tool);
+        const length = clampFingerNotchLengthMm(lengthMm, diameter);
+        const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
+        return {
+          ...tool,
+          outlines: [fingerNotchPolygon(outlineId, diameter, length)],
+        };
+      }),
+    }),
+    invert: (doc) => doc,
+  };
+}
+
+export function setFingerNotchDiameterCommand(
+  toolId: string,
+  diameterMm: number,
+): Command {
+  const diameter = clampFingerNotchDiameterMm(diameterMm);
+  return {
+    id: `finger-notch-diameter-${toolId}`,
+    type: "SetFingerNotchDiameter",
+    label: `Finger notch diameter ${diameter} mm`,
     apply: (doc) => ({
       ...doc,
       tools: doc.tools.map((tool) => {
@@ -229,14 +277,35 @@ export function setFingerNotchLengthCommand(
           return tool;
         }
         const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
+        const length = fingerNotchLengthMm(tool.outlines[0]?.points ?? []);
         return {
           ...tool,
-          outlines: [
-            fingerNotchPolygon(outlineId, FINGER_NOTCH_DIAMETER_MM, length),
-          ],
+          outlines: [fingerNotchPolygon(outlineId, diameter, length)],
         };
       }),
     }),
+    invert: (doc) => doc,
+  };
+}
+
+export function setFingerNotchDepthCommand(
+  toolId: string,
+  depthMm: number,
+): Command {
+  const depth = Math.max(0.4, depthMm);
+  return {
+    id: `finger-notch-depth-${toolId}`,
+    type: "SetFingerNotchDepth",
+    label: `Finger notch depth ${depth} mm`,
+    apply: (doc) =>
+      applyInsertHeight({
+        ...doc,
+        tools: doc.tools.map((tool) =>
+          tool.id === toolId && tool.builtinShape === "fingerNotch"
+            ? { ...tool, depthProfile: { kind: "constant", depthMm: depth } }
+            : tool,
+        ),
+      }),
     invert: (doc) => doc,
   };
 }
@@ -246,7 +315,6 @@ export function setFingerNotchSlotCommand(
   lengthMm: number,
   transform: Transform2D,
 ): Command {
-  const length = clampFingerNotchLengthMm(lengthMm);
   return {
     id: `finger-notch-slot-${toolId}`,
     type: "SetFingerNotchSlot",
@@ -257,12 +325,12 @@ export function setFingerNotchSlotCommand(
         if (tool.id !== toolId || tool.builtinShape !== "fingerNotch") {
           return tool;
         }
+        const diameter = fingerNotchToolDiameterMm(tool);
+        const length = clampFingerNotchLengthMm(lengthMm, diameter);
         const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
         return {
           ...tool,
-          outlines: [
-            fingerNotchPolygon(outlineId, FINGER_NOTCH_DIAMETER_MM, length),
-          ],
+          outlines: [fingerNotchPolygon(outlineId, diameter, length)],
           transform,
         };
       }),
@@ -725,19 +793,39 @@ export function setAllToolsPocketDepthCommand(depthMm: number): Command {
     id: `all-pocket-depth-${Date.now()}`,
     type: "SetAllToolsPocketDepth",
     label: "Set pocket depth",
-    apply: (doc) =>
-      applyInsertHeight({
+    apply: (doc) => {
+      const layoutDepth = maxPocketDepthMm(
+        doc.tools.filter((tool) => !isBuiltinShape(tool)),
+        INSERT_POCKET_DEPTH_DEFAULT_MM,
+      );
+      const defaultNotchDepth = fingerNotchDepthMm(layoutDepth);
+      return applyInsertHeight({
         ...doc,
-        tools: doc.tools.map((tool) => ({
-          ...tool,
-          depthProfile: {
-            kind: "constant",
-            depthMm: isBuiltinShape(tool)
-              ? fingerNotchDepthMm(nextDepth)
-              : nextDepth,
-          },
-        })),
-      }),
+        tools: doc.tools.map((tool) => {
+          if (!isBuiltinShape(tool)) {
+            return {
+              ...tool,
+              depthProfile: { kind: "constant", depthMm: nextDepth },
+            };
+          }
+          const current = pocketDepthFromProfile(
+            tool.depthProfile,
+            defaultNotchDepth,
+          );
+          const keepCustom =
+            Math.abs(current - defaultNotchDepth) > 1e-6;
+          return {
+            ...tool,
+            depthProfile: {
+              kind: "constant",
+              depthMm: keepCustom
+                ? current
+                : fingerNotchDepthMm(nextDepth),
+            },
+          };
+        }),
+      });
+    },
     invert: (doc) => doc,
   };
 }

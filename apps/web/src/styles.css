@@ -1108,6 +1108,17 @@ button:disabled {
   margin: 0.35rem 0 0;
 }
 
+.shape-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.55rem 0 0;
+}
+
+.shape-fields .field {
+  margin: 0;
+}
+
 .tool-list li {
   border: 1px solid var(--line);
   background: #fff;
@@ -1171,7 +1182,7 @@ button:disabled {
 
 .tool-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.35rem;
   margin: 0.75rem 0 0.75rem;
 }
@@ -1179,6 +1190,39 @@ button:disabled {
 .tool-actions .field {
   width: 100%;
   margin: 0;
+}
+
+.tool-actions-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.tool-actions-row > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.btn-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  display: block;
+}
+
+button.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 8%, #fff);
+}
+
+button.danger:hover:not(:disabled) {
+  color: #fff;
+  border-color: var(--danger);
+  background: var(--danger);
 }
 
 .canvas-stage {

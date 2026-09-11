@@ -82,6 +82,8 @@ export type { InsertStackOptions, TraceOffsetLevel } from "./insertHeight.js";
 export {
   FINGER_NOTCH_ARC_SEGMENTS,
   FINGER_NOTCH_DIAMETER_MM,
+  FINGER_NOTCH_DIAMETER_MIN_MM,
+  FINGER_NOTCH_DIAMETER_MAX_MM,
   FINGER_NOTCH_ABOVE_POCKET_MM,
   FINGER_NOTCH_LENGTH_DEFAULT_MM,
   FINGER_NOTCH_BOTTOM_RADIUS_MM,
@@ -94,6 +96,7 @@ export {
   fingerNotchFromSegment,
   fingerNotchByMovingEnd,
   clampFingerNotchLengthMm,
+  clampFingerNotchDiameterMm,
   isBuiltinShape,
 } from "./shapes.js";
 export type { FingerNotchEnd } from "./shapes.js";

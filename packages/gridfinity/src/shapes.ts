@@ -1,17 +1,29 @@
 import type { Polygon, Transform2D, Vec2 } from "@gridfinity-studio/document";
 import { applyTransform2D, polygonBounds } from "@gridfinity-studio/document";
 
-export const FINGER_NOTCH_DIAMETER_MM = 22;
+export const FINGER_NOTCH_DIAMETER_MM = 20;
+export const FINGER_NOTCH_DIAMETER_MIN_MM = 4;
+export const FINGER_NOTCH_DIAMETER_MAX_MM = 80;
 export const FINGER_NOTCH_ARC_SEGMENTS = 16;
 export const FINGER_NOTCH_LENGTH_DEFAULT_MM = 40;
 export const FINGER_NOTCH_ABOVE_POCKET_MM = 2;
 export const FINGER_NOTCH_BOTTOM_RADIUS_MM = FINGER_NOTCH_DIAMETER_MM / 2;
 
+export function clampFingerNotchDiameterMm(diameterMm: number): number {
+  if (!Number.isFinite(diameterMm)) {
+    return FINGER_NOTCH_DIAMETER_MM;
+  }
+  return Math.min(
+    FINGER_NOTCH_DIAMETER_MAX_MM,
+    Math.max(FINGER_NOTCH_DIAMETER_MIN_MM, diameterMm),
+  );
+}
+
 export function clampFingerNotchLengthMm(
   lengthMm: number,
   diameterMm: number = FINGER_NOTCH_DIAMETER_MM,
 ): number {
-  const diameter = Math.max(1, diameterMm);
+  const diameter = clampFingerNotchDiameterMm(diameterMm);
   if (!Number.isFinite(lengthMm)) {
     return Math.max(diameter, FINGER_NOTCH_LENGTH_DEFAULT_MM);
   }
@@ -40,7 +52,7 @@ export function fingerNotchPoints(
   lengthMm: number = FINGER_NOTCH_LENGTH_DEFAULT_MM,
   segments: number = FINGER_NOTCH_ARC_SEGMENTS,
 ): Vec2[] {
-  const diameter = Math.max(1, diameterMm);
+  const diameter = clampFingerNotchDiameterMm(diameterMm);
   const radius = diameter / 2;
   const length = clampFingerNotchLengthMm(lengthMm, diameter);
   const halfStraight = Math.max(0, length - diameter) / 2;
@@ -81,11 +93,14 @@ export function isBuiltinShape(tool: { builtinShape?: string }): boolean {
 export type FingerNotchEnd = "minus" | "plus";
 
 /** Local tips of the two end radii, along the slot axis. */
-export function fingerNotchEndLocals(lengthMm: number): {
+export function fingerNotchEndLocals(
+  lengthMm: number,
+  diameterMm: number = FINGER_NOTCH_DIAMETER_MM,
+): {
   minus: Vec2;
   plus: Vec2;
 } {
-  const half = clampFingerNotchLengthMm(lengthMm) / 2;
+  const half = clampFingerNotchLengthMm(lengthMm, diameterMm) / 2;
   return {
     minus: { x: -half, y: 0 },
     plus: { x: half, y: 0 },
@@ -95,13 +110,14 @@ export function fingerNotchEndLocals(lengthMm: number): {
 export function fingerNotchFromSegment(
   a: Vec2,
   b: Vec2,
+  diameterMm: number = FINGER_NOTCH_DIAMETER_MM,
 ): { lengthMm: number; transform: Transform2D } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dist = Math.hypot(dx, dy);
   const ux = dist > 1e-6 ? dx / dist : 1;
   const uy = dist > 1e-6 ? dy / dist : 0;
-  const lengthMm = clampFingerNotchLengthMm(dist);
+  const lengthMm = clampFingerNotchLengthMm(dist, diameterMm);
   const plus = {
     x: a.x + ux * lengthMm,
     y: a.y + uy * lengthMm,
@@ -126,8 +142,9 @@ export function fingerNotchByMovingEnd(
   transform: Transform2D,
   end: FingerNotchEnd,
   world: Vec2,
+  diameterMm: number = FINGER_NOTCH_DIAMETER_MM,
 ): { lengthMm: number; transform: Transform2D } {
-  const ends = fingerNotchEndLocals(lengthMm);
+  const ends = fingerNotchEndLocals(lengthMm, diameterMm);
   const minusW = applyTransform2D(ends.minus, transform);
   const plusW = applyTransform2D(ends.plus, transform);
   const fixed = end === "plus" ? minusW : plusW;
@@ -136,12 +153,12 @@ export function fingerNotchByMovingEnd(
   const dist = Math.hypot(dx, dy);
   const ux = dist > 1e-6 ? dx / dist : 1;
   const uy = dist > 1e-6 ? dy / dist : 0;
-  const nextLength = clampFingerNotchLengthMm(dist);
+  const nextLength = clampFingerNotchLengthMm(dist, diameterMm);
   const moving = {
     x: fixed.x + ux * nextLength,
     y: fixed.y + uy * nextLength,
   };
   return end === "plus"
-    ? fingerNotchFromSegment(fixed, moving)
-    : fingerNotchFromSegment(moving, fixed);
+    ? fingerNotchFromSegment(fixed, moving, diameterMm)
+    : fingerNotchFromSegment(moving, fixed, diameterMm);
 }

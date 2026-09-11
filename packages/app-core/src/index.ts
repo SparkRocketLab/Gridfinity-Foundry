@@ -298,6 +298,8 @@ export {
   addInsertShapeCommand,
   setFingerNotchLengthCommand,
   setFingerNotchSlotCommand,
+  setFingerNotchDiameterCommand,
+  setFingerNotchDepthCommand,
   setToolClearanceCommand,
   setToolDepthCommand,
   setToolNameCommand,
