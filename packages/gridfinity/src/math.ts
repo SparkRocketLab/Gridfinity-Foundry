@@ -28,7 +28,16 @@ export const GRIDFINITY = {
    * Corners keep the full socket profile; only the middle of each side thins.
    */
   ultralightWallMm: 0.8,
+  /**
+   * Bin stacking lip (male-receiving rim on top of the bin wall).
+   * Spec v5: 0.7 + 1.8 + 1.9 = 4.4 mm.
+   */
+  stackingLipSmallTaperMm: 0.7,
+  stackingLipVerticalMm: 1.8,
+  stackingLipBigTaperMm: 1.9,
   stackingLipHeightMm: 4.4,
+  /** Fuse overlap when attaching the lip onto the bin wall (mm). */
+  stackingLipOverlapMm: 0.1,
 
   /**
    * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
@@ -55,6 +64,31 @@ export function socketVerticalMm(): number {
     GRIDFINITY.socketSmallTaperMm -
     GRIDFINITY.socketBigTaperMm
   );
+}
+
+/** Total horizontal inset of the stacking lip profile (small + big taper). */
+export function stackingLipTaperWidthMm(): number {
+  return GRIDFINITY.stackingLipSmallTaperMm + GRIDFINITY.stackingLipBigTaperMm;
+}
+
+/**
+ * Inner-inset / Z samples for the standard Gridfinity stacking lip,
+ * relative to the top of the bin wall (lip base).
+ */
+export function stackingLipProfileLevelsMm(): Array<{
+  zMm: number;
+  insetMm: number;
+}> {
+  const small = GRIDFINITY.stackingLipSmallTaperMm;
+  const vertical = GRIDFINITY.stackingLipVerticalMm;
+  const big = GRIDFINITY.stackingLipBigTaperMm;
+  const taperWidth = stackingLipTaperWidthMm();
+  return [
+    { zMm: 0, insetMm: taperWidth },
+    { zMm: small, insetMm: big },
+    { zMm: small + vertical, insetMm: big },
+    { zMm: GRIDFINITY.stackingLipHeightMm, insetMm: 0 },
+  ];
 }
 
 /** Total horizontal inset of both tapers (big + small). */

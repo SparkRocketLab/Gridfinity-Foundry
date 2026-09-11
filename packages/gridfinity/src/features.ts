@@ -1,4 +1,4 @@
-import type { Feature } from "@gridfinity-studio/document";
+import type { Feature, LipDesign } from "@gridfinity-studio/document";
 import { INSERT_POCKET_OFFSET_DEFAULT_MM } from "./insertHeight.js";
 import { clampBuildPlateMm } from "./split.js";
 import { GRIDFINITY, clampSpacerMm } from "./math.js";
@@ -15,7 +15,7 @@ export type BinShellOptions = {
   unitsY: number;
   heightUnits: number;
   wallThicknessMm?: number;
-  stackingLip?: boolean;
+  lipDesign?: LipDesign;
   magnets?: boolean;
   pocketOffsetMm?: number;
   customGrid?: boolean;
@@ -32,7 +32,7 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
     heightUnits: options.heightUnits,
     wallThicknessMm:
       options.wallThicknessMm ?? GRIDFINITY.wallThicknessDefaultMm,
-    stackingLip: options.stackingLip ?? true,
+    lipDesign: options.lipDesign ?? "default",
     magnets: options.magnets ?? false,
     pocketOffsetMm:
       options.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,

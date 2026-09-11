@@ -380,6 +380,7 @@ export function evaluateDocumentMeshes(
           tray: true,
           wallThicknessMm: raw.wallThicknessMm,
           pocketOffsetMm: raw.pocketOffsetMm,
+          lipDesign: raw.lipDesign ?? "default",
           pockets: pocketsFromDocument(document, raw),
         });
         meshPreview.push(
@@ -558,6 +559,7 @@ async function appendOpenCascadeInserts(
       tray: true as const,
       wallThicknessMm: raw.wallThicknessMm,
       pocketOffsetMm: raw.pocketOffsetMm,
+      lipDesign: raw.lipDesign ?? "default",
       pockets: pocketsFromDocument(document, raw),
     };
     try {

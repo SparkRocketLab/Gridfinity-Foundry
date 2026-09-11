@@ -4,6 +4,7 @@ import type {
   Calibration,
   DepthProfile,
   Feature,
+  LipDesign,
   Measurement,
   Polygon,
   StudioDocument,
@@ -14,6 +15,7 @@ import {
   createEntityId,
   DEFAULT_GRIDFINITY_PROFILE,
   identityTransform2D,
+  LIP_DESIGNS,
   toolInWorldSpace,
 } from "@gridfinity-studio/document";
 import {
@@ -32,6 +34,7 @@ import {
   insertHeightFromPocketing,
   maxPocketDepthMm,
   pocketDepthFromProfile,
+  stackingLipTaperWidthMm,
   traceOffsetMm,
   fingerNotchPolygon,
   fingerNotchDepthMm,
@@ -178,10 +181,15 @@ export function addInsertShapeCommand(
     label: "Add finger notch",
     apply: (doc) => {
       const bin = doc.features.find((f) => f.kind === "binShell");
-      const wall = bin?.kind === "binShell" ? bin.wallThicknessMm : 1;
+      const insetMm = layoutInsetMm(
+        bin?.kind === "binShell" ? bin : undefined,
+      );
       const unitsX = bin?.kind === "binShell" ? bin.unitsX : 1;
       const unitsY = bin?.kind === "binShell" ? bin.unitsY : 1;
-      const inner = binInnerBounds(doc, wall)(unitsX, unitsY);
+      const inner = binInnerBounds(doc, insetMm)(unitsX, unitsY);
+      const origin = layoutOriginOffsetMm(
+        bin?.kind === "binShell" ? bin : undefined,
+      );
       const layoutDepth = maxPocketDepthMm(
         doc.tools.filter((tool) => !isBuiltinShape(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
@@ -200,8 +208,8 @@ export function addInsertShapeCommand(
       const transform = placement?.transform ?? {
         ...identityTransform2D(),
         translation: {
-          x: inner.widthMm / 2,
-          y: inner.depthMm / 2,
+          x: origin + inner.widthMm / 2,
+          y: origin + inner.depthMm / 2,
         },
       };
       const tool: Tool = {
@@ -560,10 +568,17 @@ export type ConfigureBinShellOptions = {
   unitsY: number;
   heightUnits: number;
   wallThicknessMm?: number;
+  lipDesign?: LipDesign;
   pocketOffsetMm?: number;
   customGrid?: boolean;
   customGridSize?: boolean;
 };
+
+function normalizeLipDesign(value: unknown): LipDesign {
+  return LIP_DESIGNS.includes(value as LipDesign)
+    ? (value as LipDesign)
+    : "default";
+}
 
 export function configureBinShellCommand(
   options: ConfigureBinShellOptions,
@@ -583,7 +598,11 @@ export function configureBinShellCommand(
         unitsY,
         heightUnits,
         magnets: false,
-        stackingLip: true,
+        lipDesign:
+          options.lipDesign ??
+          (existing?.kind === "binShell"
+            ? normalizeLipDesign(existing.lipDesign)
+            : "none"),
         wallThicknessMm:
           options.wallThicknessMm ??
           (existing?.kind === "binShell" ? existing.wallThicknessMm : undefined),
@@ -604,6 +623,44 @@ export function configureBinShellCommand(
         ...doc.features.filter((f) => f.kind !== "binShell"),
       ];
       return { ...doc, features };
+    },
+    invert: (doc) => doc,
+  };
+}
+
+export function setInsertLipDesignCommand(lipDesign: LipDesign): Command {
+  const next = normalizeLipDesign(lipDesign);
+  return {
+    id: `lip-design-${Date.now()}`,
+    type: "SetInsertLipDesign",
+    label: next === "default" ? "Lip design: Default" : "Lip design: None",
+    apply: (doc) => {
+      const bin = doc.features.find((f) => f.kind === "binShell");
+      if (!bin || bin.kind !== "binShell") {
+        return doc;
+      }
+      const updated = configureBinShellCommand({
+        id: bin.id,
+        unitsX: bin.unitsX,
+        unitsY: bin.unitsY,
+        heightUnits: bin.heightUnits,
+        wallThicknessMm: bin.wallThicknessMm,
+        lipDesign: next,
+        pocketOffsetMm: bin.pocketOffsetMm,
+        customGrid: bin.customGrid,
+        customGridSize: bin.customGridSize,
+      }).apply(doc);
+      const arrangement =
+        updated.arrangements.find((arr) => arr.targetFeatureId === bin.id) ??
+        updated.arrangements[0];
+      const clearanceMm =
+        arrangement?.clearanceMm ??
+        updated.tools.find((tool) => !isBuiltinShape(tool))?.clearanceMm ??
+        traceOffsetMm("small");
+      return prepareInsertLayoutCommand({
+        arrangementId: arrangement?.id ?? "insert-layout",
+        clearanceMm,
+      }).apply(updated);
     },
     invert: (doc) => doc,
   };
@@ -707,12 +764,34 @@ export function optimizeLayoutCommand(options: {
 
 const PACK_GAP_MM = 1;
 
-function binInnerBounds(doc: StudioDocument, wallThicknessMm: number) {
+type LayoutBin = Extract<Feature, { kind: "binShell" }>;
+
+/** Usable inset from the outer footprint for packing / finger-notch placement. */
+function layoutInsetMm(
+  bin: LayoutBin | undefined,
+  wallThicknessMm?: number,
+): number {
+  if (bin?.lipDesign === "default") {
+    return stackingLipTaperWidthMm();
+  }
+  return wallThicknessMm ?? bin?.wallThicknessMm ?? 1;
+}
+
+/**
+ * When a stacking lip is present, packing happens in a reduced AABB at the
+ * origin, then placements are shifted by this amount into the outer frame so
+ * tools sit clear of the lip overhang.
+ */
+function layoutOriginOffsetMm(bin: LayoutBin | undefined): number {
+  return bin?.lipDesign === "default" ? stackingLipTaperWidthMm() : 0;
+}
+
+function binInnerBounds(doc: StudioDocument, insetMm: number) {
   return (unitsX: number, unitsY: number) => {
     const outer = footprintMm(unitsX, unitsY, doc.gridfinity);
     return {
-      widthMm: Math.max(8, outer.widthMm - 2 * wallThicknessMm),
-      depthMm: Math.max(8, outer.depthMm - 2 * wallThicknessMm),
+      widthMm: Math.max(8, outer.widthMm - 2 * insetMm),
+      depthMm: Math.max(8, outer.depthMm - 2 * insetMm),
     };
   };
 }
@@ -881,7 +960,7 @@ export function autosizeInsertBinCommand(): Command {
       if (existing.customGrid) {
         return applyInsertHeight(doc);
       }
-      const wallThicknessMm = existing.wallThicknessMm;
+      const insetMm = layoutInsetMm(existing);
       const worldTools = doc.tools.map((tool) => {
         const world = toolInWorldSpace(tool, doc.calibrations);
         return { ...world, clearanceMm: tool.clearanceMm ?? 0 };
@@ -889,7 +968,7 @@ export function autosizeInsertBinCommand(): Command {
       const sized = binUnitsForLayout({
         tools: worldTools,
         maxUnits: 12,
-        boundsFor: binInnerBounds(doc, wallThicknessMm),
+        boundsFor: binInnerBounds(doc, insetMm),
       });
       const shifted = shiftLayout(doc, sized.shift);
       const pocketOffsetMm =
@@ -910,7 +989,8 @@ export function autosizeInsertBinCommand(): Command {
           unitsX: sized.unitsX,
           unitsY: sized.unitsY,
           heightUnits,
-          wallThicknessMm,
+          wallThicknessMm: existing.wallThicknessMm,
+          lipDesign: existing.lipDesign,
           pocketOffsetMm,
         }).apply(shifted),
       );
@@ -945,6 +1025,13 @@ export function prepareInsertLayoutCommand(options: {
       const wallThicknessMm =
         options.wallThicknessMm ??
         (existing?.kind === "binShell" ? existing.wallThicknessMm : 1);
+      const insetMm = layoutInsetMm(
+        existing?.kind === "binShell" ? existing : undefined,
+        wallThicknessMm,
+      );
+      const origin = layoutOriginOffsetMm(
+        existing?.kind === "binShell" ? existing : undefined,
+      );
       const pocketOffsetMm =
         options.pocketOffsetMm ??
         (existing?.kind === "binShell"
@@ -974,7 +1061,7 @@ export function prepareInsertLayoutCommand(options: {
             ? (() => {
                 const inner = binInnerBounds(
                   doc,
-                  wallThicknessMm,
+                  insetMm,
                 )(lockedGrid.unitsX, lockedGrid.unitsY);
                 const result = optimizeLayout({
                   tools: worldTools,
@@ -992,9 +1079,9 @@ export function prepareInsertLayoutCommand(options: {
                 tools: worldTools,
                 clearanceMm: PACK_GAP_MM,
                 maxUnits: 12,
-                boundsFor: binInnerBounds(doc, wallThicknessMm),
+                boundsFor: binInnerBounds(doc, insetMm),
               });
-      const inner = binInnerBounds(doc, wallThicknessMm)(
+      const inner = binInnerBounds(doc, insetMm)(
         packed.unitsX,
         packed.unitsY,
       );
@@ -1008,8 +1095,8 @@ export function prepareInsertLayoutCommand(options: {
         transform: {
           ...p.transform,
           translation: {
-            x: p.transform.translation.x + center.x,
-            y: p.transform.translation.y + center.y,
+            x: p.transform.translation.x + center.x + origin,
+            y: p.transform.translation.y + center.y + origin,
           },
         },
       }));
@@ -1036,6 +1123,8 @@ export function prepareInsertLayoutCommand(options: {
         unitsY: packed.unitsY,
         heightUnits,
         wallThicknessMm,
+        lipDesign:
+          existing?.kind === "binShell" ? existing.lipDesign : undefined,
         pocketOffsetMm,
         customGrid: lockedGrid !== null,
       }).apply(doc);

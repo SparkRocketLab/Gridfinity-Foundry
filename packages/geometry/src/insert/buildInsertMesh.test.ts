@@ -617,4 +617,36 @@ describe("evaluateDocumentMeshes insert", () => {
     expect(underRadius).toBeGreaterThan(0);
     expect(openingCurtain).toBe(0);
   });
+
+  it("adds a stacking lip when lipDesign is default", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1,
+      lipDesign: "default",
+      pockets: [],
+    });
+    const topZ = heightMm(6);
+    const lipBaseZ = topZ - 4.4;
+    let nearLipBase = 0;
+    let nearPeak = 0;
+    let maxZ = -Infinity;
+    for (let i = 2; i < mesh.positions.length; i += 3) {
+      const z = mesh.positions[i]!;
+      maxZ = Math.max(maxZ, z);
+      if (Math.abs(z - lipBaseZ) < 0.15) {
+        nearLipBase += 1;
+      }
+      if (Math.abs(z - topZ) < 0.15) {
+        nearPeak += 1;
+      }
+    }
+    expect(maxZ).toBeCloseTo(topZ, 1);
+    expect(nearLipBase).toBeGreaterThan(0);
+    expect(nearPeak).toBeGreaterThan(0);
+  });
 });

@@ -1,4 +1,4 @@
-export { DOCUMENT_SCHEMA_VERSION } from "./types.js";
+export { DOCUMENT_SCHEMA_VERSION, LIP_DESIGNS } from "./types.js";
 export type {
   Arrangement,
   ArrangementPlacement,
@@ -8,6 +8,7 @@ export type {
   DocumentDiagnostic,
   Feature,
   GridfinityProfile,
+  LipDesign,
   Measurement,
   Polygon,
   ProjectMeta,
@@ -45,6 +46,7 @@ export {
   findToolOutlineIssues,
   findTraceOutlineIssues,
   findLayoutOutlineIssues,
+  findLayoutBoundsIssues,
   worldOffsetRings,
   removeOutlinePoint,
   signedArea,

@@ -9,7 +9,31 @@ export type Migration = {
 };
 
 /** Ordered migrators. Add one entry per schema bump. */
-export const migrations: Migration[] = [];
+export const migrations: Migration[] = [
+  {
+    from: 1,
+    to: 2,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          const { stackingLip: _legacy, ...rest } = feature;
+          void _legacy;
+          // Prior builds stored stackingLip but never generated a lip.
+          return { ...rest, lipDesign: "none" };
+        }),
+      };
+    },
+  },
+];
 
 export function migrateDocument(input: unknown): StudioDocument {
   if (typeof input !== "object" || input === null) {

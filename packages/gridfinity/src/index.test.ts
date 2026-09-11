@@ -129,7 +129,7 @@ describe("feature builders", () => {
       unitsX: 2,
       unitsY: 2,
       heightUnits: 6,
-      stackingLip: true,
+      lipDesign: "default",
     });
   });
 });

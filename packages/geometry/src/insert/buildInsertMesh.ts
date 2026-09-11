@@ -1,6 +1,7 @@
 import type {
   Feature,
   GridfinityProfile,
+  LipDesign,
   StudioDocument,
   Tool,
   Transform2D,
@@ -37,6 +38,11 @@ import {
 } from "../baseplate/meshBuilder.js";
 import { addPolygonFace, addVerticalWalls } from "./faces.js";
 import { unionRings } from "./polygonBoolean.js";
+import {
+  cavityTopZForLip,
+  roundedRectAtInset,
+  stackingLipRingsAt,
+} from "./stackingLip.js";
 
 export type PocketRegion = {
   points: Vec2[];
@@ -59,6 +65,8 @@ export type InsertMeshParams = {
   tray: boolean;
   wallThicknessMm: number;
   pocketOffsetMm?: number;
+  /** `"default"` adds the standard Gridfinity stacking lip on the rim. */
+  lipDesign?: LipDesign;
   pockets: PocketRegion[];
 };
 
@@ -417,6 +425,8 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   const widthMm = outer.widthMm - shrink;
   const depthMm = outer.depthMm - shrink;
   const topZ = heightMm(heightUnits, profile);
+  const lipDesign = params.lipDesign ?? "none";
+  const cavityTopZ = cavityTopZForLip(topZ, lipDesign);
   const baseZ = tray ? GRIDFINITY.baseThicknessMm : 0;
   const pocketOffsetMm = Math.max(
     0,
@@ -503,23 +513,54 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     .filter((p) => p.points.length >= 3)
     .map((p) => ({
       ...p,
-      depthMm: Math.min(Math.max(p.depthMm, 0.4), Math.max(0.4, topZ - floorMin)),
+      depthMm: Math.min(
+        Math.max(p.depthMm, 0.4),
+        Math.max(0.4, cavityTopZ - floorMin),
+      ),
     }));
   const layoutPockets = pockets.filter((p) => p.role !== "fingerNotch");
   const notchPockets = pockets.filter((p) => p.role === "fingerNotch");
 
-  addVerticalWalls(mb, rim, baseZ, topZ, false);
-  if (notchPockets.length === 0) {
+  addVerticalWalls(mb, rim, baseZ, cavityTopZ, false);
+
+  if (lipDesign === "default") {
+    addVerticalWalls(mb, rim, cavityTopZ, topZ, false);
+    const lipRings = stackingLipRingsAt(cavityTopZ).map((level) =>
+      roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm),
+    );
+    for (let i = 0; i < lipRings.length - 1; i += 1) {
+      mb.addLoftClosed(lipRings[i]!, lipRings[i + 1]!, true);
+    }
+    const lipOpening = lipRings[0]!.map((p) => ({ x: p.x, y: p.y }));
+    if (notchPockets.length === 0) {
+      addPolygonFace(
+        mb,
+        lipOpening,
+        cavityTopZ,
+        pockets.map((p) => p.points),
+        true,
+      );
+    } else {
+      addPolygonFace(
+        mb,
+        lipOpening,
+        cavityTopZ,
+        unionRings(pockets.map((p) => p.points)),
+        true,
+      );
+    }
+  } else if (notchPockets.length === 0) {
     addPolygonFace(
       mb,
       rim,
-      topZ,
+      cavityTopZ,
       pockets.map((p) => p.points),
       true,
     );
   } else {
-    addPolygonFace(mb, rim, topZ, unionRings(pockets.map((p) => p.points)), true);
+    addPolygonFace(mb, rim, cavityTopZ, unionRings(pockets.map((p) => p.points)), true);
   }
+
   if (!tray) {
     addPolygonFace(mb, rim, 0, [], false);
   } else {
@@ -528,8 +569,8 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
 
   if (notchPockets.length === 0) {
     for (const pocket of pockets) {
-      const floorZ = topZ - pocket.depthMm;
-      addVerticalWalls(mb, pocket.points, floorZ, topZ, true);
+      const floorZ = cavityTopZ - pocket.depthMm;
+      addVerticalWalls(mb, pocket.points, floorZ, cavityTopZ, true);
       addPolygonFace(mb, pocket.points, floorZ, [], true);
     }
     return mb.build();
@@ -539,7 +580,7 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     layoutPockets.length > 0
       ? Math.max(...layoutPockets.map((p) => p.depthMm))
       : INSERT_POCKET_DEPTH_DEFAULT_MM;
-  const layoutFloorZ = topZ - layoutDepth;
+  const layoutFloorZ = cavityTopZ - layoutDepth;
   const troughTopZ = Math.min(
     ...notchPockets.map((notch) => {
       const depth = Math.max(0.4, notch.depthMm);
@@ -547,26 +588,26 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
         (notch.slot?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM) / 2,
         depth,
       );
-      return topZ - depth + radius;
+      return cavityTopZ - depth + radius;
     }),
   );
   const topHoles = unionRings(pockets.map((p) => p.points));
   for (const hole of topHoles) {
-    addVerticalWalls(mb, hole, troughTopZ, topZ, true);
+    addVerticalWalls(mb, hole, troughTopZ, cavityTopZ, true);
   }
   const pocketRings = layoutPockets.map((pocket) => pocket.points);
   for (const notch of notchPockets) {
     const slot = notch.slot ?? slotPoseFromRing(notch.points);
     const depth = Math.max(0.4, notch.depthMm);
     const radius = Math.min(slot.diameterMm / 2, depth);
-    addFingerNotchTrough(mb, slot, topZ - depth, radius, pocketRings);
+    addFingerNotchTrough(mb, slot, cavityTopZ - depth, radius, pocketRings);
   }
   for (const pocket of layoutPockets) {
     addPocketDropWalls(
       mb,
       pocket.points,
       layoutFloorZ,
-      Math.min(...notchPockets.map((n) => topZ - Math.max(0.4, n.depthMm))),
+      Math.min(...notchPockets.map((n) => cavityTopZ - Math.max(0.4, n.depthMm))),
       troughTopZ,
       Math.max(
         ...notchPockets.map(

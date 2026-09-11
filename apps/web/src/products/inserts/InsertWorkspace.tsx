@@ -10,6 +10,7 @@ import {
   setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
   setInsertPocketOffsetCommand,
+  setInsertLipDesignCommand,
   setToolNameCommand,
   setToolOutlinesCommand,
   setToolTransformCommand,
@@ -26,6 +27,7 @@ import {
 import {
   createEmptyDocument,
   createEntityId,
+  findLayoutBoundsIssues,
   findLayoutOutlineIssues,
   findTraceOutlineIssues,
   applyTransform2D,
@@ -35,6 +37,7 @@ import {
   migratePhotoToolsToImageSpace,
   removeOutlinePoint,
   toolInWorldSpace,
+  LIP_DESIGNS,
   type Calibration,
   type Polygon,
   type Tool,
@@ -69,6 +72,7 @@ import {
   isBuiltinShape,
   maxPocketDepthMm,
   pocketDepthFromProfile,
+  stackingLipTaperWidthMm,
   traceOffsetLevelFromMm,
   traceOffsetMm,
   type FingerNotchEnd,
@@ -129,7 +133,7 @@ function createInitialInsertSession(): DocumentSession {
     unitsX: 1,
     unitsY: 1,
     heightUnits,
-    stackingLip: true,
+    lipDesign: "default",
     magnets: false,
     pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
   });
@@ -173,6 +177,12 @@ function outlineIssueMessage(
   if (issue.kind === "self-intersection") {
     return `${issue.name} trace crosses itself. Drag the points so the outline does not cross.`;
   }
+  if (issue.kind === "out-of-bin") {
+    return `${issue.name} is outside the bin. Drag it back onto the grid or auto-place.`;
+  }
+  if (issue.kind === "under-lip") {
+    return `${issue.name} is under the stacking lip. Move it inside the dashed border or auto-place.`;
+  }
   if (issue.aId === issue.bId) {
     return `${issue.aName} has overlapping outlines. Edit the traces so they do not overlap.`;
   }
@@ -185,7 +195,11 @@ function outlineIssueMessage(
 function issueToolIds(issues: ToolOutlineIssue[]): Set<string> {
   const ids = new Set<string>();
   for (const issue of issues) {
-    if (issue.kind === "self-intersection") {
+    if (
+      issue.kind === "self-intersection" ||
+      issue.kind === "out-of-bin" ||
+      issue.kind === "under-lip"
+    ) {
       ids.add(issue.toolId);
     } else {
       ids.add(issue.aId);
@@ -193,6 +207,17 @@ function issueToolIds(issues: ToolOutlineIssue[]): Set<string> {
     }
   }
   return ids;
+}
+
+function isBoundsWarning(issue: ToolOutlineIssue): boolean {
+  return issue.kind === "out-of-bin" || issue.kind === "under-lip";
+}
+
+function issuePrimaryToolId(issue: ToolOutlineIssue): string {
+  if (issue.kind === "overlap") {
+    return issue.aId;
+  }
+  return issue.toolId;
 }
 
 export function InsertWorkspace({
@@ -297,16 +322,30 @@ export function InsertWorkspace({
     () => findTraceOutlineIssues(photoTools),
     [photoTools],
   );
-  const layoutIssues = useMemo(
-    () => findLayoutOutlineIssues(layoutTools),
-    [layoutTools],
-  );
   const traceIssueIds = useMemo(
     () => issueToolIds(traceIssues),
     [traceIssues],
   );
-  const layoutIssueIds = useMemo(
-    () => issueToolIds(layoutIssues),
+  const layoutIssues = useMemo(() => {
+    const collisions = findLayoutOutlineIssues(layoutTools);
+    if (!bin || bin.kind !== "binShell" || outer.widthMm <= 0) {
+      return collisions;
+    }
+    const lipInset =
+      bin.lipDesign === "default" ? stackingLipTaperWidthMm() : 0;
+    return [
+      ...collisions,
+      ...findLayoutBoundsIssues(layoutTools, outer, lipInset),
+    ];
+  }, [layoutTools, bin, outer]);
+  const layoutCollisionIds = useMemo(
+    () =>
+      issueToolIds(layoutIssues.filter((issue) => !isBoundsWarning(issue))),
+    [layoutIssues],
+  );
+  const layoutWarnIds = useMemo(
+    () =>
+      issueToolIds(layoutIssues.filter((issue) => isBoundsWarning(issue))),
     [layoutIssues],
   );
 
@@ -1387,11 +1426,7 @@ export function InsertWorkspace({
                             type="button"
                             className="issue-link"
                             onClick={() =>
-                              focusToolEdit(
-                                issue.kind === "self-intersection"
-                                  ? issue.toolId
-                                  : issue.aId,
-                              )
+                              focusToolEdit(issuePrimaryToolId(issue))
                             }
                           >
                             {outlineIssueMessage(issue, "trace")}
@@ -1606,6 +1641,23 @@ export function InsertWorkspace({
                 </span>
               </label>
             ) : null}
+            <span className="field-label">Lip Design</span>
+            <div className="mode-switch" role="radiogroup" aria-label="Lip Design">
+              {LIP_DESIGNS.map((design) => (
+                <button
+                  key={design}
+                  type="button"
+                  role="radio"
+                  aria-checked={(bin.lipDesign ?? "default") === design}
+                  className={
+                    (bin.lipDesign ?? "default") === design ? "active" : undefined
+                  }
+                  onClick={() => dispatch(setInsertLipDesignCommand(design))}
+                >
+                  {design === "default" ? "Default" : "None"}
+                </button>
+              ))}
+            </div>
             <span className="field-label">Trace offset</span>
             <div className="mode-switch trace-offset" role="radiogroup" aria-label="Trace offset">
               {TRACE_OFFSET_LEVELS.map((level) => (
@@ -1630,16 +1682,15 @@ export function InsertWorkspace({
             {layoutIssues.length > 0 ? (
               <ul className="layout-issues">
                 {layoutIssues.map((issue, index) => (
-                  <li key={`${issue.kind}-${index}`}>
+                  <li
+                    key={`${issue.kind}-${index}`}
+                    className={isBoundsWarning(issue) ? "is-warn" : undefined}
+                  >
                     <button
                       type="button"
                       className="issue-link"
                       onClick={() =>
-                        setSelectedToolId(
-                          issue.kind === "self-intersection"
-                            ? issue.toolId
-                            : issue.aId,
-                        )
+                        setSelectedToolId(issuePrimaryToolId(issue))
                       }
                     >
                       {outlineIssueMessage(issue, "layout")}
@@ -1686,7 +1737,8 @@ export function InsertWorkspace({
                   key={tool.id}
                   className={[
                     tool.id === selectedToolId ? "is-selected" : undefined,
-                    layoutIssueIds.has(tool.id) ? "has-issue" : undefined,
+                    layoutCollisionIds.has(tool.id) ? "has-issue" : undefined,
+                    layoutWarnIds.has(tool.id) ? "has-warn" : undefined,
                   ]
                     .filter(Boolean)
                     .join(" ") || undefined}
@@ -1831,7 +1883,10 @@ export function InsertWorkspace({
             {layoutIssues.length > 0 ? (
               <ul className="layout-issues">
                 {layoutIssues.map((issue, index) => (
-                  <li key={`${issue.kind}-${index}`}>
+                  <li
+                    key={`${issue.kind}-${index}`}
+                    className={isBoundsWarning(issue) ? "is-warn" : undefined}
+                  >
                     {outlineIssueMessage(issue, "layout")}
                   </li>
                 ))}
@@ -1884,9 +1939,13 @@ export function InsertWorkspace({
               depthMm={outer.depthMm}
               unitsX={bin.unitsX}
               unitsY={bin.unitsY}
+              lipInsetMm={
+                bin.lipDesign === "default" ? stackingLipTaperWidthMm() : 0
+              }
               tools={layoutTools}
               selectedToolId={selectedToolId}
-              issueToolIds={layoutIssueIds}
+              issueToolIds={layoutCollisionIds}
+              warnToolIds={layoutWarnIds}
               drawing={drawingNotch}
               previewOutline={notchPreview}
               handles={notchHandles}

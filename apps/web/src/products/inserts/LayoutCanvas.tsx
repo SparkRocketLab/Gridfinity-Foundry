@@ -15,6 +15,8 @@ const NOTCH_FILL = "#d8dbe0";
 const NOTCH_STROKE = "#d06a32";
 const ISSUE_FILL = "rgba(194,59,42,0.18)";
 const ISSUE_STROKE = "#c23b2a";
+const WARN_FILL = "rgba(212,160,24,0.22)";
+const WARN_STROKE = "#c49214";
 
 type LayoutHandle = { id: string; point: Vec2 };
 
@@ -23,9 +25,12 @@ type LayoutCanvasProps = {
   depthMm: number;
   unitsX: number;
   unitsY: number;
+  /** Inset (mm) from the outer footprint for the stacking-lip inner edge. */
+  lipInsetMm?: number;
   tools: Tool[];
   selectedToolId: string | null;
   issueToolIds?: ReadonlySet<string>;
+  warnToolIds?: ReadonlySet<string>;
   drawing?: boolean;
   previewOutline?: Vec2[] | null;
   handles?: LayoutHandle[];
@@ -158,9 +163,11 @@ export function LayoutCanvas({
   depthMm,
   unitsX,
   unitsY,
+  lipInsetMm = 0,
   tools,
   selectedToolId,
   issueToolIds,
+  warnToolIds,
   drawing = false,
   previewOutline,
   handles = [],
@@ -220,6 +227,32 @@ export function LayoutCanvas({
     ctx.setLineDash([5, 3.5]);
     ctx.fillRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
     ctx.strokeRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
+    if (lipInsetMm > 0.05) {
+      const lipOrigin = worldToCanvas(
+        { x: lipInsetMm, y: lipInsetMm },
+        widthMm,
+        depthMm,
+        w,
+        h,
+        PAD,
+      );
+      const lipFar = worldToCanvas(
+        { x: widthMm - lipInsetMm, y: depthMm - lipInsetMm },
+        widthMm,
+        depthMm,
+        w,
+        h,
+        PAD,
+      );
+      ctx.strokeStyle = "rgba(80,88,98,0.55)";
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(
+        lipOrigin.x,
+        lipFar.y,
+        lipFar.x - lipOrigin.x,
+        lipOrigin.y - lipFar.y,
+      );
+    }
     ctx.setLineDash([]);
 
     ctx.strokeStyle = "rgba(80,88,98,0.28)";
@@ -256,15 +289,16 @@ export function LayoutCanvas({
     const drawTool = (tool: Tool) => {
       const selected = tool.id === selectedToolId;
       const issue = issueToolIds?.has(tool.id) ?? false;
+      const warn = !issue && (warnToolIds?.has(tool.id) ?? false);
       const notch = isBuiltinShape(tool);
       for (const ring of toolCanvasRing(tool, widthMm, depthMm, w, h)) {
         if (notch) {
           strokeRing(
             ctx,
             ring,
-            NOTCH_FILL,
-            issue ? ISSUE_STROKE : NOTCH_STROKE,
-            selected || issue ? 1.25 : 1,
+            warn ? WARN_FILL : NOTCH_FILL,
+            issue ? ISSUE_STROKE : warn ? WARN_STROKE : NOTCH_STROKE,
+            selected || issue || warn ? 1.25 : 1,
             true,
           );
           continue;
@@ -272,9 +306,15 @@ export function LayoutCanvas({
         strokeRing(
           ctx,
           ring,
-          issue ? ISSUE_FILL : selected ? TOOL_SELECTED_FILL : TOOL_FILL,
-          issue ? ISSUE_STROKE : TOOL_STROKE,
-          selected || issue ? 1.25 : 1,
+          issue
+            ? ISSUE_FILL
+            : warn
+              ? WARN_FILL
+              : selected
+                ? TOOL_SELECTED_FILL
+                : TOOL_FILL,
+          issue ? ISSUE_STROKE : warn ? WARN_STROKE : TOOL_STROKE,
+          selected || issue || warn ? 1.25 : 1,
         );
       }
     };
@@ -316,9 +356,11 @@ export function LayoutCanvas({
     depthMm,
     unitsX,
     unitsY,
+    lipInsetMm,
     tools,
     selectedToolId,
     issueToolIds,
+    warnToolIds,
     previewOutline,
     handles,
   ]);

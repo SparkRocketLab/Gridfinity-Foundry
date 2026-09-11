@@ -1156,6 +1156,15 @@ button:disabled {
   background: rgba(194, 59, 42, 0.08);
 }
 
+.tool-list li.has-warn {
+  border-color: #c49214;
+}
+
+.tool-list li.has-warn.is-selected {
+  border-color: #c49214;
+  background: rgba(212, 160, 24, 0.12);
+}
+
 .layout-issues {
   list-style: none;
   margin: 0.75rem 0 0;
@@ -1170,6 +1179,11 @@ button:disabled {
   color: var(--danger);
   font-size: 0.9rem;
   line-height: 1.35;
+}
+
+.layout-issues li.is-warn,
+.layout-issues li.is-warn .issue-link {
+  color: #9a7010;
 }
 
 .issue-link {

@@ -1,5 +1,9 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 1 as const;
+export const DOCUMENT_SCHEMA_VERSION = 2 as const;
+
+/** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
+export const LIP_DESIGNS = ["default", "none"] as const;
+export type LipDesign = (typeof LIP_DESIGNS)[number];
 
 export type Vec2 = { x: number; y: number };
 
@@ -139,7 +143,8 @@ export type Feature =
       unitsY: number;
       heightUnits: number;
       wallThicknessMm: number;
-      stackingLip: boolean;
+      /** Rim lip on the cutout tray. `"none"` keeps a flat top. */
+      lipDesign: LipDesign;
       magnets: boolean;
       /** Solid floor between the pocket and the Gridfinity socket (mm). */
       pocketOffsetMm?: number;

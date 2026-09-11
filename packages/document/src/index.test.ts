@@ -8,7 +8,7 @@ import {
 } from "./index.js";
 
 describe("createEmptyDocument", () => {
-  it("creates a v1 document with depth-ready collections", () => {
+  it("creates a document with depth-ready collections", () => {
     const doc = createEmptyDocument({ title: "Demo" });
     expect(doc.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
     expect(doc.meta.title).toBe("Demo");
@@ -49,5 +49,32 @@ describe("migrateDocument", () => {
   it("accepts current schema documents", () => {
     const doc = createEmptyDocument();
     expect(migrateDocument(doc).id).toBe(doc.id);
+  });
+
+  it("migrates v1 binShell stackingLip to lipDesign none", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 1,
+      features: [
+        {
+          id: "insert-bin",
+          kind: "binShell",
+          unitsX: 2,
+          unitsY: 2,
+          heightUnits: 4,
+          wallThicknessMm: 1,
+          stackingLip: true,
+          magnets: false,
+          pocketOffsetMm: 0,
+        },
+      ],
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(migrated.features[0]).toMatchObject({
+      kind: "binShell",
+      lipDesign: "none",
+    });
+    expect(migrated.features[0]).not.toHaveProperty("stackingLip");
   });
 });

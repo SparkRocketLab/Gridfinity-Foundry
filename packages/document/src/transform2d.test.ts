@@ -17,6 +17,7 @@ import {
   findToolOutlineIssues,
   findTraceOutlineIssues,
   findLayoutOutlineIssues,
+  findLayoutBoundsIssues,
   removeOutlinePoint,
   signedArea,
   toolInWorldSpace,
@@ -300,6 +301,51 @@ describe("findLayoutOutlineIssues", () => {
     notch.name = "Finger notch";
     notch.builtinShape = "fingerNotch";
     expect(findLayoutOutlineIssues([tool, notch])).toEqual([]);
+  });
+});
+
+describe("findLayoutBoundsIssues", () => {
+  it("flags tools outside the bin footprint", () => {
+    const tool = squareTool("world", [
+      { x: 40, y: 0 },
+      { x: 60, y: 0 },
+      { x: 60, y: 12 },
+      { x: 40, y: 12 },
+    ]);
+    tool.id = "tool";
+    tool.name = "Wrench";
+    expect(
+      findLayoutBoundsIssues([tool], { widthMm: 41.5, depthMm: 41.5 }, 0),
+    ).toEqual([{ kind: "out-of-bin", toolId: "tool", name: "Wrench" }]);
+  });
+
+  it("flags tools under the stacking lip inset", () => {
+    const tool = squareTool("world", [
+      { x: 0, y: 5 },
+      { x: 20, y: 5 },
+      { x: 20, y: 15 },
+      { x: 0, y: 15 },
+    ]);
+    tool.id = "tool";
+    tool.name = "Wrench";
+    expect(
+      findLayoutBoundsIssues([tool], { widthMm: 41.5, depthMm: 41.5 }, 2.6),
+    ).toEqual([{ kind: "under-lip", toolId: "tool", name: "Wrench" }]);
+  });
+
+  it("ignores finger notches that cross the rim", () => {
+    const notch = squareTool("world", [
+      { x: -2, y: 10 },
+      { x: 20, y: 10 },
+      { x: 20, y: 18 },
+      { x: -2, y: 18 },
+    ]);
+    notch.id = "notch";
+    notch.name = "Finger notch";
+    notch.builtinShape = "fingerNotch";
+    expect(
+      findLayoutBoundsIssues([notch], { widthMm: 41.5, depthMm: 41.5 }, 2.6),
+    ).toEqual([]);
   });
 });
 

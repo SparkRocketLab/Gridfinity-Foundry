@@ -6,6 +6,7 @@ import {
   fingerNotchPoints,
   footprintMm,
   heightMm,
+  stackingLipProfileLevelsMm,
 } from "@gridfinity-studio/gridfinity";
 import {
   draw,
@@ -18,6 +19,7 @@ import type { BuiltMesh } from "../baseplate/meshBuilder.js";
 import type { InsertMeshParams } from "./buildInsertMesh.js";
 import { asSolid } from "../opencascade/solid.js";
 import { stepBytesFromShape, tessellateShape } from "./tessellate.js";
+import { cavityTopZForLip } from "./stackingLip.js";
 
 export type InsertSolidResult = {
   mesh: BuiltMesh;
@@ -143,6 +145,64 @@ function trayBody(params: InsertMeshParams, topZ: number): Shape3D {
   return body;
 }
 
+function lipSection(
+  widthMm: number,
+  depthMm: number,
+  radius: number,
+  insetMm: number,
+  zMm: number,
+) {
+  const inset = Math.max(0, insetMm);
+  const w = Math.max(widthMm - 2 * inset, widthMm * 0.15);
+  const d = Math.max(depthMm - 2 * inset, depthMm * 0.15);
+  const r = Math.max(radius - inset, 0.1);
+  return drawRoundedRectangle(w, d, r)
+    .translate(widthMm / 2, depthMm / 2)
+    .sketchOnPlane("XY", zMm);
+}
+
+function stackingLipSolid(
+  widthMm: number,
+  depthMm: number,
+  radius: number,
+  lipBaseZ: number,
+): Shape3D {
+  const overlap = GRIDFINITY.stackingLipOverlapMm;
+  const baseZ = lipBaseZ - overlap;
+  const peakZ = lipBaseZ + GRIDFINITY.stackingLipHeightMm;
+  const levels = stackingLipProfileLevelsMm();
+  const outerBottom = lipSection(widthMm, depthMm, radius, 0, baseZ);
+  const outerTop = lipSection(widthMm, depthMm, radius, 0, peakZ);
+  if (!("loftWith" in outerBottom) || typeof outerBottom.loftWith !== "function") {
+    throw new Error("OpenCascade sketch does not support loft");
+  }
+  const outer = asSolid(outerBottom.loftWith(outerTop as never, { ruled: true }));
+
+  const innerSketches = levels.map((level) => {
+    // Keep a hair of thickness at the peak so OCCT doesn't collapse the loft.
+    const inset = level.insetMm <= 1e-6 ? 0.05 : level.insetMm;
+    return lipSection(
+      widthMm,
+      depthMm,
+      radius,
+      inset,
+      lipBaseZ + level.zMm - (level.zMm <= 0 ? overlap : 0),
+    );
+  });
+  const [innerFirst, ...innerRest] = innerSketches;
+  if (
+    !innerFirst ||
+    !("loftWith" in innerFirst) ||
+    typeof innerFirst.loftWith !== "function"
+  ) {
+    throw new Error("OpenCascade sketch does not support loft");
+  }
+  const inner = asSolid(
+    innerFirst.loftWith(innerRest as never, { ruled: true }),
+  );
+  return asSolid(outer.cut(inner));
+}
+
 function cutSafe(
   body: Shape3D,
   tool: Shape3D,
@@ -168,6 +228,8 @@ export async function buildInsertSolid(
 ): Promise<InsertSolidResult> {
   const diagnostics: InsertSolidResult["diagnostics"] = [];
   const topZ = heightMm(params.heightUnits, params.profile);
+  const lipDesign = params.lipDesign ?? "none";
+  const cavityTopZ = cavityTopZForLip(topZ, lipDesign);
   const pocketOffsetMm = Math.max(
     0,
     params.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,
@@ -176,8 +238,33 @@ export async function buildInsertSolid(
     (params.tray ? GRIDFINITY.baseThicknessMm : 0) + pocketOffsetMm,
     params.magnets ? GRIDFINITY.magnetDepthMm + GRIDFINITY.magnetFloorMm : 0,
   );
-  const maxDepth = Math.max(0.4, topZ - floorMin);
-  let body = trayBody(params, topZ);
+  const maxDepth = Math.max(0.4, cavityTopZ - floorMin);
+  let body = trayBody(params, cavityTopZ);
+
+  if (lipDesign === "default") {
+    const outer = footprintMm(params.unitsX, params.unitsY, params.profile);
+    const shrink = params.tray ? 0 : 0.8;
+    const widthMm = outer.widthMm - shrink;
+    const depthMm = outer.depthMm - shrink;
+    const radius = Math.min(
+      GRIDFINITY.socketCornerRadiusMm,
+      widthMm / 4,
+      depthMm / 4,
+    );
+    try {
+      body = asSolid(
+        body.fuse(stackingLipSolid(widthMm, depthMm, radius, cavityTopZ)),
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Skipped stacking lip: ${error.message}`
+            : "Skipped stacking lip",
+        severity: "warning",
+      });
+    }
+  }
 
   const pockets = params.pockets.filter((p) => p.points.length >= 3);
   const layoutPockets = pockets.filter((p) => p.role !== "fingerNotch");
@@ -188,7 +275,7 @@ export async function buildInsertSolid(
     try {
       body = cutSafe(
         body,
-        prismFromRing(pocket.points, topZ + 1, depth + 1),
+        prismFromRing(pocket.points, cavityTopZ + 1, depth + 1),
         diagnostics,
         `pocket ${index + 1}`,
       );
@@ -214,7 +301,12 @@ export async function buildInsertSolid(
     }
     const depth = Math.min(Math.max(notch.depthMm, 0.4), maxDepth);
     try {
-      body = cutSafe(body, notchCutter(slot, depth, topZ), diagnostics, `finger notch ${index + 1}`);
+      body = cutSafe(
+        body,
+        notchCutter(slot, depth, cavityTopZ),
+        diagnostics,
+        `finger notch ${index + 1}`,
+      );
     } catch (error) {
       diagnostics.push({
         message:

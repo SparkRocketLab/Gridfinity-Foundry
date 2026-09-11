@@ -726,7 +726,9 @@ export type ToolOutlineIssue =
       bId: string;
       aName: string;
       bName: string;
-    };
+    }
+  | { kind: "out-of-bin"; toolId: string; name: string }
+  | { kind: "under-lip"; toolId: string; name: string };
 
 export function worldOffsetRings(tool: Tool): Vec2[][] {
   const clearance = tool.clearanceMm ?? 0;
@@ -817,6 +819,50 @@ export function findLayoutOutlineIssues(tools: Tool[]): ToolOutlineIssue[] {
     })),
     false,
   );
+}
+
+/**
+ * Tools whose offset outline sits outside the bin footprint or under the
+ * stacking-lip inset. Finger notches are ignored (they may cross the rim).
+ */
+export function findLayoutBoundsIssues(
+  tools: Tool[],
+  outer: { widthMm: number; depthMm: number },
+  usableInsetMm: number,
+): ToolOutlineIssue[] {
+  const eps = 1e-4;
+  const inset = Math.max(0, usableInsetMm);
+  const issues: ToolOutlineIssue[] = [];
+  for (const tool of tools) {
+    if (tool.builtinShape != null) {
+      continue;
+    }
+    const box = toolOutlineBounds(
+      tool.outlines,
+      tool.transform,
+      tool.clearanceMm ?? 0,
+    );
+    const outside =
+      box.minX < -eps ||
+      box.minY < -eps ||
+      box.maxX > outer.widthMm + eps ||
+      box.maxY > outer.depthMm + eps;
+    if (outside) {
+      issues.push({ kind: "out-of-bin", toolId: tool.id, name: tool.name });
+      continue;
+    }
+    if (inset > eps) {
+      const underLip =
+        box.minX < inset - eps ||
+        box.minY < inset - eps ||
+        box.maxX > outer.widthMm - inset + eps ||
+        box.maxY > outer.depthMm - inset + eps;
+      if (underLip) {
+        issues.push({ kind: "under-lip", toolId: tool.id, name: tool.name });
+      }
+    }
+  }
+  return issues;
 }
 
 export function findToolOutlineIssues(tools: Tool[]): ToolOutlineIssue[] {

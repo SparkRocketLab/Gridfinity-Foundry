@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyDocument, identityTransform2D, toolOutlineBounds } from "@gridfinity-studio/document";
-import { footprintMm } from "@gridfinity-studio/gridfinity";
+import { footprintMm, stackingLipTaperWidthMm } from "@gridfinity-studio/gridfinity";
 import {
   DocumentSession,
   configureBaseplateCommand,
@@ -18,6 +18,7 @@ import {
   setInsertCustomGridSizeCommand,
   setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
+  setInsertLipDesignCommand,
   addInsertShapeCommand,
   setTraceOffsetCommand,
   setToolTransformCommand,
@@ -234,6 +235,105 @@ describe("prepareInsertLayoutCommand", () => {
         (f) => f.kind === "cavitySubtract" && f.toolId === "t1",
       ),
     ).toBe(true);
+  });
+});
+
+describe("insert lip design layout", () => {
+  it("keeps auto-placed tools inside the lip inset", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 28, y: 0 },
+              { x: 28, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "layout",
+        clearanceMm: 0,
+        wallThicknessMm: 1,
+      }),
+    );
+    session.dispatch(setInsertLipDesignCommand("default"));
+    const bin = session.Document.features.find((f) => f.kind === "binShell");
+    expect(bin).toMatchObject({ kind: "binShell", lipDesign: "default" });
+    if (!bin || bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    const lip = stackingLipTaperWidthMm();
+    const outer = footprintMm(bin.unitsX, bin.unitsY);
+    const tool = session.Document.tools[0]!;
+    const box = toolOutlineBounds(tool.outlines, tool.transform, 0);
+    expect(box.minX).toBeGreaterThanOrEqual(lip - 1e-6);
+    expect(box.minY).toBeGreaterThanOrEqual(lip - 1e-6);
+    expect(box.maxX).toBeLessThanOrEqual(outer.widthMm - lip + 1e-6);
+    expect(box.maxY).toBeLessThanOrEqual(outer.depthMm - lip + 1e-6);
+    expect((box.minX + box.maxX) / 2).toBeCloseTo(outer.widthMm / 2, 0);
+    expect((box.minY + box.maxY) / 2).toBeCloseTo(outer.depthMm / 2, 0);
+  });
+
+  it("autosizes with lip inset so a near-full cell needs a larger grid", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 36, y: 0 },
+              { x: 36, y: 20 },
+              { x: 0, y: 20 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(
+      prepareInsertLayoutCommand({
+        arrangementId: "layout",
+        clearanceMm: 0,
+        wallThicknessMm: 1,
+      }),
+    );
+    // Force no-lip packing first, then enable lip (re-packs).
+    session.dispatch(setInsertLipDesignCommand("none"));
+    const before = session.Document.features.find((f) => f.kind === "binShell");
+    session.dispatch(setInsertLipDesignCommand("default"));
+    const after = session.Document.features.find((f) => f.kind === "binShell");
+    expect(after?.kind).toBe("binShell");
+    if (!before || before.kind !== "binShell" || !after || after.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    expect(after.unitsX * after.unitsY).toBeGreaterThanOrEqual(
+      before.unitsX * before.unitsY,
+    );
+    const lip = stackingLipTaperWidthMm();
+    const outer = footprintMm(after.unitsX, after.unitsY);
+    const box = toolOutlineBounds(
+      session.Document.tools[0]!.outlines,
+      session.Document.tools[0]!.transform,
+      0,
+    );
+    expect(box.minX).toBeGreaterThanOrEqual(lip - 1e-6);
+    expect(box.maxX).toBeLessThanOrEqual(outer.widthMm - lip + 1e-6);
   });
 });
 

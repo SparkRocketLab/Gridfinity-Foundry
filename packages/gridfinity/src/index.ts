@@ -16,6 +16,8 @@ export {
   socketTaperWidthMm,
   socketVerticalMm,
   spacersFromBias,
+  stackingLipProfileLevelsMm,
+  stackingLipTaperWidthMm,
   unitsFromDrawerMm,
 } from "./math.js";
 export type { BaseplateSpacersMm, DrawerFitResult } from "./math.js";
