@@ -105,6 +105,10 @@ import {
   mmToDisplay,
 } from "../../units";
 import { InsertPreview } from "./InsertPreview";
+import {
+  DEFAULT_BIN_COLOR,
+  DEFAULT_INSERT_COLOR,
+} from "./colorInsertMeshes";
 import { LayoutCanvas } from "./LayoutCanvas";
 import { PhotoCanvas, type PhotoAction } from "./PhotoCanvas";
 import { PhotoUploadGate } from "./PhotoUploadGate";
@@ -232,6 +236,8 @@ export function InsertWorkspace({
   const [drawPreview, setDrawPreview] = useState<{ a: Vec2; b: Vec2 } | null>(
     null,
   );
+  const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
+  const [insertColor, setInsertColor] = useState(DEFAULT_INSERT_COLOR);
   const [notchDraft, setNotchDraft] = useState<{
     diameterMm: number;
     depthMm: number;
@@ -1803,6 +1809,24 @@ export function InsertWorkspace({
               Orbit the insert to inspect cutouts. Export STL or STEP from the
               top bar.
             </p>
+            <label className="field color-field">
+              <span>Bin color</span>
+              <input
+                type="color"
+                value={binColor}
+                aria-label="Bin color"
+                onChange={(e) => setBinColor(e.target.value)}
+              />
+            </label>
+            <label className="field color-field">
+              <span>Insert color</span>
+              <input
+                type="color"
+                value={insertColor}
+                aria-label="Insert color"
+                onChange={(e) => setInsertColor(e.target.value)}
+              />
+            </label>
             {busy ? <p className="hint">Updating mesh…</p> : null}
             {layoutIssues.length > 0 ? (
               <ul className="layout-issues">
@@ -1927,7 +1951,11 @@ export function InsertWorkspace({
         ) : null}
         {mode === "preview" ? (
           <div className="canvas-stage">
-            <InsertPreview meshes={evaluation?.meshPreview ?? []} />
+            <InsertPreview
+              meshes={evaluation?.meshPreview ?? []}
+              binColor={binColor}
+              insertColor={insertColor}
+            />
           </div>
         ) : null}
       </main>

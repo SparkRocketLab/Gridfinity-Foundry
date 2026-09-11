@@ -13,6 +13,7 @@ import {
   type ViewId,
 } from "./viewportViews";
 import { MM_PER_INCH } from "../units";
+import { DEFAULT_BASEPLATE_COLOR, darkenHex } from "./meshColors";
 
 function ViewportGrid() {
   const geometry = useMemo(() => {
@@ -45,6 +46,9 @@ function ViewportGrid() {
 }
 
 function PreviewMesh({ mesh }: { mesh: MeshPreview }) {
+  const fillColor = mesh.color ?? DEFAULT_BASEPLATE_COLOR;
+  const edgeColor = darkenHex(fillColor, 0.52);
+
   const geom = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
@@ -66,17 +70,41 @@ function PreviewMesh({ mesh }: { mesh: MeshPreview }) {
     return geometry;
   }, [mesh]);
 
-  useLayoutEffect(() => () => geom.dispose(), [geom]);
+  const edges = useMemo(
+    () => new THREE.EdgesGeometry(geom, 22),
+    [geom],
+  );
+
+  useLayoutEffect(
+    () => () => {
+      geom.dispose();
+      edges.dispose();
+    },
+    [geom, edges],
+  );
 
   return (
-    <mesh geometry={geom}>
-      <meshStandardMaterial
-        color="#d4a574"
-        metalness={0.08}
-        roughness={0.62}
-        side={THREE.DoubleSide}
-      />
-    </mesh>
+    <group>
+      <mesh geometry={geom}>
+        <meshStandardMaterial
+          color={fillColor}
+          metalness={0.08}
+          roughness={0.62}
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={1}
+          polygonOffsetUnits={1}
+        />
+      </mesh>
+      <lineSegments geometry={edges} renderOrder={1}>
+        <lineBasicMaterial
+          color={edgeColor}
+          toneMapped={false}
+          depthTest
+          transparent={false}
+        />
+      </lineSegments>
+    </group>
   );
 }
 

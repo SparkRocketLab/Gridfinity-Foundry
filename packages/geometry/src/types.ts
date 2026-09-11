@@ -9,6 +9,8 @@ export type MeshPreview = {
   /** Human-readable label for filenames and UI. */
   label?: string;
   role?: "baseplate-segment" | "peanut" | "insert";
+  /** Optional viewport hex color (preview only; ignored by exporters). */
+  color?: string;
 };
 
 /** B-rep export payload from the OpenCascade kernel. */

@@ -26,6 +26,7 @@ import {
 } from "@gridfinity-studio/geometry";
 import { createStudioGeometryKernel } from "../../geometry/createKernel";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
+import { DEFAULT_BASEPLATE_COLOR } from "../../geometry/meshColors";
 import {
   displayToMm,
   lengthBound,
@@ -118,6 +119,7 @@ export function BaseplateWorkspace({
   const [widthSpacers, setWidthSpacers] = useState(false);
   const [depthSpacers, setDepthSpacers] = useState(false);
   const [plateStyle, setPlateStyle] = useState<PlateStyle>("lightweight");
+  const [plateColor, setPlateColor] = useState(DEFAULT_BASEPLATE_COLOR);
   const [interconnects, setInterconnects] = useState(false);
   const [splitToBuildPlate, setSplitToBuildPlate] = useState(false);
   const [buildPlateWidth, setBuildPlateWidth] = useState(DEFAULT_BUILD_PLATE_MM);
@@ -136,6 +138,15 @@ export function BaseplateWorkspace({
   const solidJobRef = useRef<Promise<EvaluationResult> | null>(null);
 
   const unit = lengthLabel(lengthUnit);
+
+  const previewMeshes = useMemo(
+    () =>
+      (evaluation?.meshPreview ?? []).map((mesh) => ({
+        ...mesh,
+        color: plateColor,
+      })),
+    [evaluation?.meshPreview, plateColor],
+  );
 
   const drawerFit = useMemo(
     () =>
@@ -527,6 +538,15 @@ export function BaseplateWorkspace({
             </select>
           </span>
         </label>
+        <label className="field color-field">
+          <span>Plate color</span>
+          <input
+            type="color"
+            value={plateColor}
+            aria-label="Plate color"
+            onChange={(e) => setPlateColor(e.target.value)}
+          />
+        </label>
         <section>
           <h2>Grid</h2>
           <label className="field toggle">
@@ -787,7 +807,7 @@ export function BaseplateWorkspace({
 
       <main className="stage">
         <BaseplateViewport
-          meshes={evaluation?.meshPreview ?? []}
+          meshes={previewMeshes}
           generating={busy && !evaluation?.meshPreview.length}
         />
       </main>
