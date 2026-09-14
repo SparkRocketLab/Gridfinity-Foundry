@@ -1,5 +1,9 @@
 import earcut from "earcut";
 import { MeshBuilder, type Vec3 } from "../baseplate/meshBuilder.js";
+import {
+  lipSideForEdge,
+  type LipSides,
+} from "./lipSides.js";
 
 export function addPolygonFace(
   mb: MeshBuilder,
@@ -57,6 +61,40 @@ export function addVerticalWalls(
   for (let i = 0; i < n; i += 1) {
     const a = ring[i]!;
     const b = ring[(i + 1) % n]!;
+    const lowerA: Vec3 = { x: a.x, y: a.y, z: z0 };
+    const lowerB: Vec3 = { x: b.x, y: b.y, z: z0 };
+    const upperB: Vec3 = { x: b.x, y: b.y, z: z1 };
+    const upperA: Vec3 = { x: a.x, y: a.y, z: z1 };
+    if (inward) {
+      mb.addQuad(lowerA, upperA, upperB, lowerB);
+    } else {
+      mb.addQuad(lowerA, lowerB, upperB, upperA);
+    }
+  }
+}
+
+/** Like `addVerticalWalls`, but only for edges on enabled lip sides. */
+export function addVerticalWallsOnSides(
+  mb: MeshBuilder,
+  ring: Array<{ x: number; y: number }>,
+  z0: number,
+  z1: number,
+  widthMm: number,
+  depthMm: number,
+  sides: LipSides,
+  inward = false,
+): void {
+  const n = ring.length;
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-9) {
+      continue;
+    }
+    const side = lipSideForEdge(a.x, a.y, b.x, b.y, widthMm, depthMm);
+    if (!sides[side]) {
+      continue;
+    }
     const lowerA: Vec3 = { x: a.x, y: a.y, z: z0 };
     const lowerB: Vec3 = { x: b.x, y: b.y, z: z0 };
     const upperB: Vec3 = { x: b.x, y: b.y, z: z1 };

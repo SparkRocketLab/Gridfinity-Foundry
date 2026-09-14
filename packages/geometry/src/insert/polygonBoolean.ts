@@ -65,3 +65,15 @@ export function differenceRings(ring: Vec2[], cutters: Vec2[][]): Vec2[][] {
     return [ring];
   }
 }
+
+export function intersectRings(ring: Vec2[], clip: Vec2[]): Vec2[][] {
+  if (ring.length < 3 || clip.length < 3) {
+    return [];
+  }
+  try {
+    const result = polygonClipping.intersection(toGeom(ring), toGeom(clip));
+    return fromGeom(result);
+  } catch {
+    return [];
+  }
+}

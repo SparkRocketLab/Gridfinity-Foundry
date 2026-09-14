@@ -122,6 +122,59 @@ export class MeshBuilder {
     }
   }
 
+  /**
+   * Loft only the perimeter edges whose midpoints fall on enabled sides
+   * of the outer footprint (`widthMm` × `depthMm`).
+   */
+  addLoftClosedOnSides(
+    lower: Vec3[],
+    upper: Vec3[],
+    widthMm: number,
+    depthMm: number,
+    sides: {
+      west: boolean;
+      east: boolean;
+      south: boolean;
+      north: boolean;
+    },
+    inwardNormal = false,
+  ): void {
+    if (lower.length !== upper.length || lower.length < 3) {
+      throw new Error("Loft rings must have matching length >= 3");
+    }
+    const n = lower.length;
+    for (let i = 0; i < n; i += 1) {
+      const j = (i + 1) % n;
+      const a = lower[i]!;
+      const b = lower[j]!;
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-9) {
+        continue;
+      }
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const side =
+        dx >= dy
+          ? midY < depthMm * 0.5
+            ? "south"
+            : "north"
+          : midX < widthMm * 0.5
+            ? "west"
+            : "east";
+      if (!sides[side]) {
+        continue;
+      }
+      const c = upper[j]!;
+      const d = upper[i]!;
+      if (inwardNormal) {
+        this.addQuad(a, d, c, b);
+      } else {
+        this.addQuad(a, b, c, d);
+      }
+    }
+  }
+
   /** Fan-cap a closed polyline at constant normal hint via first triangle orientation. */
   addPolygonCap(ring: Vec3[], upward: boolean): void {
     if (ring.length < 3) {
@@ -157,28 +210,49 @@ export function roundedRectRing(
   z: number,
   segmentsPerCorner = 4,
 ): Vec3[] {
+  const r = Math.max(0, Math.min(radius, width / 2, depth / 2));
+  return rectRingWithCornerRadii(
+    cx,
+    cy,
+    width,
+    depth,
+    { ne: r, nw: r, sw: r, se: r },
+    z,
+    segmentsPerCorner,
+  );
+}
+
+/** Rectangle ring with independent corner radii (0 = square corner). */
+export function rectRingWithCornerRadii(
+  cx: number,
+  cy: number,
+  width: number,
+  depth: number,
+  radii: { ne: number; nw: number; sw: number; se: number },
+  z: number,
+  segmentsPerCorner = 4,
+): Vec3[] {
   const hw = width / 2;
   const hd = depth / 2;
-  const r = Math.max(0, Math.min(radius, hw, hd));
-  const points: Vec3[] = [];
-
-  const corners: Array<{
-    ox: number;
-    oy: number;
-    start: number;
-  }> = [
-    { ox: hw - r, oy: hd - r, start: 0 },
-    { ox: -(hw - r), oy: hd - r, start: Math.PI / 2 },
-    { ox: -(hw - r), oy: -(hd - r), start: Math.PI },
-    { ox: hw - r, oy: -(hd - r), start: (3 * Math.PI) / 2 },
+  const clampR = (radius: number) => Math.max(0, Math.min(radius, hw, hd));
+  const ne = clampR(radii.ne);
+  const nw = clampR(radii.nw);
+  const sw = clampR(radii.sw);
+  const se = clampR(radii.se);
+  const corners: Array<{ ox: number; oy: number; r: number; start: number }> = [
+    { ox: hw - ne, oy: hd - ne, r: ne, start: 0 },
+    { ox: -(hw - nw), oy: hd - nw, r: nw, start: Math.PI / 2 },
+    { ox: -(hw - sw), oy: -(hd - sw), r: sw, start: Math.PI },
+    { ox: hw - se, oy: -(hd - se), r: se, start: (3 * Math.PI) / 2 },
   ];
 
+  const points: Vec3[] = [];
   for (const corner of corners) {
     for (let s = 0; s <= segmentsPerCorner; s += 1) {
       const t = corner.start + (s / segmentsPerCorner) * (Math.PI / 2);
       points.push({
-        x: cx + corner.ox + r * Math.cos(t),
-        y: cy + corner.oy + r * Math.sin(t),
+        x: cx + corner.ox + corner.r * Math.cos(t),
+        y: cy + corner.oy + corner.r * Math.sin(t),
         z,
       });
     }

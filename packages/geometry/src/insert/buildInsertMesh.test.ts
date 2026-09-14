@@ -48,6 +48,45 @@ describe("buildInsertMesh", () => {
     expect(maxZ - minZ).toBeCloseTo(heightMm(6), 0);
   });
 
+  it("hollows an empty tray into an open bin with wall and floor thickness", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 2,
+      pocketOffsetMm: 1.5,
+      lipDesign: "none",
+      pockets: [],
+    });
+    const topZ = heightMm(6);
+    const floorZ = 4.75 + 1.5;
+    let foundFloor = false;
+    let foundInnerWall = false;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (Math.abs(z - floorZ) < 0.2) {
+        foundFloor = true;
+      }
+      if (
+        Math.abs(z - topZ) > 0.5 &&
+        Math.abs(z - floorZ) > 0.5 &&
+        x > 2 &&
+        x < 40 &&
+        y > 2 &&
+        y < 40
+      ) {
+        foundInnerWall = true;
+      }
+    }
+    expect(foundFloor).toBe(true);
+    expect(foundInnerWall).toBe(true);
+  });
+
   it("adds pocket vertices below the top", () => {
     const mesh = buildInsertMesh({
       unitsX: 2,
@@ -648,5 +687,97 @@ describe("evaluateDocumentMeshes insert", () => {
     expect(maxZ).toBeCloseTo(topZ, 1);
     expect(nearLipBase).toBeGreaterThan(0);
     expect(nearPeak).toBeGreaterThan(0);
+  });
+
+  it("omits the stacking lip on disabled cut sides", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1,
+      lipDesign: "default",
+      lipSides: { west: true, east: false, south: true, north: true },
+      pockets: [],
+    });
+    const topZ = heightMm(6);
+    const lipBaseZ = topZ - 4.4;
+    const { widthMm, depthMm } = footprintMm(2, 1, DEFAULT_GRIDFINITY_PROFILE);
+    let maxZWest = -Infinity;
+    let maxZEast = -Infinity;
+    let lipAtCutCorner = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      // Stay off the corners so north/south lip ends do not count as an east lip.
+      if (y < 3.5 || y > depthMm - 3.5) {
+        continue;
+      }
+      if (x < 1.5) {
+        maxZWest = Math.max(maxZWest, z);
+      }
+      if (x > widthMm - 1.5) {
+        maxZEast = Math.max(maxZEast, z);
+      }
+    }
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      // North lip should reach the east cut face.
+      if (
+        z > lipBaseZ + 0.5 &&
+        x > widthMm - 0.4 &&
+        y > depthMm - 3 &&
+        y < depthMm + 0.1
+      ) {
+        lipAtCutCorner += 1;
+      }
+    }
+    expect(maxZWest).toBeCloseTo(topZ, 1);
+    expect(maxZEast).toBeLessThanOrEqual(lipBaseZ + 0.35);
+    expect(lipAtCutCorner).toBeGreaterThan(0);
+  });
+
+  it("uses square corners where the lip meets a cut side", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1,
+      lipDesign: "default",
+      lipSides: { west: true, east: false, south: true, north: true },
+      pockets: [],
+    });
+    const topZ = heightMm(6);
+    const { widthMm, depthMm } = footprintMm(2, 1, DEFAULT_GRIDFINITY_PROFILE);
+    let sharpNe = 0;
+    let diagonalLip = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (z < topZ - 5) {
+        continue;
+      }
+      if (Math.abs(x - widthMm) < 0.2 && Math.abs(y - depthMm) < 0.2) {
+        sharpNe += 1;
+      }
+      // Uniform-inset lip wrongly put the cut corner on the diagonal.
+      if (
+        Math.abs(x - (widthMm - 2.6)) < 0.3 &&
+        Math.abs(y - (depthMm - 2.6)) < 0.3
+      ) {
+        diagonalLip += 1;
+      }
+    }
+    expect(sharpNe).toBeGreaterThan(0);
+    expect(diagonalLip).toBe(0);
   });
 });

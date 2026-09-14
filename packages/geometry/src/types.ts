@@ -8,7 +8,7 @@ export type MeshPreview = {
   id?: string;
   /** Human-readable label for filenames and UI. */
   label?: string;
-  role?: "baseplate-segment" | "peanut" | "insert";
+  role?: "baseplate-segment" | "peanut" | "insert" | "bin";
   /** Optional viewport hex color (preview only; ignored by exporters). */
   color?: string;
 };

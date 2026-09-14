@@ -24,6 +24,11 @@ export { WorkerGeometryKernel, isEvaluationCancelled } from "./baseplate/workerK
 
 export { buildInsertMesh, pocketsFromDocument } from "./insert/buildInsertMesh.js";
 export type { InsertMeshParams, PocketRegion } from "./insert/buildInsertMesh.js";
+export {
+  ALL_LIP_SIDES,
+  lipSidesForSegment,
+} from "./insert/lipSides.js";
+export type { LipSides } from "./insert/lipSides.js";
 export { isOpenCascadeReady } from "./opencascade/runtime.js";
 
 import { BaseplateMeshKernel } from "./baseplate/kernel.js";

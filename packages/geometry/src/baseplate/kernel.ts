@@ -10,6 +10,8 @@ import {
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, pocketsFromDocument } from "../insert/buildInsertMesh.js";
+import { lipSidesForSegment } from "../insert/lipSides.js";
+import { pocketsForInsertSegment } from "../insert/splitInsertPockets.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { buildBaseplateMesh, type BaseplateMeshParams } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
@@ -371,25 +373,63 @@ export function evaluateDocumentMeshes(
         continue;
       }
       try {
-        const mesh = buildInsertMesh({
+        const plan = splitBaseplatePlan({
           unitsX: raw.unitsX,
           unitsY: raw.unitsY,
-          heightUnits: raw.heightUnits,
+          buildPlateWidthMm: raw.buildPlateWidthMm ?? 250,
+          buildPlateDepthMm: raw.buildPlateDepthMm ?? 250,
+          splitToBuildPlate: raw.splitToBuildPlate === true,
           profile: document.gridfinity,
-          magnets: false,
-          tray: true,
-          wallThicknessMm: raw.wallThicknessMm,
-          pocketOffsetMm: raw.pocketOffsetMm,
-          lipDesign: raw.lipDesign ?? "default",
-          pockets: pocketsFromDocument(document, raw),
         });
-        meshPreview.push(
-          toPreview(mesh, {
-            id: raw.id,
-            label: `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`,
-            role: "insert",
-          }),
-        );
+        const allPockets = pocketsFromDocument(document, raw);
+        for (const segment of plan.segments) {
+          const pockets = pocketsForInsertSegment(
+            allPockets,
+            segment,
+            document.gridfinity,
+          );
+          const mesh = buildInsertMesh({
+            unitsX: segment.unitsX,
+            unitsY: segment.unitsY,
+            heightUnits: raw.heightUnits,
+            profile: document.gridfinity,
+            magnets: raw.magnets === true,
+            screws: raw.screws === true,
+            labelSlot: raw.labelSlot === true,
+            frontSide: raw.frontSide ?? "south",
+            tray: true,
+            wallThicknessMm: raw.wallThicknessMm,
+            interiorWallThicknessMm: raw.interiorWallThicknessMm,
+            compartmentsX: raw.compartmentsX,
+            compartmentsY: raw.compartmentsY,
+            binStyle: raw.binStyle,
+            pocketOffsetMm: raw.pocketOffsetMm,
+            lipDesign: raw.lipDesign ?? "default",
+            lipSides: lipSidesForSegment(plan, segment),
+            pockets,
+          });
+          const origin = segmentAssemblyOriginMm(
+            plan,
+            segment,
+            document.gridfinity,
+          );
+          const multi = plan.segments.length > 1;
+          const isPlainBin =
+            pockets.length === 0 &&
+            document.tools.length === 0 &&
+            !document.features.some((f) => f.kind === "cavitySubtract");
+          meshPreview.push(
+            toPreview(translateMesh(mesh, origin.x, origin.y), {
+              id: multi ? `${raw.id}-${segment.id}` : raw.id,
+              label: multi
+                ? `bin-${segment.unitsX}x${segment.unitsY}-r${segment.tileRow}c${segment.tileCol}`
+                : isPlainBin
+                  ? `bin-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`
+                  : `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`,
+              role: isPlainBin ? "bin" : "insert",
+            }),
+          );
+        }
       } catch (error) {
         diagnostics.push({
           message:
@@ -549,61 +589,99 @@ async function appendOpenCascadeInserts(
     if (raw.kind !== "binShell") {
       continue;
     }
-    const label = `insert-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`;
-    const params = {
+    const plan = splitBaseplatePlan({
       unitsX: raw.unitsX,
       unitsY: raw.unitsY,
-      heightUnits: raw.heightUnits,
+      buildPlateWidthMm: raw.buildPlateWidthMm ?? 250,
+      buildPlateDepthMm: raw.buildPlateDepthMm ?? 250,
+      splitToBuildPlate: raw.splitToBuildPlate === true,
       profile: document.gridfinity,
-      magnets: false,
-      tray: true as const,
-      wallThicknessMm: raw.wallThicknessMm,
-      pocketOffsetMm: raw.pocketOffsetMm,
-      lipDesign: raw.lipDesign ?? "default",
-      pockets: pocketsFromDocument(document, raw),
-    };
-    try {
-      const { buildInsertSolid } = await import("../insert/buildInsertSolid.js");
-      const built = await buildInsertSolid(params);
-      result.meshPreview.push(
-        toPreview(built.mesh, {
-          id: raw.id,
-          label,
-          role: "insert",
-        }),
+    });
+    const allPockets = pocketsFromDocument(document, raw);
+    const multi = plan.segments.length > 1;
+    for (const segment of plan.segments) {
+      const pockets = pocketsForInsertSegment(
+        allPockets,
+        segment,
+        document.gridfinity,
       );
-      result.solids.push({
-        id: raw.id,
-        label,
-        role: "insert",
-        step: built.step,
-      });
-      result.diagnostics.push(...built.diagnostics);
-    } catch (error) {
-      result.diagnostics.push({
-        message:
-          error instanceof Error
-            ? `OpenCascade insert failed (${error.message}); using triangle mesh.`
-            : "OpenCascade insert failed; using triangle mesh.",
-        severity: "warning",
-      });
+      const isPlainBin =
+        allPockets.length === 0 &&
+        document.tools.length === 0 &&
+        !document.features.some((f) => f.kind === "cavitySubtract");
+      const role = isPlainBin ? ("bin" as const) : ("insert" as const);
+      const label = multi
+        ? `${role}-${segment.unitsX}x${segment.unitsY}-r${segment.tileRow}c${segment.tileCol}`
+        : `${role}-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`;
+      const id = multi ? `${raw.id}-${segment.id}` : raw.id;
+      const params = {
+        unitsX: segment.unitsX,
+        unitsY: segment.unitsY,
+        heightUnits: raw.heightUnits,
+        profile: document.gridfinity,
+        magnets: raw.magnets === true,
+        screws: raw.screws === true,
+        labelSlot: raw.labelSlot === true,
+        frontSide: raw.frontSide ?? "south",
+        tray: true as const,
+        wallThicknessMm: raw.wallThicknessMm,
+        interiorWallThicknessMm: raw.interiorWallThicknessMm,
+        compartmentsX: raw.compartmentsX,
+        compartmentsY: raw.compartmentsY,
+        binStyle: raw.binStyle,
+        pocketOffsetMm: raw.pocketOffsetMm,
+        lipDesign: raw.lipDesign ?? "default",
+        lipSides: lipSidesForSegment(plan, segment),
+        pockets,
+      };
+      const origin = segmentAssemblyOriginMm(
+        plan,
+        segment,
+        document.gridfinity,
+      );
       try {
-        const mesh = buildInsertMesh(params);
+        const { buildInsertSolid } = await import("../insert/buildInsertSolid.js");
+        const built = await buildInsertSolid(params);
         result.meshPreview.push(
-          toPreview(mesh, {
-            id: raw.id,
+          toPreview(translateMesh(built.mesh, origin.x, origin.y), {
+            id,
             label,
-            role: "insert",
+            role,
           }),
         );
-      } catch (meshError) {
+        result.solids.push({
+          id,
+          label,
+          role,
+          step: built.step,
+        });
+        result.diagnostics.push(...built.diagnostics);
+      } catch (error) {
         result.diagnostics.push({
           message:
-            meshError instanceof Error
-              ? meshError.message
-              : "Failed to build insert mesh",
-          severity: "error",
+            error instanceof Error
+              ? `OpenCascade insert failed (${error.message}); using triangle mesh.`
+              : "OpenCascade insert failed; using triangle mesh.",
+          severity: "warning",
         });
+        try {
+          const mesh = buildInsertMesh(params);
+          result.meshPreview.push(
+            toPreview(translateMesh(mesh, origin.x, origin.y), {
+              id,
+              label,
+              role,
+            }),
+          );
+        } catch (meshError) {
+          result.diagnostics.push({
+            message:
+              meshError instanceof Error
+                ? meshError.message
+                : "Failed to build insert mesh",
+            severity: "error",
+          });
+        }
       }
     }
   }

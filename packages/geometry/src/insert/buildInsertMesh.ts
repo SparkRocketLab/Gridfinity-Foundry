@@ -1,4 +1,5 @@
 import type {
+  BinFrontSide,
   Feature,
   GridfinityProfile,
   LipDesign,
@@ -21,28 +22,39 @@ import {
 import {
   GRIDFINITY,
   INSERT_POCKET_DEPTH_DEFAULT_MM,
-  INSERT_POCKET_OFFSET_DEFAULT_MM,
   FINGER_NOTCH_ARC_SEGMENTS,
   FINGER_NOTCH_DIAMETER_MM,
   cellCenterMm,
   fingerNotchDiameterMm,
   fingerNotchLengthMm,
-  footprintMm,
-  heightMm,
   magnetCentersInCell,
 } from "@gridfinity-studio/gridfinity";
 import {
   MeshBuilder,
+  rectRingWithCornerRadii,
   roundedRectRing,
   type BuiltMesh,
 } from "../baseplate/meshBuilder.js";
-import { addPolygonFace, addVerticalWalls } from "./faces.js";
+import { addPolygonFace, addVerticalWalls, addVerticalWallsOnSides } from "./faces.js";
 import { unionRings } from "./polygonBoolean.js";
 import {
-  cavityTopZForLip,
+  ALL_LIP_SIDES,
+  cornerRadiiForLipSides,
+  hasAllLipSides,
+  hasAnyLipSide,
+  type LipSides,
+} from "./lipSides.js";
+import {
+  lipProfileRing,
   roundedRectAtInset,
   stackingLipRingsAt,
 } from "./stackingLip.js";
+import {
+  binFloorStack,
+  labelSlotBox,
+  liteUndersideTopZ,
+  pocketsWithOpenBinCavity,
+} from "./openBinCavity.js";
 
 export type PocketRegion = {
   points: Vec2[];
@@ -61,30 +73,32 @@ export type InsertMeshParams = {
   heightUnits: number;
   profile: GridfinityProfile;
   magnets: boolean;
+  /** M3 through-holes in each base cup (optionally under magnet pockets). */
+  screws?: boolean;
+  /** Cut a label slot into the front wall. */
+  labelSlot?: boolean;
+  /** Which side receives the label slot / is treated as front. */
+  frontSide?: BinFrontSide;
   /** True = Gridfinity tray with male bases. False = drop-in slab. */
   tray: boolean;
   wallThicknessMm: number;
+  /** Divider wall thickness when compartmentsX/Y > 1. */
+  interiorWallThicknessMm?: number;
+  /** Compartment counts for open bins (ignored when tool pockets exist). */
+  compartmentsX?: number;
+  compartmentsY?: number;
+  /** Scooped underside for economical / lite bins. */
+  binStyle?: import("@gridfinity-studio/document").BinStyle;
   pocketOffsetMm?: number;
   /** `"default"` adds the standard Gridfinity stacking lip on the rim. */
   lipDesign?: LipDesign;
+  /**
+   * Which outer edges get a stacking lip. Cut faces from a build-plate split
+   * should be `false`. Defaults to all four sides.
+   */
+  lipSides?: LipSides;
   pockets: PocketRegion[];
 };
-
-function outerRing(
-  widthMm: number,
-  depthMm: number,
-  radius: number,
-): Vec2[] {
-  return roundedRectRing(
-    widthMm / 2,
-    depthMm / 2,
-    widthMm,
-    depthMm,
-    radius,
-    0,
-    4,
-  ).map((p) => ({ x: p.x, y: p.y }));
-}
 
 function depthForOutline(tool: Tool, outlineIndex: number): number {
   const profile = tool.depthProfile;
@@ -418,33 +432,69 @@ function addFingerNotchTrough(
   }
 }
 
+function addLabelSlotMesh(
+  mb: MeshBuilder,
+  widthMm: number,
+  depthMm: number,
+  cavityTopZ: number,
+  frontSide: BinFrontSide,
+): void {
+  const box = labelSlotBox(widthMm, depthMm, cavityTopZ, frontSide);
+  const ring: Vec2[] = [
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  addVerticalWalls(mb, ring, box.minZ, box.maxZ, true);
+  addPolygonFace(mb, ring, box.minZ, [], true);
+}
+
 export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
-  const { unitsX, unitsY, heightUnits, profile, magnets, tray } = params;
-  const outer = footprintMm(unitsX, unitsY, profile);
-  const shrink = tray ? 0 : 0.8;
-  const widthMm = outer.widthMm - shrink;
-  const depthMm = outer.depthMm - shrink;
-  const topZ = heightMm(heightUnits, profile);
+  const { unitsX, unitsY, profile, magnets, tray } = params;
+  const screws = params.screws === true;
+  const stack = binFloorStack(params);
+  const {
+    widthMm,
+    depthMm,
+    topZ,
+    cavityTopZ,
+    baseZ,
+    floorMin,
+    radius,
+  } = stack;
   const lipDesign = params.lipDesign ?? "none";
-  const cavityTopZ = cavityTopZForLip(topZ, lipDesign);
-  const baseZ = tray ? GRIDFINITY.baseThicknessMm : 0;
-  const pocketOffsetMm = Math.max(
-    0,
-    params.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM,
-  );
-  const floorMin = Math.max(
-    baseZ + pocketOffsetMm,
-    magnets ? GRIDFINITY.magnetDepthMm + GRIDFINITY.magnetFloorMm : 0,
-  );
-  const radius = Math.min(GRIDFINITY.socketCornerRadiusMm, widthMm / 4, depthMm / 4);
-  const rim = outerRing(widthMm, depthMm, radius);
+  const lipSides = params.lipSides ?? ALL_LIP_SIDES;
+  const lipOnAllSides = hasAllLipSides(lipSides);
+  const corners = cornerRadiiForLipSides(lipSides, radius);
+  const rim = (
+    lipOnAllSides
+      ? roundedRectRing(widthMm / 2, depthMm / 2, widthMm, depthMm, radius, 0, 4)
+      : rectRingWithCornerRadii(
+          widthMm / 2,
+          depthMm / 2,
+          widthMm,
+          depthMm,
+          corners,
+          0,
+          4,
+        )
+  ).map((p) => ({ x: p.x, y: p.y }));
 
   const mb = new MeshBuilder();
+  const liteScoops: Vec2[][] = [];
+  const lite = tray && stack.binStyle === "lightweight";
+  const liteTopZ = liteUndersideTopZ(floorMin);
 
   if (tray) {
     const pitch = profile.gridSizeMm;
     const cupBottom = pitch - 2 * (GRIDFINITY.socketBigTaperMm + GRIDFINITY.binClearanceMm / 2);
     const cupTop = pitch - GRIDFINITY.binClearanceMm;
+    const keep = magnets
+      ? Math.max(stack.wallThicknessMm, GRIDFINITY.cornerPadSizeMm * 0.45)
+      : Math.max(stack.wallThicknessMm, 1.2);
+    const scoopSize = Math.max(8, cupTop - 2 * keep);
+    const scoopR = Math.max(0.6, GRIDFINITY.socketCornerRadiusMm - keep);
     for (let col = 0; col < unitsX; col += 1) {
       for (let row = 0; row < unitsY; row += 1) {
         const c = cellCenterMm(col, row, profile);
@@ -469,10 +519,19 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
           4,
         );
         mb.addLoftClosed(bottom, top, false);
-        addPolygonFace(
-          mb,
-          bottom.map((p) => ({ x: p.x, y: p.y })),
-          0,
+        if (lite) {
+          const scoop = roundedRectRing(
+            cx,
+            cy,
+            scoopSize,
+            scoopSize,
+            scoopR,
+            0,
+            4,
+          ).map((p) => ({ x: p.x, y: p.y }));
+          liteScoops.push(scoop);
+        }
+        const magnetHoles =
           magnets
             ? magnetCentersInCell(profile).map((m) => {
                 const hole = roundedRectRing(
@@ -486,7 +545,27 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
                 );
                 return hole.map((p) => ({ x: p.x, y: p.y }));
               })
-            : [],
+            : [];
+        const screwHoles =
+          screws && !magnets
+            ? magnetCentersInCell(profile).map((m) => {
+                const hole = roundedRectRing(
+                  cx + m.x,
+                  cy + m.y,
+                  GRIDFINITY.screwDiameterMm,
+                  GRIDFINITY.screwDiameterMm,
+                  GRIDFINITY.screwDiameterMm / 2,
+                  0,
+                  6,
+                );
+                return hole.map((p) => ({ x: p.x, y: p.y }));
+              })
+            : [];
+        addPolygonFace(
+          mb,
+          bottom.map((p) => ({ x: p.x, y: p.y })),
+          0,
+          magnets ? magnetHoles : screwHoles,
           false,
         );
         if (magnets) {
@@ -501,7 +580,34 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
               6,
             ).map((p) => ({ x: p.x, y: p.y }));
             addVerticalWalls(mb, hole, 0, profile.magnetDepthMm, true);
-            addPolygonFace(mb, hole, profile.magnetDepthMm, [], true);
+            if (screws) {
+              const screw = roundedRectRing(
+                cx + m.x,
+                cy + m.y,
+                GRIDFINITY.screwDiameterMm,
+                GRIDFINITY.screwDiameterMm,
+                GRIDFINITY.screwDiameterMm / 2,
+                0,
+                6,
+              ).map((p) => ({ x: p.x, y: p.y }));
+              addPolygonFace(mb, hole, profile.magnetDepthMm, [screw], true);
+              addVerticalWalls(mb, screw, 0, profile.magnetDepthMm, true);
+            } else {
+              addPolygonFace(mb, hole, profile.magnetDepthMm, [], true);
+            }
+          }
+        } else if (screws) {
+          for (const m of magnetCentersInCell(profile)) {
+            const screw = roundedRectRing(
+              cx + m.x,
+              cy + m.y,
+              GRIDFINITY.screwDiameterMm,
+              GRIDFINITY.screwDiameterMm,
+              GRIDFINITY.screwDiameterMm / 2,
+              0,
+              6,
+            ).map((p) => ({ x: p.x, y: p.y }));
+            addVerticalWalls(mb, screw, 0, baseZ, true);
           }
         }
       }
@@ -509,7 +615,7 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     addVerticalWalls(mb, rim, 0, baseZ, false);
   }
 
-  const pockets = params.pockets
+  const pockets = pocketsWithOpenBinCavity(params)
     .filter((p) => p.points.length >= 3)
     .map((p) => ({
       ...p,
@@ -523,19 +629,58 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
 
   addVerticalWalls(mb, rim, baseZ, cavityTopZ, false);
 
-  if (lipDesign === "default") {
-    addVerticalWalls(mb, rim, cavityTopZ, topZ, false);
+  const buildLip = lipDesign === "default" && hasAnyLipSide(lipSides);
+
+  if (buildLip) {
+    if (lipOnAllSides) {
+      addVerticalWalls(mb, rim, cavityTopZ, topZ, false);
+    } else {
+      addVerticalWallsOnSides(
+        mb,
+        rim,
+        cavityTopZ,
+        topZ,
+        widthMm,
+        depthMm,
+        lipSides,
+        false,
+      );
+    }
     const lipRings = stackingLipRingsAt(cavityTopZ).map((level) =>
-      roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm),
+      lipOnAllSides
+        ? roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm)
+        : lipProfileRing(
+            widthMm,
+            depthMm,
+            lipSides,
+            radius,
+            level.insetMm,
+            level.zMm,
+          ),
     );
     for (let i = 0; i < lipRings.length - 1; i += 1) {
-      mb.addLoftClosed(lipRings[i]!, lipRings[i + 1]!, true);
+      if (lipOnAllSides) {
+        mb.addLoftClosed(lipRings[i]!, lipRings[i + 1]!, true);
+      } else {
+        mb.addLoftClosedOnSides(
+          lipRings[i]!,
+          lipRings[i + 1]!,
+          widthMm,
+          depthMm,
+          lipSides,
+          true,
+        );
+      }
     }
-    const lipOpening = lipRings[0]!.map((p) => ({ x: p.x, y: p.y }));
+    // Full lip: top face follows the lip opening. Partial lip: extend to the
+    // outer rim on cut faces so those edges stay flat.
+    const topOuter = lipOnAllSides
+      ? lipRings[0]!.map((p) => ({ x: p.x, y: p.y }))
+      : rim;
     if (notchPockets.length === 0) {
       addPolygonFace(
         mb,
-        lipOpening,
+        topOuter,
         cavityTopZ,
         pockets.map((p) => p.points),
         true,
@@ -543,7 +688,7 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     } else {
       addPolygonFace(
         mb,
-        lipOpening,
+        topOuter,
         cavityTopZ,
         unionRings(pockets.map((p) => p.points)),
         true,
@@ -563,8 +708,24 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
 
   if (!tray) {
     addPolygonFace(mb, rim, 0, [], false);
+  } else if (lite && liteScoops.length > 0) {
+    addPolygonFace(mb, rim, baseZ, liteScoops, true);
+    for (const scoop of liteScoops) {
+      addVerticalWalls(mb, scoop, 0, liteTopZ, true);
+      addPolygonFace(mb, scoop, liteTopZ, [], true);
+    }
   } else {
     addPolygonFace(mb, rim, baseZ, [], true);
+  }
+
+  if (params.labelSlot === true) {
+    addLabelSlotMesh(
+      mb,
+      widthMm,
+      depthMm,
+      cavityTopZ,
+      params.frontSide ?? "south",
+    );
   }
 
   if (notchPockets.length === 0) {
