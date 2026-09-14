@@ -113,4 +113,38 @@ describe("migrateDocument", () => {
       frontSide: "south",
     });
   });
+
+  it("migrates v4 binShell features with style and divider defaults", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 4,
+      features: [
+        {
+          id: "bin-1",
+          kind: "binShell",
+          unitsX: 2,
+          unitsY: 1,
+          heightUnits: 6,
+          wallThicknessMm: 1.2,
+          lipDesign: "default",
+          magnets: false,
+          screws: false,
+          labelSlot: false,
+          frontSide: "south",
+          pocketOffsetMm: 1,
+          splitToBuildPlate: false,
+          buildPlateWidthMm: 250,
+          buildPlateDepthMm: 250,
+        },
+      ],
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(migrated.features[0]).toMatchObject({
+      binStyle: "normal",
+      interiorWallThicknessMm: 0.8,
+      compartmentsX: 1,
+      compartmentsY: 1,
+    });
+  });
 });
