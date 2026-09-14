@@ -2,6 +2,7 @@ import type {
   ArrangementPlacement,
   AssetRef,
   BinFrontSide,
+  BuiltinShapeKind,
   Calibration,
   DepthProfile,
   Feature,
@@ -31,9 +32,13 @@ import {
   INSERT_POCKET_OFFSET_DEFAULT_MM,
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_LENGTH_DEFAULT_MM,
+  POCKET_SHAPE_SIZE_DEFAULT_MM,
+  RECTANGLE_WIDTH_DEFAULT_MM,
+  RECTANGLE_DEPTH_DEFAULT_MM,
   clampInsertHeightUnits,
   clampFingerNotchDiameterMm,
   clampFingerNotchLengthMm,
+  clampPocketShapeSizeMm,
   insertHeightFromPocketing,
   maxPocketDepthMm,
   pocketDepthFromProfile,
@@ -43,8 +48,13 @@ import {
   fingerNotchDepthMm,
   fingerNotchDiameterMm,
   fingerNotchLengthMm,
-  isBuiltinShape,
+  pocketShapePolygon,
+  pocketShapeLabel,
+  pocketShapeSizeFromOutline,
+  isFingerNotch,
+  isBuiltinPocketShape,
   type TraceOffsetLevel,
+  type PocketShapeKind,
 } from "@gridfinity-studio/gridfinity";
 import { binUnitsForLayout, centerShiftForLayout, optimizeLayout, smallestPackedBin } from "@gridfinity-studio/packing";
 import type { Command } from "./command.js";
@@ -170,18 +180,25 @@ function withShapePlacement(doc: StudioDocument, tool: Tool): StudioDocument {
 }
 
 export function addInsertShapeCommand(
-  kind: "fingerNotch",
+  kind: BuiltinShapeKind,
   placement?: {
-    lengthMm: number;
-    transform: Transform2D;
+    lengthMm?: number;
+    transform?: Transform2D;
     diameterMm?: number;
     depthMm?: number;
+    sizeMm?: number;
+    widthMm?: number;
+    heightMm?: number;
   },
 ): Command {
+  const label =
+    kind === "fingerNotch"
+      ? "Add finger notch"
+      : `Add ${pocketShapeLabel(kind as PocketShapeKind)}`;
   return {
     id: `add-shape-${kind}-${Date.now()}`,
     type: "AddInsertShape",
-    label: "Add finger notch",
+    label,
     apply: (doc) => {
       const bin = doc.features.find((f) => f.kind === "binShell");
       const insetMm = layoutInsetMm(
@@ -194,19 +211,8 @@ export function addInsertShapeCommand(
         bin?.kind === "binShell" ? bin : undefined,
       );
       const layoutDepth = maxPocketDepthMm(
-        doc.tools.filter((tool) => !isBuiltinShape(tool)),
+        doc.tools.filter((tool) => !isFingerNotch(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
-      );
-      const diameter = clampFingerNotchDiameterMm(
-        placement?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM,
-      );
-      const length = clampFingerNotchLengthMm(
-        placement?.lengthMm ?? FINGER_NOTCH_LENGTH_DEFAULT_MM,
-        diameter,
-      );
-      const depth = Math.max(
-        0.4,
-        placement?.depthMm ?? fingerNotchDepthMm(layoutDepth),
       );
       const transform = placement?.transform ?? {
         ...identityTransform2D(),
@@ -215,26 +221,136 @@ export function addInsertShapeCommand(
           y: origin + inner.depthMm / 2,
         },
       };
+      const outlineId = createEntityId("outline");
+
+      if (kind === "fingerNotch") {
+        const diameter = clampFingerNotchDiameterMm(
+          placement?.diameterMm ?? FINGER_NOTCH_DIAMETER_MM,
+        );
+        const length = clampFingerNotchLengthMm(
+          placement?.lengthMm ?? FINGER_NOTCH_LENGTH_DEFAULT_MM,
+          diameter,
+        );
+        const depth = Math.max(
+          0.4,
+          placement?.depthMm ?? fingerNotchDepthMm(layoutDepth),
+        );
+        const tool: Tool = {
+          id: createEntityId("shape"),
+          name: nextShapeName(doc.tools, "Finger notch"),
+          outlines: [fingerNotchPolygon(outlineId, diameter, length)],
+          outlineSpace: "world",
+          builtinShape: kind,
+          transform,
+          depthProfile: { kind: "constant", depthMm: depth },
+          clearanceMm: 0,
+        };
+        const withTool = upsertToolCommand(tool).apply(doc);
+        return applyInsertHeight(
+          syncCavitiesCommand().apply(withShapePlacement(withTool, tool)),
+        );
+      }
+
+      const pocketKind = kind as PocketShapeKind;
+      const sizeMm = clampPocketShapeSizeMm(
+        placement?.sizeMm ??
+          placement?.diameterMm ??
+          POCKET_SHAPE_SIZE_DEFAULT_MM,
+      );
+      const widthMm = clampPocketShapeSizeMm(
+        placement?.widthMm ??
+          (pocketKind === "rectangle"
+            ? RECTANGLE_WIDTH_DEFAULT_MM
+            : sizeMm),
+      );
+      const heightMm = clampPocketShapeSizeMm(
+        placement?.heightMm ??
+          (pocketKind === "rectangle"
+            ? RECTANGLE_DEPTH_DEFAULT_MM
+            : sizeMm),
+      );
+      const depth = Math.max(0.4, placement?.depthMm ?? layoutDepth);
       const tool: Tool = {
         id: createEntityId("shape"),
-        name: nextShapeName(doc.tools, "Finger notch"),
+        name: nextShapeName(doc.tools, pocketShapeLabel(pocketKind)),
         outlines: [
-          fingerNotchPolygon(createEntityId("outline"), diameter, length),
+          pocketShapePolygon(pocketKind, outlineId, {
+            sizeMm,
+            widthMm,
+            depthMm: heightMm,
+          }),
         ],
         outlineSpace: "world",
         builtinShape: kind,
         transform,
-        depthProfile: {
-          kind: "constant",
-          depthMm: depth,
-        },
-        clearanceMm: 0,
+        depthProfile: { kind: "constant", depthMm: depth },
+        clearanceMm:
+          doc.arrangements.find((a) => a.id === "insert-layout")?.clearanceMm ??
+          traceOffsetMm("small"),
       };
       const withTool = upsertToolCommand(tool).apply(doc);
       return applyInsertHeight(
         syncCavitiesCommand().apply(withShapePlacement(withTool, tool)),
       );
     },
+    invert: (doc) => doc,
+  };
+}
+
+export function setPocketShapeSizeCommand(
+  toolId: string,
+  size: { sizeMm?: number; widthMm?: number; heightMm?: number },
+): Command {
+  return {
+    id: `pocket-shape-size-${toolId}`,
+    type: "SetPocketShapeSize",
+    label: "Set shape size",
+    apply: (doc) => ({
+      ...doc,
+      tools: doc.tools.map((tool) => {
+        if (tool.id !== toolId || !isBuiltinPocketShape(tool)) {
+          return tool;
+        }
+        const kind = tool.builtinShape as PocketShapeKind;
+        const current = pocketShapeSizeFromOutline(
+          kind,
+          tool.outlines[0]?.points ?? [],
+        );
+        const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
+        return {
+          ...tool,
+          outlines: [
+            pocketShapePolygon(kind, outlineId, {
+              sizeMm: size.sizeMm ?? current.sizeMm,
+              widthMm: size.widthMm ?? current.widthMm,
+              depthMm: size.heightMm ?? current.depthMm,
+            }),
+          ],
+        };
+      }),
+    }),
+    invert: (doc) => doc,
+  };
+}
+
+export function setPocketShapeDepthCommand(
+  toolId: string,
+  depthMm: number,
+): Command {
+  const depth = Math.max(0.4, depthMm);
+  return {
+    id: `pocket-shape-depth-${toolId}`,
+    type: "SetPocketShapeDepth",
+    label: `Shape depth ${depth} mm`,
+    apply: (doc) =>
+      applyInsertHeight({
+        ...doc,
+        tools: doc.tools.map((tool) =>
+          tool.id === toolId && isBuiltinPocketShape(tool)
+            ? { ...tool, depthProfile: { kind: "constant", depthMm: depth } }
+            : tool,
+        ),
+      }),
     invert: (doc) => doc,
   };
 }
@@ -419,12 +535,13 @@ export function setToolDepthCommand(
     id: `tool-depth-${toolId}`,
     type: "SetToolDepth",
     label: "Set pocket depth",
-    apply: (doc) => ({
-      ...doc,
-      tools: doc.tools.map((t) =>
-        t.id === toolId ? { ...t, depthProfile: profile } : t,
-      ),
-    }),
+    apply: (doc) =>
+      applyInsertHeight({
+        ...doc,
+        tools: doc.tools.map((t) =>
+          t.id === toolId ? { ...t, depthProfile: profile } : t,
+        ),
+      }),
     invert: (doc) => doc,
   };
 }
@@ -733,7 +850,7 @@ export function setInsertLipDesignCommand(lipDesign: LipDesign): Command {
         updated.arrangements[0];
       const clearanceMm =
         arrangement?.clearanceMm ??
-        updated.tools.find((tool) => !isBuiltinShape(tool))?.clearanceMm ??
+        updated.tools.find((tool) => !isFingerNotch(tool))?.clearanceMm ??
         traceOffsetMm("small");
       return prepareInsertLayoutCommand({
         arrangementId: arrangement?.id ?? "insert-layout",
@@ -811,7 +928,7 @@ export function optimizeLayoutCommand(options: {
     label: "Auto-place tools",
     apply: (doc) => {
       const packable = doc.tools
-        .filter((tool) => !isBuiltinShape(tool))
+        .filter((tool) => !isFingerNotch(tool))
         .map((tool) => toolInWorldSpace(tool, doc.calibrations));
       const result = optimizeLayout({
         tools: packable,
@@ -911,7 +1028,7 @@ function applyTraceOffset(
   return {
     ...doc,
     tools: doc.tools.map((tool) =>
-      isBuiltinShape(tool) ? tool : { ...tool, clearanceMm: offsetMm },
+      isFingerNotch(tool) ? tool : { ...tool, clearanceMm: offsetMm },
     ),
     arrangements: doc.arrangements.map((arr) => ({
       ...arr,
@@ -952,33 +1069,32 @@ export function setAllToolsPocketDepthCommand(depthMm: number): Command {
     label: "Set pocket depth",
     apply: (doc) => {
       const layoutDepth = maxPocketDepthMm(
-        doc.tools.filter((tool) => !isBuiltinShape(tool)),
+        doc.tools.filter((tool) => !isFingerNotch(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
       );
       const defaultNotchDepth = fingerNotchDepthMm(layoutDepth);
       return applyInsertHeight({
         ...doc,
         tools: doc.tools.map((tool) => {
-          if (!isBuiltinShape(tool)) {
+          if (isFingerNotch(tool)) {
+            const current = pocketDepthFromProfile(
+              tool.depthProfile,
+              defaultNotchDepth,
+            );
+            const keepCustom = Math.abs(current - defaultNotchDepth) > 1e-6;
             return {
               ...tool,
-              depthProfile: { kind: "constant", depthMm: nextDepth },
+              depthProfile: {
+                kind: "constant",
+                depthMm: keepCustom
+                  ? current
+                  : fingerNotchDepthMm(nextDepth),
+              },
             };
           }
-          const current = pocketDepthFromProfile(
-            tool.depthProfile,
-            defaultNotchDepth,
-          );
-          const keepCustom =
-            Math.abs(current - defaultNotchDepth) > 1e-6;
           return {
             ...tool,
-            depthProfile: {
-              kind: "constant",
-              depthMm: keepCustom
-                ? current
-                : fingerNotchDepthMm(nextDepth),
-            },
+            depthProfile: { kind: "constant", depthMm: nextDepth },
           };
         }),
       });
@@ -1118,7 +1234,7 @@ export function prepareInsertLayoutCommand(options: {
         INSERT_POCKET_OFFSET_DEFAULT_MM;
       const offsetMm = options.clearanceMm;
       const worldTools = doc.tools
-        .filter((tool) => !isBuiltinShape(tool))
+        .filter((tool) => !isFingerNotch(tool))
         .map((tool) => ({
           ...toolInWorldSpace(tool, doc.calibrations),
           clearanceMm: offsetMm,
@@ -1179,7 +1295,7 @@ export function prepareInsertLayoutCommand(options: {
         },
       }));
       const shapePlacements: ArrangementPlacement[] = doc.tools
-        .filter((tool) => isBuiltinShape(tool))
+        .filter((tool) => isFingerNotch(tool))
         .map((tool) => ({
           toolId: tool.id,
           transform: tool.transform,
@@ -1221,7 +1337,7 @@ export function prepareInsertLayoutCommand(options: {
           const p = placements.find((pl) => pl.toolId === tool.id);
           return {
             ...tool,
-            clearanceMm: isBuiltinShape(tool) ? 0 : offsetMm,
+            clearanceMm: isFingerNotch(tool) ? 0 : offsetMm,
             transform: p ? p.transform : tool.transform,
           };
         }),

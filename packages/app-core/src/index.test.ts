@@ -26,6 +26,8 @@ import {
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
+  setPocketShapeSizeCommand,
+  setPocketShapeDepthCommand,
   setAllToolsPocketDepthCommand,
   addBinShellCommand,
   binShellFeatures,
@@ -742,6 +744,65 @@ describe("insert layout shapes", () => {
     const wrench = session.Document.tools.find((t) => t.id === "t1")!;
     expect(after.depthProfile).toMatchObject({ kind: "constant", depthMm: 6 });
     expect(wrench.depthProfile).toMatchObject({ kind: "constant", depthMm: 20 });
+  });
+});
+
+  it("adds pocket shapes and grows bin height when cut depth exceeds tools", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Shapes" }));
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(prepareInsertLayoutCommand({ arrangementId: "insert-layout" }));
+    const before = session.Document.features.find((f) => f.kind === "binShell")!;
+    expect(before.kind).toBe("binShell");
+    const beforeHeight = before.heightUnits;
+
+    session.dispatch(addInsertShapeCommand("circle", { sizeMm: 20, depthMm: 30 }));
+    const circle = session.Document.tools.find((t) => t.builtinShape === "circle");
+    expect(circle).toMatchObject({
+      builtinShape: "circle",
+      depthProfile: { kind: "constant", depthMm: 30 },
+    });
+    const after = session.Document.features.find((f) => f.kind === "binShell")!;
+    expect(after.kind).toBe("binShell");
+    expect(after.heightUnits).toBeGreaterThan(beforeHeight);
+
+    session.dispatch(addInsertShapeCommand("rectangle"));
+    session.dispatch(addInsertShapeCommand("hexagon"));
+    session.dispatch(addInsertShapeCommand("square", { sizeMm: 16 }));
+    expect(
+      session.Document.tools.filter((t) =>
+        ["circle", "square", "rectangle", "hexagon"].includes(t.builtinShape ?? ""),
+      ),
+    ).toHaveLength(4);
+  });
+
+  it("updates pocket shape size and cut depth", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Shapes" }));
+    session.dispatch(addInsertShapeCommand("square", { sizeMm: 20, depthMm: 10 }));
+    const square = session.Document.tools.find((t) => t.builtinShape === "square")!;
+    session.dispatch(setPocketShapeSizeCommand(square.id, { sizeMm: 28 }));
+    session.dispatch(setPocketShapeDepthCommand(square.id, 22));
+    const updated = session.Document.tools.find((t) => t.id === square.id)!;
+    const bounds = toolOutlineBounds(updated.outlines, updated.transform);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(28, 3);
+    expect(updated.depthProfile).toMatchObject({ kind: "constant", depthMm: 22 });
   });
 });
 

@@ -314,6 +314,8 @@ export {
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
+  setPocketShapeSizeCommand,
+  setPocketShapeDepthCommand,
   setToolClearanceCommand,
   setToolDepthCommand,
   setToolNameCommand,
