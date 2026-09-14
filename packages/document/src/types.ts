@@ -9,7 +9,7 @@ export type LipDesign = (typeof LIP_DESIGNS)[number];
 export const BIN_FRONT_SIDES = ["south", "north", "east", "west"] as const;
 export type BinFrontSide = (typeof BIN_FRONT_SIDES)[number];
 
-/** Standalone bin base styles. Lightweight scoops material from the underside. */
+/** Standalone bin base styles. Lightweight scoops the cavity floor from the top. */
 export const BIN_STYLES = ["normal", "lightweight"] as const;
 export type BinStyle = (typeof BIN_STYLES)[number];
 
@@ -90,7 +90,12 @@ export type Tool = {
   builtinShape?: BuiltinShapeKind;
 };
 
-export type BuiltinShapeKind = "fingerNotch";
+export type BuiltinShapeKind =
+  | "fingerNotch"
+  | "circle"
+  | "square"
+  | "rectangle"
+  | "hexagon";
 
 export type ArrangementPlacement = {
   toolId: string;
@@ -157,7 +162,7 @@ export type Feature =
       compartmentsX: number;
       /** Compartment grid along Y (1 = no dividers). */
       compartmentsY: number;
-      /** Solid vs scooped underside for standalone bins. */
+      /** Solid vs top-scooped cavity floor for standalone bins. */
       binStyle: BinStyle;
       /** Rim lip on the cutout tray. `"none"` keeps a flat top. */
       lipDesign: LipDesign;

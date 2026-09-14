@@ -815,7 +815,7 @@ export function findLayoutOutlineIssues(tools: Tool[]): ToolOutlineIssue[] {
       id: tool.id,
       name: tool.name,
       rings: worldOffsetRings(tool),
-      ignoreOverlap: tool.builtinShape != null,
+      ignoreOverlap: tool.builtinShape === "fingerNotch",
     })),
     false,
   );
@@ -834,7 +834,7 @@ export function findLayoutBoundsIssues(
   const inset = Math.max(0, usableInsetMm);
   const issues: ToolOutlineIssue[] = [];
   for (const tool of tools) {
-    if (tool.builtinShape != null) {
+    if (tool.builtinShape === "fingerNotch") {
       continue;
     }
     const box = toolOutlineBounds(
