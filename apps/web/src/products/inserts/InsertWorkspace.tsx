@@ -25,6 +25,8 @@ import {
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
+  setPocketShapeSizeCommand,
+  setPocketShapeDepthCommand,
 } from "@gridfinity-studio/app-core";
 import {
   createEmptyDocument,
@@ -60,9 +62,13 @@ import {
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_DIAMETER_MIN_MM,
   FINGER_NOTCH_DIAMETER_MAX_MM,
+  POCKET_SHAPE_SIZE_DEFAULT_MM,
+  POCKET_SHAPE_SIZE_MIN_MM,
+  POCKET_SHAPE_SIZE_MAX_MM,
   TRACE_OFFSET_LEVELS,
   buildBinShellFeature,
   clampFingerNotchDiameterMm,
+  clampPocketShapeSizeMm,
   clampUnitCount,
   fingerNotchByMovingEnd,
   fingerNotchDepthMm,
@@ -74,13 +80,17 @@ import {
   footprintMm,
   insertHeightFromPocketing,
   isBuiltinShape,
+  isBuiltinPocketShape,
+  isFingerNotch,
   maxPocketDepthMm,
   pocketDepthFromProfile,
+  pocketShapeSizeFromOutline,
   splitBaseplatePlan,
   stackingLipTaperWidthMm,
   traceOffsetLevelFromMm,
   traceOffsetMm,
   type FingerNotchEnd,
+  type PocketShapeKind,
 } from "@gridfinity-studio/gridfinity";
 import {
   applyHomography,
@@ -347,7 +357,7 @@ export function InsertWorkspace({
   const traceOffset = arrangement?.clearanceMm ?? traceOffsetMm("small");
   const traceLevel = traceOffsetLevelFromMm(traceOffset);
   const layoutPocketDepth = maxPocketDepthMm(
-    doc.tools.filter((tool) => !isBuiltinShape(tool)),
+    doc.tools.filter((tool) => !isFingerNotch(tool)),
     defaultDepth,
   );
   const pocketDepth = layoutPocketDepth;
@@ -1138,6 +1148,21 @@ export function InsertWorkspace({
           }
         : null;
 
+  const editingPocketShape =
+    selected && isBuiltinPocketShape(selected)
+      ? {
+          kind: selected.builtinShape as PocketShapeKind,
+          ...pocketShapeSizeFromOutline(
+            selected.builtinShape as PocketShapeKind,
+            selected.outlines[0]?.points ?? [],
+          ),
+          cutDepthMm: pocketDepthFromProfile(
+            selected.depthProfile,
+            layoutPocketDepth,
+          ),
+        }
+      : null;
+
   const setEditingNotchDiameter = (diameterMm: number) => {
     const diameter = clampFingerNotchDiameterMm(diameterMm);
     if (drawingNotch) {
@@ -1233,6 +1258,22 @@ export function InsertWorkspace({
     });
     setDrawingNotch(true);
     setDrawPreview(null);
+  };
+
+  const addPocketShape = (kind: PocketShapeKind) => {
+    cancelNotchDraw();
+    const result = dispatch(
+      addInsertShapeCommand(kind, {
+        depthMm: layoutPocketDepth,
+        sizeMm: POCKET_SHAPE_SIZE_DEFAULT_MM,
+      }),
+    );
+    const created = result.tools
+      .filter((tool) => isBuiltinPocketShape(tool))
+      .find((tool) => !doc.tools.some((existing) => existing.id === tool.id));
+    if (created) {
+      setSelectedToolId(created.id);
+    }
   };
 
   const finishNotchDraw = (world: Vec2) => {
@@ -1840,15 +1881,34 @@ export function InsertWorkspace({
               </ul>
             ) : null}
             <h2>Add Shapes</h2>
-            <button
-              type="button"
-              className={["layout-shape", drawingNotch ? "primary" : undefined]
-                .filter(Boolean)
-                .join(" ")}
-              onClick={addFingerNotch}
-            >
-              Finger notch
-            </button>
+            <div className="layout-shape-list">
+              {(
+                [
+                  ["circle", "Circle"],
+                  ["square", "Square"],
+                  ["rectangle", "Rectangle"],
+                  ["hexagon", "Hexagon"],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="layout-shape"
+                  onClick={() => addPocketShape(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={["layout-shape", drawingNotch ? "primary" : undefined]
+                  .filter(Boolean)
+                  .join(" ")}
+                onClick={addFingerNotch}
+              >
+                Finger notch
+              </button>
+            </div>
             {drawingNotch ? (
               <p className="hint">
                 Click and drag across the bin to draw the slot. Press Esc to
@@ -1899,7 +1959,7 @@ export function InsertWorkspace({
                 </li>
               ))}
             </ul>
-            {editingNotch || selected ? (
+            {editingNotch || editingPocketShape || selected ? (
               <div className="tool-actions">
                 {editingNotch ? (
                   <div className="shape-fields">
@@ -1948,9 +2008,156 @@ export function InsertWorkspace({
                     </label>
                   </div>
                 ) : null}
+                {editingPocketShape ? (
+                  <div className="shape-fields">
+                    {editingPocketShape.kind === "rectangle" ? (
+                      <>
+                        <label className="field">
+                          <span>Width</span>
+                          <span className="field-shell">
+                            <NumericField
+                              min={lengthBound(
+                                POCKET_SHAPE_SIZE_MIN_MM,
+                                lengthUnit,
+                              )}
+                              max={lengthBound(
+                                POCKET_SHAPE_SIZE_MAX_MM,
+                                lengthUnit,
+                              )}
+                              step={lengthStep(lengthUnit, 0.5)}
+                              value={mmToDisplay(
+                                editingPocketShape.widthMm,
+                                lengthUnit,
+                              )}
+                              onCommit={(display) => {
+                                if (!selected) {
+                                  return;
+                                }
+                                dispatch(
+                                  setPocketShapeSizeCommand(selected.id, {
+                                    widthMm: clampPocketShapeSizeMm(
+                                      displayToMm(display, lengthUnit),
+                                    ),
+                                    heightMm: editingPocketShape.depthMm,
+                                  }),
+                                  { coalesce: true },
+                                );
+                              }}
+                            />
+                            <span className="field-suffix">{unit}</span>
+                          </span>
+                        </label>
+                        <label className="field">
+                          <span>Length</span>
+                          <span className="field-shell">
+                            <NumericField
+                              min={lengthBound(
+                                POCKET_SHAPE_SIZE_MIN_MM,
+                                lengthUnit,
+                              )}
+                              max={lengthBound(
+                                POCKET_SHAPE_SIZE_MAX_MM,
+                                lengthUnit,
+                              )}
+                              step={lengthStep(lengthUnit, 0.5)}
+                              value={mmToDisplay(
+                                editingPocketShape.depthMm,
+                                lengthUnit,
+                              )}
+                              onCommit={(display) => {
+                                if (!selected) {
+                                  return;
+                                }
+                                dispatch(
+                                  setPocketShapeSizeCommand(selected.id, {
+                                    widthMm: editingPocketShape.widthMm,
+                                    heightMm: clampPocketShapeSizeMm(
+                                      displayToMm(display, lengthUnit),
+                                    ),
+                                  }),
+                                  { coalesce: true },
+                                );
+                              }}
+                            />
+                            <span className="field-suffix">{unit}</span>
+                          </span>
+                        </label>
+                      </>
+                    ) : (
+                      <label className="field">
+                        <span>
+                          {editingPocketShape.kind === "circle"
+                            ? "Diameter"
+                            : editingPocketShape.kind === "hexagon"
+                              ? "Flat-to-flat"
+                              : "Size"}
+                        </span>
+                        <span className="field-shell">
+                          <NumericField
+                            min={lengthBound(
+                              POCKET_SHAPE_SIZE_MIN_MM,
+                              lengthUnit,
+                            )}
+                            max={lengthBound(
+                              POCKET_SHAPE_SIZE_MAX_MM,
+                              lengthUnit,
+                            )}
+                            step={lengthStep(lengthUnit, 0.5)}
+                            value={mmToDisplay(
+                              editingPocketShape.sizeMm,
+                              lengthUnit,
+                            )}
+                            onCommit={(display) => {
+                              if (!selected) {
+                                return;
+                              }
+                              dispatch(
+                                setPocketShapeSizeCommand(selected.id, {
+                                  sizeMm: clampPocketShapeSizeMm(
+                                    displayToMm(display, lengthUnit),
+                                  ),
+                                }),
+                                { coalesce: true },
+                              );
+                            }}
+                          />
+                          <span className="field-suffix">{unit}</span>
+                        </span>
+                      </label>
+                    )}
+                    <label className="field">
+                      <span>Cut depth</span>
+                      <span className="field-shell">
+                        <NumericField
+                          min={lengthBound(0.4, lengthUnit)}
+                          max={lengthBound(80, lengthUnit)}
+                          step={lengthStep(lengthUnit, 0.5)}
+                          value={mmToDisplay(
+                            editingPocketShape.cutDepthMm,
+                            lengthUnit,
+                          )}
+                          onCommit={(display) => {
+                            if (!selected) {
+                              return;
+                            }
+                            dispatch(
+                              setPocketShapeDepthCommand(
+                                selected.id,
+                                displayToMm(display, lengthUnit),
+                              ),
+                              { coalesce: true },
+                            );
+                          }}
+                        />
+                        <span className="field-suffix">{unit}</span>
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
                 {selected ? (
                   <div className="tool-actions-row">
-                    {selected.builtinShape === "fingerNotch" ? (
+                    {selected.builtinShape === "fingerNotch" ||
+                    isBuiltinPocketShape(selected) ? (
                       <button type="button" onClick={rotateSelected}>
                         Rotate 90°
                       </button>

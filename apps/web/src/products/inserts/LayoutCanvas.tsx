@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Tool, Transform2D, Vec2 } from "@gridfinity-studio/document";
 import { applyTransform2D, offsetPolygon } from "@gridfinity-studio/document";
-import { isBuiltinShape } from "@gridfinity-studio/gridfinity";
+import { isFingerNotch } from "@gridfinity-studio/gridfinity";
 
 const PAD = 28;
 const HANDLE_SIZE = 7;
@@ -174,8 +174,8 @@ function toolCanvasRing(
 }
 
 function hitToolsInOrder(tools: Tool[]): Tool[] {
-  const traces = tools.filter((tool) => !isBuiltinShape(tool));
-  const notches = tools.filter((tool) => isBuiltinShape(tool));
+  const traces = tools.filter((tool) => !isFingerNotch(tool));
+  const notches = tools.filter((tool) => isFingerNotch(tool));
   return [...traces].reverse().concat([...notches].reverse());
 }
 
@@ -447,7 +447,7 @@ export function LayoutCanvas({
       const selected = tool.id === selectedToolId;
       const issue = issueToolIds?.has(tool.id) ?? false;
       const warn = !issue && (warnToolIds?.has(tool.id) ?? false);
-      const notch = isBuiltinShape(tool);
+      const notch = isFingerNotch(tool);
       for (const ring of toolCanvasRing(tool, widthMm, depthMm, w, h)) {
         if (notch) {
           strokeRing(
@@ -476,7 +476,7 @@ export function LayoutCanvas({
       }
     };
 
-    for (const tool of tools.filter((tool) => isBuiltinShape(tool))) {
+    for (const tool of tools.filter((tool) => isFingerNotch(tool))) {
       drawTool(tool);
     }
     if (previewOutline && previewOutline.length >= 2) {
@@ -485,7 +485,7 @@ export function LayoutCanvas({
       );
       strokeRing(ctx, ring, NOTCH_FILL, NOTCH_STROKE, 1, true);
     }
-    for (const tool of tools.filter((tool) => !isBuiltinShape(tool))) {
+    for (const tool of tools.filter((tool) => !isFingerNotch(tool))) {
       drawTool(tool);
     }
 

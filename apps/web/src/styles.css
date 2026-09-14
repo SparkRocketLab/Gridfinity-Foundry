@@ -1124,6 +1124,18 @@ button:disabled {
   margin: 0.35rem 0 0;
 }
 
+
+.layout-shape-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0;
+}
+
+.layout-shape-list .layout-shape {
+  margin: 0;
+}
+
 .shape-fields {
   display: flex;
   flex-direction: column;
