@@ -7,7 +7,6 @@ import type {
 import { INSERT_POCKET_OFFSET_DEFAULT_MM } from "./insertHeight.js";
 import { clampBuildPlateMm } from "./split.js";
 import {
-  GRIDFINITY,
   clampCompartmentCount,
   clampInteriorWallThicknessMm,
   clampSpacerMm,

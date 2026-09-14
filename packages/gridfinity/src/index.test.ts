@@ -8,6 +8,7 @@ import {
   clampGridSizeMm,
   clampUnitCount,
   clampWallThicknessMm,
+  floorThicknessForBinStyle,
   footprintMm,
   heightMm,
   socketTaperWidthMm,
@@ -135,6 +136,11 @@ describe("feature builders", () => {
       screws: false,
       labelSlot: false,
       frontSide: "south",
+      binStyle: "normal",
+      interiorWallThicknessMm: 0.8,
+      compartmentsX: 1,
+      compartmentsY: 1,
+      wallThicknessMm: 1.2,
     });
   });
 });
@@ -150,5 +156,11 @@ describe("bin clamps", () => {
     expect(clampFloorThicknessMm(100, 2, { lipDesign: "default" })).toBeLessThan(
       10,
     );
+  });
+
+  it("derives a taller rib floor for lightweight bins so top scoops can recess", () => {
+    const normal = floorThicknessForBinStyle("normal", 1.2);
+    const lite = floorThicknessForBinStyle("lightweight", 1.2);
+    expect(lite).toBeGreaterThan(normal);
   });
 });

@@ -44,8 +44,15 @@ export const GRIDFINITY = {
   floorThicknessMinMm: 0.6,
   /** Minimum clear interior opening after walls (mm). */
   interiorClearanceMinMm: 8,
-  /** Thin leftover floor shell for lightweight underside scoops (mm). */
+  /** Thin leftover floor at the bottom of lightweight top scoops (mm). */
   binLiteFloorShellMm: 1.0,
+  /** How much higher rib tops sit above scoop floors on lightweight bins (mm). */
+  binLiteScoopReliefMm: 2.4,
+  /**
+   * Horizontal inset of the lightweight scoop floor vs the rib opening (mm).
+   * Forms a ~45° chamfer on the rib inner edge without thinning rib tops.
+   */
+  binLiteRibChamferMm: 1.2,
   /** Label slot height along the front wall (mm). */
   labelSlotHeightMm: 10,
   /** How far a label slot cuts into the front wall (mm). */
@@ -325,7 +332,7 @@ export function clampCompartmentCount(value: number, max = 12): number {
 
 /**
  * Floor thickness above the Gridfinity socket for standalone bin styles.
- * Lightweight keeps a thin printable shell; normal is a solid base deck.
+ * Lightweight raises the rib floor so top-side cell scoops can recess below it.
  */
 export function floorThicknessForBinStyle(
   style: "normal" | "lightweight",
@@ -338,7 +345,13 @@ export function floorThicknessForBinStyle(
   },
 ): number {
   const wall = Math.max(GRIDFINITY.wallThicknessMinMm, wallThicknessMm);
-  const preferred = style === "lightweight" ? wall : Math.max(1.2, wall);
+  const preferred =
+    style === "lightweight"
+      ? Math.max(
+          wall + GRIDFINITY.binLiteScoopReliefMm,
+          GRIDFINITY.binLiteFloorShellMm + GRIDFINITY.binLiteScoopReliefMm,
+        )
+      : Math.max(1.2, wall);
   return clampFloorThicknessMm(preferred, options?.heightUnits ?? 6, {
     magnets: options?.magnets,
     lipDesign: options?.lipDesign,

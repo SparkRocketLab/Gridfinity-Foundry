@@ -745,7 +745,6 @@ describe("insert layout shapes", () => {
     expect(after.depthProfile).toMatchObject({ kind: "constant", depthMm: 6 });
     expect(wrench.depthProfile).toMatchObject({ kind: "constant", depthMm: 20 });
   });
-});
 
   it("adds pocket shapes and grows bin height when cut depth exceeds tools", () => {
     const session = new DocumentSession(createEmptyDocument({ title: "Shapes" }));
@@ -820,7 +819,10 @@ describe("standalone bin commands", () => {
         unitsY: 2,
         heightUnits: 8,
         wallThicknessMm: 1.2,
-        floorThicknessMm: 1.5,
+        interiorWallThicknessMm: 0.8,
+        compartmentsX: 2,
+        compartmentsY: 1,
+        binStyle: "lightweight",
         lipDesign: "default",
         magnets: true,
         screws: true,
@@ -840,7 +842,10 @@ describe("standalone bin commands", () => {
       screws: true,
       labelSlot: true,
       frontSide: "east",
-      pocketOffsetMm: 1.5,
+      binStyle: "lightweight",
+      compartmentsX: 2,
+      compartmentsY: 1,
+      interiorWallThicknessMm: 0.8,
     });
     expect(b).toMatchObject({
       unitsX: 1,
@@ -848,6 +853,7 @@ describe("standalone bin commands", () => {
       heightUnits: 3,
       magnets: false,
       labelSlot: false,
+      binStyle: "normal",
     });
 
     session.dispatch(removeBinShellCommand("a"));
