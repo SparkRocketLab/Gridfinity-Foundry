@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useCallback, useMemo, useState, type ReactNode } from "react";
 import { BaseplateWorkspace } from "./products/baseplate/BaseplateWorkspace";
+import { BinWorkspace } from "./products/bin/BinWorkspace";
 import { HomeScreen } from "./studio/HomeScreen";
 import { StudioTopbar } from "./studio/Topbar";
 import type {
@@ -79,15 +80,20 @@ export function App() {
   const [screen, setScreen] = useState<StudioScreen>("home");
   const [baseplateVisited, setBaseplateVisited] = useState(false);
   const [insertsVisited, setInsertsVisited] = useState(false);
+  const [binVisited, setBinVisited] = useState(false);
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>("mm");
   const [baseplateChrome, setBaseplateChrome] = useState<WorkspaceChrome>(EMPTY_CHROME);
   const [insertChrome, setInsertChrome] = useState<WorkspaceChrome>(EMPTY_INSERT_CHROME);
+  const [binChrome, setBinChrome] = useState<WorkspaceChrome>(EMPTY_CHROME);
 
   const onBaseplateChrome = useCallback((chrome: WorkspaceChrome) => {
     setBaseplateChrome(chrome);
   }, []);
   const onInsertChrome = useCallback((chrome: WorkspaceChrome) => {
     setInsertChrome(chrome);
+  }, []);
+  const onBinChrome = useCallback((chrome: WorkspaceChrome) => {
+    setBinChrome(chrome);
   }, []);
 
   const choose = (product: StudioProduct) => {
@@ -98,9 +104,17 @@ export function App() {
     if (product === "inserts") {
       setInsertsVisited(true);
     }
+    if (product === "box") {
+      setBinVisited(true);
+    }
   };
 
-  const chrome = screen === "inserts" ? insertChrome : baseplateChrome;
+  const chrome =
+    screen === "inserts"
+      ? insertChrome
+      : screen === "box"
+        ? binChrome
+        : baseplateChrome;
 
   return (
     <div className={`app${screen === "home" ? " is-home" : ""}`}>
@@ -148,6 +162,21 @@ export function App() {
             onProductChange={choose}
             onChromeChange={onInsertChrome}
             active={screen === "inserts"}
+          />
+        </div>
+      ) : null}
+      {binVisited ? (
+        <div
+          className={screen === "box" ? "workspace-host" : "workspace-host is-hidden"}
+          hidden={screen !== "box"}
+        >
+          <BinWorkspace
+            lengthUnit={lengthUnit}
+            onLengthUnitChange={setLengthUnit}
+            product="box"
+            onProductChange={choose}
+            onChromeChange={onBinChrome}
+            active={screen === "box"}
           />
         </div>
       ) : null}

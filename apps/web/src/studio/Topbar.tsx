@@ -5,7 +5,7 @@ import type { StudioProduct, StudioScreen } from "./types";
 const PRODUCT_LABEL: Record<StudioProduct, string> = {
   baseplate: "Baseplate",
   inserts: "Cutout",
-  box: "Box",
+  box: "Bin",
   collection: "Collection",
 };
 

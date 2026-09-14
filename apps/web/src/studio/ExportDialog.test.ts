@@ -16,4 +16,9 @@ describe("export dialog copy", () => {
     expect(exportDialogIntro("insert", "stl")).toMatch(/insert solid/i);
     expect(exportDialogIntro("insert", "step")).toMatch(/STEP/i);
   });
+
+  it("describes writing a bin solid", () => {
+    expect(exportDialogIntro("bin", "stl")).toMatch(/bin solid/i);
+    expect(exportDialogIntro("bin", "step")).toMatch(/STEP/i);
+  });
 });

@@ -15,10 +15,10 @@ type ModelCard = {
 const CARDS: ModelCard[] = [
   {
     id: "box",
-    title: "Box",
-    description: "Make a custom box with full control over dimensions and wall placement",
-    action: "Create a box",
-    available: false,
+    title: "Bin",
+    description: "Create open Gridfinity bins with magnets, screws, and label slots",
+    action: "Create a bin",
+    available: true,
     icon: BoxIcon,
   },
   {

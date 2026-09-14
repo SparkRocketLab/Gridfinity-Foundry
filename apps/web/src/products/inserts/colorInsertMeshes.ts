@@ -140,7 +140,7 @@ export function colorInsertMeshes(
   const result: MeshPreview[] = [];
 
   for (const mesh of meshes) {
-    if (mesh.role !== "insert") {
+    if (mesh.role !== "insert" && mesh.role !== "bin") {
       result.push({ ...mesh, color: mesh.color ?? binColor });
       continue;
     }

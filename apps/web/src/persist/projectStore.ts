@@ -11,7 +11,7 @@ const BLOBS = "blobs";
 
 export type StoredProject = {
   id: string;
-  product: "baseplate" | "inserts";
+  product: "baseplate" | "inserts" | "box";
   title: string;
   updatedAt: string;
   document: StudioDocument;

@@ -304,6 +304,22 @@ export function insertExportFilename(
   return `${base}.stl`;
 }
 
+export function binExportFilename(
+  unitsX: number,
+  unitsY: number,
+  heightUnits: number,
+  format: ExportFormat = "stl",
+): string {
+  const heightLabel = Number.isInteger(heightUnits)
+    ? String(heightUnits)
+    : heightUnits.toFixed(1);
+  const base = `bin-${unitsX}x${unitsY}x${heightLabel}u`;
+  if (format === "step") {
+    return `${base}.step`;
+  }
+  return `${base}.stl`;
+}
+
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "stl",
   "3mf",
