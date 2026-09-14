@@ -1,6 +1,7 @@
 import type {
   ArrangementPlacement,
   AssetRef,
+  BinFrontSide,
   Calibration,
   DepthProfile,
   Feature,
@@ -21,9 +22,11 @@ import {
 import {
   buildBinShellFeature,
   buildCavitySubtractFeature,
+  clampBuildPlateMm,
   clampGridSizeMm,
   clampUnitCount,
   footprintMm,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   INSERT_POCKET_OFFSET_DEFAULT_MM,
   FINGER_NOTCH_DIAMETER_MM,
@@ -568,10 +571,26 @@ export type ConfigureBinShellOptions = {
   unitsY: number;
   heightUnits: number;
   wallThicknessMm?: number;
+  interiorWallThicknessMm?: number;
+  compartmentsX?: number;
+  compartmentsY?: number;
+  binStyle?: import("@gridfinity-studio/document").BinStyle;
   lipDesign?: LipDesign;
+  magnets?: boolean;
+  screws?: boolean;
+  labelSlot?: boolean;
+  frontSide?: BinFrontSide;
   pocketOffsetMm?: number;
   customGrid?: boolean;
   customGridSize?: boolean;
+  splitToBuildPlate?: boolean;
+  buildPlateWidthMm?: number;
+  buildPlateDepthMm?: number;
+  /**
+   * When true, replace every binShell with this one (legacy Cutout behavior).
+   * Default updates / creates a single bin by id and leaves other bins alone.
+   */
+  replaceAllBins?: boolean;
 };
 
 function normalizeLipDesign(value: unknown): LipDesign {
@@ -591,21 +610,51 @@ export function configureBinShellCommand(
     type: "ConfigureBinShell",
     label: `Bin ${unitsX}×${unitsY}×${heightUnits}`,
     apply: (doc) => {
-      const existing = doc.features.find((f) => f.kind === "binShell");
+      const existing =
+        (options.id
+          ? doc.features.find(
+              (f) => f.kind === "binShell" && f.id === options.id,
+            )
+          : undefined) ?? doc.features.find((f) => f.kind === "binShell");
       const feature = buildBinShellFeature({
         id: options.id ?? existing?.id ?? "insert-bin",
         unitsX,
         unitsY,
         heightUnits,
-        magnets: false,
+        magnets:
+          options.magnets ??
+          (existing?.kind === "binShell" ? existing.magnets : false),
+        screws:
+          options.screws ??
+          (existing?.kind === "binShell" ? existing.screws : false),
+        labelSlot:
+          options.labelSlot ??
+          (existing?.kind === "binShell" ? existing.labelSlot : false),
+        frontSide:
+          options.frontSide ??
+          (existing?.kind === "binShell" ? existing.frontSide : "south"),
         lipDesign:
           options.lipDesign ??
           (existing?.kind === "binShell"
             ? normalizeLipDesign(existing.lipDesign)
-            : "none"),
+            : "default"),
         wallThicknessMm:
           options.wallThicknessMm ??
           (existing?.kind === "binShell" ? existing.wallThicknessMm : undefined),
+        interiorWallThicknessMm:
+          options.interiorWallThicknessMm ??
+          (existing?.kind === "binShell"
+            ? existing.interiorWallThicknessMm
+            : undefined),
+        compartmentsX:
+          options.compartmentsX ??
+          (existing?.kind === "binShell" ? existing.compartmentsX : 1),
+        compartmentsY:
+          options.compartmentsY ??
+          (existing?.kind === "binShell" ? existing.compartmentsY : 1),
+        binStyle:
+          options.binStyle ??
+          (existing?.kind === "binShell" ? existing.binStyle : "normal"),
         pocketOffsetMm:
           options.pocketOffsetMm ??
           (existing?.kind === "binShell"
@@ -617,12 +666,38 @@ export function configureBinShellCommand(
         customGridSize:
           options.customGridSize ??
           (existing?.kind === "binShell" ? existing.customGridSize : false),
+        splitToBuildPlate:
+          options.splitToBuildPlate ??
+          (existing?.kind === "binShell" ? existing.splitToBuildPlate : false),
+        buildPlateWidthMm:
+          options.buildPlateWidthMm ??
+          (existing?.kind === "binShell"
+            ? existing.buildPlateWidthMm
+            : DEFAULT_INSERT_BUILD_PLATE_MM),
+        buildPlateDepthMm:
+          options.buildPlateDepthMm ??
+          (existing?.kind === "binShell"
+            ? existing.buildPlateDepthMm
+            : DEFAULT_INSERT_BUILD_PLATE_MM),
       });
-      const features: Feature[] = [
-        feature,
-        ...doc.features.filter((f) => f.kind !== "binShell"),
-      ];
-      return { ...doc, features };
+      if (options.replaceAllBins === true) {
+        return {
+          ...doc,
+          features: [
+            feature,
+            ...doc.features.filter((f) => f.kind !== "binShell"),
+          ],
+        };
+      }
+      if (existing?.kind === "binShell") {
+        return {
+          ...doc,
+          features: doc.features.map((f) =>
+            f.id === existing.id ? feature : f,
+          ),
+        };
+      }
+      return { ...doc, features: [...doc.features, feature] };
     },
     invert: (doc) => doc,
   };
@@ -649,6 +724,9 @@ export function setInsertLipDesignCommand(lipDesign: LipDesign): Command {
         pocketOffsetMm: bin.pocketOffsetMm,
         customGrid: bin.customGrid,
         customGridSize: bin.customGridSize,
+        splitToBuildPlate: bin.splitToBuildPlate,
+        buildPlateWidthMm: bin.buildPlateWidthMm,
+        buildPlateDepthMm: bin.buildPlateDepthMm,
       }).apply(doc);
       const arrangement =
         updated.arrangements.find((arr) => arr.targetFeatureId === bin.id) ??
@@ -1216,11 +1294,46 @@ function patchBinShell(
     unitsY: bin?.kind === "binShell" ? bin.unitsY : 1,
     heightUnits: bin?.kind === "binShell" ? bin.heightUnits : 1,
     wallThicknessMm: bin?.kind === "binShell" ? bin.wallThicknessMm : undefined,
+    lipDesign: bin?.kind === "binShell" ? bin.lipDesign : undefined,
     pocketOffsetMm: bin?.kind === "binShell" ? bin.pocketOffsetMm : undefined,
     customGrid: bin?.kind === "binShell" ? bin.customGrid : false,
     customGridSize: bin?.kind === "binShell" ? bin.customGridSize : false,
+    splitToBuildPlate:
+      bin?.kind === "binShell" ? bin.splitToBuildPlate : false,
+    buildPlateWidthMm:
+      bin?.kind === "binShell" ? bin.buildPlateWidthMm : undefined,
+    buildPlateDepthMm:
+      bin?.kind === "binShell" ? bin.buildPlateDepthMm : undefined,
     ...patch,
   }).apply(doc);
+}
+
+export function setInsertSplitToBuildPlateCommand(enabled: boolean): Command {
+  return {
+    id: `insert-split-${Date.now()}`,
+    type: "SetInsertSplitToBuildPlate",
+    label: enabled ? "Split to build plate" : "Single piece",
+    apply: (doc) => patchBinShell(doc, { splitToBuildPlate: enabled }),
+    invert: (doc) => doc,
+  };
+}
+
+export function setInsertBuildPlateSizeCommand(
+  widthMm: number,
+  depthMm: number,
+): Command {
+  return {
+    id: `insert-bed-${Date.now()}`,
+    type: "SetInsertBuildPlateSize",
+    label: "Set build plate size",
+    apply: (doc) =>
+      patchBinShell(doc, {
+        buildPlateWidthMm: clampBuildPlateMm(widthMm),
+        buildPlateDepthMm: clampBuildPlateMm(depthMm),
+        splitToBuildPlate: true,
+      }),
+    invert: (doc) => doc,
+  };
 }
 
 export function setInsertGridSizeMmCommand(gridSizeMm: number): Command {

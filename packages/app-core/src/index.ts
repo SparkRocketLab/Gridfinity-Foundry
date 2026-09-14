@@ -276,6 +276,17 @@ export function configureBaseplateCommand(
 }
 
 export {
+  addBinShellCommand,
+  binShellFeatures,
+  configureStandaloneBinCommand,
+  removeBinShellCommand,
+} from "./binCommands.js";
+export type {
+  AddBinShellOptions,
+  ConfigureStandaloneBinOptions,
+} from "./binCommands.js";
+
+export {
   autosizeInsertBinCommand,
   configureBinShellCommand,
   deleteMeasurementCommand,
@@ -292,6 +303,8 @@ export {
   setArrangementPlacementsCommand,
   setInsertPocketOffsetCommand,
   setInsertLipDesignCommand,
+  setInsertSplitToBuildPlateCommand,
+  setInsertBuildPlateSizeCommand,
   setInsertCustomGridCommand,
   setInsertCustomGridSizeCommand,
   setInsertGridSizeMmCommand,

@@ -27,6 +27,10 @@ import {
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
   setAllToolsPocketDepthCommand,
+  addBinShellCommand,
+  binShellFeatures,
+  configureStandaloneBinCommand,
+  removeBinShellCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -522,8 +526,8 @@ describe("insert layout shapes", () => {
     if (!bin || bin.kind !== "binShell") {
       throw new Error("expected bin shell");
     }
-    const inner = footprintMm(bin.unitsX, bin.unitsY).widthMm - 2;
-    expect(notch?.transform.translation.x).toBeCloseTo(inner / 2, 0);
+    const outer = footprintMm(bin.unitsX, bin.unitsY).widthMm;
+    expect(notch?.transform.translation.x).toBeCloseTo(outer / 2, 0);
   });
 
   it("leaves finger notches in place when auto-placing traces", () => {
@@ -738,5 +742,56 @@ describe("insert layout shapes", () => {
     const wrench = session.Document.tools.find((t) => t.id === "t1")!;
     expect(after.depthProfile).toMatchObject({ kind: "constant", depthMm: 6 });
     expect(wrench.depthProfile).toMatchObject({ kind: "constant", depthMm: 20 });
+  });
+});
+
+describe("standalone bin commands", () => {
+  it("keeps multiple bins independently configurable", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Bins" }));
+    session.dispatch(addBinShellCommand({ id: "a", unitsX: 2, unitsY: 1, heightUnits: 6 }));
+    session.dispatch(addBinShellCommand({ id: "b", unitsX: 1, unitsY: 1, heightUnits: 3 }));
+    expect(binShellFeatures(session.Document)).toHaveLength(2);
+
+    session.dispatch(
+      configureStandaloneBinCommand({
+        id: "a",
+        unitsX: 3,
+        unitsY: 2,
+        heightUnits: 8,
+        wallThicknessMm: 1.2,
+        floorThicknessMm: 1.5,
+        lipDesign: "default",
+        magnets: true,
+        screws: true,
+        labelSlot: true,
+        frontSide: "east",
+      }),
+    );
+
+    const bins = binShellFeatures(session.Document);
+    const a = bins.find((bin) => bin.id === "a")!;
+    const b = bins.find((bin) => bin.id === "b")!;
+    expect(a).toMatchObject({
+      unitsX: 3,
+      unitsY: 2,
+      heightUnits: 8,
+      magnets: true,
+      screws: true,
+      labelSlot: true,
+      frontSide: "east",
+      pocketOffsetMm: 1.5,
+    });
+    expect(b).toMatchObject({
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits: 3,
+      magnets: false,
+      labelSlot: false,
+    });
+
+    session.dispatch(removeBinShellCommand("a"));
+    expect(binShellFeatures(session.Document).map((bin) => bin.id)).toEqual([
+      "b",
+    ]);
   });
 });
