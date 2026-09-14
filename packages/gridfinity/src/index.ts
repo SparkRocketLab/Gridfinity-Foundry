@@ -4,10 +4,15 @@ export {
   baseplateOuterSizeMm,
   baseplateSizeMm,
   cellCenterMm,
+  clampCompartmentCount,
   clampDrawerMm,
+  clampFloorThicknessMm,
   clampGridSizeMm,
+  clampInteriorWallThicknessMm,
   clampSpacerMm,
   clampUnitCount,
+  clampWallThicknessMm,
+  floorThicknessForBinStyle,
   cornerPadHeightMm,
   footprintMm,
   heightMm,
@@ -23,12 +28,16 @@ export {
 export type { BaseplateSpacersMm, DrawerFitResult } from "./math.js";
 
 export {
+  DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
+  DEFAULT_BIN_WALL_THICKNESS_MM,
   DEFAULT_BUILD_PLATE_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
   buildBaseplateFeature,
   buildBinShellFeature,
   buildCavitySubtractFeature,
   buildLabelPlateFeature,
   normalizeBaseplateFeature,
+  normalizeBinShellFeature,
 } from "./features.js";
 export type {
   BaseplateOptions,

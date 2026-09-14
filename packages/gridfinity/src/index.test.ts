@@ -4,8 +4,10 @@ import {
   baseplateSizeMm,
   buildBinShellFeature,
   cellCenterMm,
+  clampFloorThicknessMm,
   clampGridSizeMm,
   clampUnitCount,
+  clampWallThicknessMm,
   footprintMm,
   heightMm,
   socketTaperWidthMm,
@@ -130,6 +132,23 @@ describe("feature builders", () => {
       unitsY: 2,
       heightUnits: 6,
       lipDesign: "default",
+      screws: false,
+      labelSlot: false,
+      frontSide: "south",
     });
+  });
+});
+
+describe("bin clamps", () => {
+  it("limits wall thickness so the interior stays open", () => {
+    expect(clampWallThicknessMm(0, 1, 1)).toBeGreaterThanOrEqual(0.8);
+    expect(clampWallThicknessMm(40, 1, 1)).toBeLessThan(20);
+  });
+
+  it("limits floor thickness for the chosen height", () => {
+    expect(clampFloorThicknessMm(0, 6)).toBeGreaterThanOrEqual(0.6);
+    expect(clampFloorThicknessMm(100, 2, { lipDesign: "default" })).toBeLessThan(
+      10,
+    );
   });
 });

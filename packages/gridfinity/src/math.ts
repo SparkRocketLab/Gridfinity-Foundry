@@ -38,6 +38,20 @@ export const GRIDFINITY = {
   stackingLipHeightMm: 4.4,
   /** Fuse overlap when attaching the lip onto the bin wall (mm). */
   stackingLipOverlapMm: 0.1,
+  /** Minimum printable wall thickness for open bins (mm). */
+  wallThicknessMinMm: 0.8,
+  /** Minimum solid floor above the Gridfinity socket (mm). */
+  floorThicknessMinMm: 0.6,
+  /** Minimum clear interior opening after walls (mm). */
+  interiorClearanceMinMm: 8,
+  /** Thin leftover floor shell for lightweight underside scoops (mm). */
+  binLiteFloorShellMm: 1.0,
+  /** Label slot height along the front wall (mm). */
+  labelSlotHeightMm: 10,
+  /** How far a label slot cuts into the front wall (mm). */
+  labelSlotDepthMm: 0.9,
+  /** Side inset for the label slot from outer corners (mm). */
+  labelSlotSideInsetMm: 4,
 
   /**
    * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
@@ -244,6 +258,129 @@ export function clampUnitCount(value: number, max = 50): number {
     return 1;
   }
   return Math.min(max, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Clamp wall thickness so the interior opening stays usable for the footprint.
+ */
+export function clampWallThicknessMm(
+  value: number,
+  unitsX: number,
+  unitsY: number,
+  profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+): number {
+  const outer = footprintMm(
+    Math.max(1, unitsX),
+    Math.max(1, unitsY),
+    profile,
+  );
+  const maxWall = Math.max(
+    GRIDFINITY.wallThicknessMinMm,
+    (Math.min(outer.widthMm, outer.depthMm) -
+      GRIDFINITY.interiorClearanceMinMm) /
+      2,
+  );
+  if (!Number.isFinite(value)) {
+    return GRIDFINITY.wallThicknessDefaultMm;
+  }
+  return Math.min(maxWall, Math.max(GRIDFINITY.wallThicknessMinMm, value));
+}
+
+/** Divider / interior wall thickness between compartments. */
+export function clampInteriorWallThicknessMm(
+  value: number,
+  unitsX: number,
+  unitsY: number,
+  outerWallThicknessMm: number,
+  profile: GridfinityProfile = DEFAULT_GRIDFINITY_PROFILE,
+): number {
+  const outer = footprintMm(
+    Math.max(1, unitsX),
+    Math.max(1, unitsY),
+    profile,
+  );
+  const outerWall = clampWallThicknessMm(
+    outerWallThicknessMm,
+    unitsX,
+    unitsY,
+    profile,
+  );
+  const usable = Math.min(outer.widthMm, outer.depthMm) - 2 * outerWall;
+  const maxInner = Math.max(
+    GRIDFINITY.wallThicknessMinMm,
+    usable - GRIDFINITY.interiorClearanceMinMm,
+  );
+  if (!Number.isFinite(value)) {
+    return 0.8;
+  }
+  return Math.min(maxInner, Math.max(GRIDFINITY.wallThicknessMinMm, value));
+}
+
+export function clampCompartmentCount(value: number, max = 12): number {
+  if (!Number.isFinite(value)) {
+    return 1;
+  }
+  return Math.min(max, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Floor thickness above the Gridfinity socket for standalone bin styles.
+ * Lightweight keeps a thin printable shell; normal is a solid base deck.
+ */
+export function floorThicknessForBinStyle(
+  style: "normal" | "lightweight",
+  wallThicknessMm: number,
+  options?: {
+    magnets?: boolean;
+    lipDesign?: "default" | "none";
+    heightUnits?: number;
+    profile?: GridfinityProfile;
+  },
+): number {
+  const wall = Math.max(GRIDFINITY.wallThicknessMinMm, wallThicknessMm);
+  const preferred = style === "lightweight" ? wall : Math.max(1.2, wall);
+  return clampFloorThicknessMm(preferred, options?.heightUnits ?? 6, {
+    magnets: options?.magnets,
+    lipDesign: options?.lipDesign,
+    profile: options?.profile,
+  });
+}
+
+/**
+ * Clamp solid floor thickness above the Gridfinity socket.
+ * External bin height is unchanged; thicker floors reduce usable depth.
+ */
+export function clampFloorThicknessMm(
+  value: number,
+  heightUnits: number,
+  options?: {
+    magnets?: boolean;
+    lipDesign?: "default" | "none";
+    profile?: GridfinityProfile;
+  },
+): number {
+  const profile = options?.profile ?? DEFAULT_GRIDFINITY_PROFILE;
+  const topZ = heightMm(Math.max(0.1, heightUnits), profile);
+  const cavityTopZ =
+    options?.lipDesign === "default"
+      ? Math.max(0, topZ - GRIDFINITY.stackingLipHeightMm)
+      : topZ;
+  const baseZ = GRIDFINITY.baseThicknessMm;
+  const magnetFloor = options?.magnets
+    ? GRIDFINITY.magnetDepthMm + GRIDFINITY.magnetFloorMm
+    : 0;
+  const minFloor = Math.max(
+    GRIDFINITY.floorThicknessMinMm,
+    Math.max(0, magnetFloor - baseZ),
+  );
+  const maxFloor = Math.max(
+    minFloor,
+    cavityTopZ - baseZ - GRIDFINITY.interiorClearanceMinMm,
+  );
+  if (!Number.isFinite(value)) {
+    return minFloor;
+  }
+  return Math.min(maxFloor, Math.max(minFloor, value));
 }
 
 export function clampDrawerMm(value: number): number {
