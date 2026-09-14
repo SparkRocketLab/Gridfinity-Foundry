@@ -74,7 +74,43 @@ describe("migrateDocument", () => {
     expect(migrated.features[0]).toMatchObject({
       kind: "binShell",
       lipDesign: "none",
+      splitToBuildPlate: false,
+      buildPlateWidthMm: 250,
+      buildPlateDepthMm: 250,
+      screws: false,
+      labelSlot: false,
+      frontSide: "south",
     });
     expect(migrated.features[0]).not.toHaveProperty("stackingLip");
+  });
+
+  it("migrates v3 binShell features with screws and label defaults", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 3,
+      features: [
+        {
+          id: "insert-bin",
+          kind: "binShell",
+          unitsX: 2,
+          unitsY: 2,
+          heightUnits: 4,
+          wallThicknessMm: 1,
+          lipDesign: "default",
+          magnets: false,
+          pocketOffsetMm: 0,
+          splitToBuildPlate: false,
+          buildPlateWidthMm: 250,
+          buildPlateDepthMm: 250,
+        },
+      ],
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(migrated.features[0]).toMatchObject({
+      screws: false,
+      labelSlot: false,
+      frontSide: "south",
+    });
   });
 });

@@ -1,8 +1,15 @@
-export { DOCUMENT_SCHEMA_VERSION, LIP_DESIGNS } from "./types.js";
+export {
+  BIN_FRONT_SIDES,
+  BIN_STYLES,
+  DOCUMENT_SCHEMA_VERSION,
+  LIP_DESIGNS,
+} from "./types.js";
 export type {
   Arrangement,
   ArrangementPlacement,
   AssetRef,
+  BinFrontSide,
+  BinStyle,
   Calibration,
   DepthProfile,
   DocumentDiagnostic,

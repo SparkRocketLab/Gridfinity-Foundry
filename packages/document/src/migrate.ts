@@ -33,6 +33,111 @@ export const migrations: Migration[] = [
       };
     },
   },
+  {
+    from: 2,
+    to: 3,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          return {
+            ...feature,
+            splitToBuildPlate:
+              typeof feature.splitToBuildPlate === "boolean"
+                ? feature.splitToBuildPlate
+                : false,
+            buildPlateWidthMm:
+              typeof feature.buildPlateWidthMm === "number"
+                ? feature.buildPlateWidthMm
+                : 250,
+            buildPlateDepthMm:
+              typeof feature.buildPlateDepthMm === "number"
+                ? feature.buildPlateDepthMm
+                : 250,
+          };
+        }),
+      };
+    },
+  },
+  {
+    from: 3,
+    to: 4,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          return {
+            ...feature,
+            screws:
+              typeof feature.screws === "boolean" ? feature.screws : false,
+            labelSlot:
+              typeof feature.labelSlot === "boolean"
+                ? feature.labelSlot
+                : false,
+            frontSide:
+              feature.frontSide === "north" ||
+              feature.frontSide === "south" ||
+              feature.frontSide === "east" ||
+              feature.frontSide === "west"
+                ? feature.frontSide
+                : "south",
+          };
+        }),
+      };
+    },
+  },
+  {
+    from: 4,
+    to: 5,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          return {
+            ...feature,
+            binStyle:
+              feature.binStyle === "lightweight" ? "lightweight" : "normal",
+            interiorWallThicknessMm:
+              typeof feature.interiorWallThicknessMm === "number"
+                ? feature.interiorWallThicknessMm
+                : 0.8,
+            compartmentsX:
+              typeof feature.compartmentsX === "number"
+                ? feature.compartmentsX
+                : 1,
+            compartmentsY:
+              typeof feature.compartmentsY === "number"
+                ? feature.compartmentsY
+                : 1,
+          };
+        }),
+      };
+    },
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {

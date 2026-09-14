@@ -1,9 +1,17 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 2 as const;
+export const DOCUMENT_SCHEMA_VERSION = 5 as const;
 
 /** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
 export const LIP_DESIGNS = ["default", "none"] as const;
 export type LipDesign = (typeof LIP_DESIGNS)[number];
+
+/** Which side of a bin is treated as the front (labels / presentation). */
+export const BIN_FRONT_SIDES = ["south", "north", "east", "west"] as const;
+export type BinFrontSide = (typeof BIN_FRONT_SIDES)[number];
+
+/** Standalone bin base styles. Lightweight scoops material from the underside. */
+export const BIN_STYLES = ["normal", "lightweight"] as const;
+export type BinStyle = (typeof BIN_STYLES)[number];
 
 export type Vec2 = { x: number; y: number };
 
@@ -143,15 +151,38 @@ export type Feature =
       unitsY: number;
       heightUnits: number;
       wallThicknessMm: number;
+      /** Divider wall thickness between compartments (mm). */
+      interiorWallThicknessMm: number;
+      /** Compartment grid along X (1 = no dividers). */
+      compartmentsX: number;
+      /** Compartment grid along Y (1 = no dividers). */
+      compartmentsY: number;
+      /** Solid vs scooped underside for standalone bins. */
+      binStyle: BinStyle;
       /** Rim lip on the cutout tray. `"none"` keeps a flat top. */
       lipDesign: LipDesign;
       magnets: boolean;
+      /** M3 screw holes through each Gridfinity base cup (four per cell). */
+      screws: boolean;
+      /** Gridfinity-compatible label slot on the front wall. */
+      labelSlot: boolean;
+      /**
+       * Which side is the front for labels and presentation.
+       * Does not change the bin's footprint or height.
+       */
+      frontSide: BinFrontSide;
       /** Solid floor between the pocket and the Gridfinity socket (mm). */
       pocketOffsetMm?: number;
       /** When true, unitsX/unitsY stay user-set instead of shrinking to tools. */
       customGrid?: boolean;
       /** When true, gridfinity.gridSizeMm is user-set instead of the 42 mm default. */
       customGridSize?: boolean;
+      /** When true, split the insert into segments that fit the build plate. */
+      splitToBuildPlate: boolean;
+      /** Build volume width (mm). Used when splitToBuildPlate is true. */
+      buildPlateWidthMm: number;
+      /** Build volume depth (mm). Used when splitToBuildPlate is true. */
+      buildPlateDepthMm: number;
     }
   | {
       id: string;
