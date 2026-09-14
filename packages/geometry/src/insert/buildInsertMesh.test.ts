@@ -87,6 +87,37 @@ describe("buildInsertMesh", () => {
     expect(foundInnerWall).toBe(true);
   });
 
+  it("scoops the cavity floor from the top for lightweight bins", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 3.6,
+      binStyle: "lightweight",
+      lipDesign: "none",
+      pockets: [],
+    });
+    const ribFloorZ = 4.75 + 3.6;
+    const scoopFloorZ = 4.75 + 1.0;
+    let foundRib = false;
+    let foundScoop = false;
+    for (let i = 2; i < mesh.positions.length; i += 3) {
+      const z = mesh.positions[i]!;
+      if (Math.abs(z - ribFloorZ) < 0.15) {
+        foundRib = true;
+      }
+      if (Math.abs(z - scoopFloorZ) < 0.15) {
+        foundScoop = true;
+      }
+    }
+    expect(foundRib).toBe(true);
+    expect(foundScoop).toBe(true);
+  });
+
   it("adds pocket vertices below the top", () => {
     const mesh = buildInsertMesh({
       unitsX: 2,

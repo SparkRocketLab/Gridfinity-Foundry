@@ -30,7 +30,7 @@ import { lipProfileRing } from "./stackingLip.js";
 import {
   binFloorStack,
   labelSlotBox,
-  liteUndersideTopZ,
+  lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
 } from "./openBinCavity.js";
 
@@ -72,6 +72,21 @@ function prismFromRing(points: Vec2[], zTop: number, heightMm: number): Shape3D 
   }
   const travel = Math.max(0.4, heightMm);
   return asSolid(pen.close().sketchOnPlane("XY", zTop).extrude(-travel));
+}
+
+/** Ruled frustum from rib opening down to the smaller scoop floor. */
+function chamferScoopCutter(scoop: {
+  topPoints: Vec2[];
+  bottomPoints: Vec2[];
+  ribZ: number;
+  scoopZ: number;
+}): Shape3D {
+  const top = sketchFromRing(scoop.topPoints, scoop.ribZ + 0.25);
+  const bottom = sketchFromRing(scoop.bottomPoints, scoop.scoopZ);
+  if (!("loftWith" in top) || typeof top.loftWith !== "function") {
+    throw new Error("OpenCascade sketch does not support loft");
+  }
+  return asSolid(top.loftWith(bottom as never, { ruled: true }));
 }
 
 function applySlotTransform(shape: Shape3D, transform: Transform2D): Shape3D {
@@ -440,51 +455,17 @@ function cutLabelSlot(
   return cutSafe(body, cutter, diagnostics, "label slot");
 }
 
-/** Scoop material from under each Gridfinity cup, leaving a thin floor shell. */
-function cutLightweightUnderside(
-  body: Shape3D,
-  params: InsertMeshParams,
-  stack: ReturnType<typeof binFloorStack>,
-  diagnostics: InsertSolidResult["diagnostics"],
-): Shape3D {
-  const topZ = liteUndersideTopZ(stack.floorMin);
-  if (topZ <= 0.5) {
-    return body;
-  }
-  const pitch = params.profile.gridSizeMm;
-  const cupTop = pitch - GRIDFINITY.binClearanceMm;
-  const keep = params.magnets
-    ? Math.max(stack.wallThicknessMm, GRIDFINITY.cornerPadSizeMm * 0.45)
-    : Math.max(stack.wallThicknessMm, 1.2);
-  const scoopSize = Math.max(8, cupTop - 2 * keep);
-  const scoopR = Math.max(0.6, GRIDFINITY.socketCornerRadiusMm - keep);
-  let next = body;
-  for (let col = 0; col < params.unitsX; col += 1) {
-    for (let row = 0; row < params.unitsY; row += 1) {
-      const c = cellCenterMm(col, row, params.profile);
-      const cx = c.x - GRIDFINITY.binClearanceMm / 2;
-      const cy = c.y - GRIDFINITY.binClearanceMm / 2;
-      const cutter = asSolid(
-        drawRoundedRectangle(scoopSize, scoopSize, scoopR)
-          .translate(cx, cy)
-          .sketchOnPlane("XY", -0.2)
-          .extrude(topZ + 0.4),
-      );
-      next = cutSafe(next, cutter, diagnostics, "lightweight scoop");
-    }
-  }
-  return next;
-}
-
 export async function buildInsertSolid(
   params: InsertMeshParams,
 ): Promise<InsertSolidResult> {
   const diagnostics: InsertSolidResult["diagnostics"] = [];
   const stack = binFloorStack(params);
-  const { cavityTopZ, floorMin, widthMm, depthMm, radius } = stack;
+  const { cavityTopZ, floorMin, scoopFloorZ, widthMm, depthMm, radius } = stack;
   const lipDesign = params.lipDesign ?? "none";
   const lipSides = params.lipSides ?? ALL_LIP_SIDES;
-  const maxDepth = Math.max(0.4, cavityTopZ - floorMin);
+  const deepestFloor =
+    stack.binStyle === "lightweight" ? scoopFloorZ : floorMin;
+  const maxDepth = Math.max(0.4, cavityTopZ - deepestFloor);
   let body = trayBody(params, cavityTopZ);
 
   if (lipDesign === "default" && hasAnyLipSide(lipSides)) {
@@ -516,10 +497,6 @@ export async function buildInsertSolid(
 
   body = cutMagnetAndScrewHoles(body, params, diagnostics);
 
-  if (stack.binStyle === "lightweight" && params.tray) {
-    body = cutLightweightUnderside(body, params, stack, diagnostics);
-  }
-
   const pockets = pocketsWithOpenBinCavity(params).filter(
     (p) => p.points.length >= 3,
   );
@@ -541,6 +518,25 @@ export async function buildInsertSolid(
           error instanceof Error
             ? `Invalid pocket ${index + 1}: ${error.message}`
             : "Invalid pocket outline",
+        severity: "warning",
+      });
+    }
+  }
+
+  for (const [index, scoop] of lightweightScoopSpecs(params, stack).entries()) {
+    try {
+      body = cutSafe(
+        body,
+        chamferScoopCutter(scoop),
+        diagnostics,
+        `lightweight scoop ${index + 1}`,
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Skipped lightweight scoop ${index + 1}: ${error.message}`
+            : `Skipped lightweight scoop ${index + 1}`,
         severity: "warning",
       });
     }
