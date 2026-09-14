@@ -10,6 +10,7 @@ import {
   FINGER_NOTCH_ABOVE_POCKET_MM,
   FINGER_NOTCH_LENGTH_DEFAULT_MM,
   clampFingerNotchDiameterMm,
+  circlePoints,
   fingerNotchByMovingEnd,
   fingerNotchDepthMm,
   fingerNotchEndLocals,
@@ -18,6 +19,10 @@ import {
   fingerNotchDiameterMm,
   fingerNotchPoints,
   fingerNotchPolygon,
+  hexagonPoints,
+  pocketShapeSizeFromOutline,
+  rectanglePoints,
+  squarePoints,
 } from "./shapes.js";
 
 describe("finger notch shape", () => {
@@ -117,5 +122,50 @@ describe("finger notch shape", () => {
       (Math.atan2(12, 70) * 180) / Math.PI,
       4,
     );
+  });
+});
+
+describe("pocket shapes", () => {
+  it("builds a circle with the requested diameter", () => {
+    const points = circlePoints(24);
+    const bounds = polygonBounds(points);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(24, 3);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(24, 3);
+    expect(signedArea(points)).toBeGreaterThan(0);
+  });
+
+  it("builds square, rectangle, and hexagon outlines", () => {
+    const square = polygonBounds(squarePoints(18));
+    expect(square.maxX - square.minX).toBeCloseTo(18, 4);
+    expect(square.maxY - square.minY).toBeCloseTo(18, 4);
+
+    const rect = polygonBounds(rectanglePoints(30, 12));
+    expect(rect.maxX - rect.minX).toBeCloseTo(30, 4);
+    expect(rect.maxY - rect.minY).toBeCloseTo(12, 4);
+
+    const hex = polygonBounds(hexagonPoints(20));
+    expect(Math.min(hex.maxX - hex.minX, hex.maxY - hex.minY)).toBeCloseTo(
+      20,
+      3,
+    );
+    expect(signedArea(hexagonPoints(20))).toBeGreaterThan(0);
+  });
+
+  it("round-trips size from generated outlines", () => {
+    expect(
+      pocketShapeSizeFromOutline("circle", circlePoints(22)).sizeMm,
+    ).toBeCloseTo(22, 3);
+    expect(
+      pocketShapeSizeFromOutline("square", squarePoints(16)).sizeMm,
+    ).toBeCloseTo(16, 4);
+    const rect = pocketShapeSizeFromOutline(
+      "rectangle",
+      rectanglePoints(28, 14),
+    );
+    expect(rect.widthMm).toBeCloseTo(28, 4);
+    expect(rect.depthMm).toBeCloseTo(14, 4);
+    expect(
+      pocketShapeSizeFromOutline("hexagon", hexagonPoints(18)).sizeMm,
+    ).toBeCloseTo(18, 3);
   });
 });

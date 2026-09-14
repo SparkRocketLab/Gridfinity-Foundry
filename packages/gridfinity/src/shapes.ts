@@ -90,6 +90,22 @@ export function isBuiltinShape(tool: { builtinShape?: string }): boolean {
   return tool.builtinShape != null;
 }
 
+/** Finger-notch accessory (U-trough); skipped by packing and rim bounds. */
+export function isFingerNotch(tool: { builtinShape?: string }): boolean {
+  return tool.builtinShape === "fingerNotch";
+}
+
+/** Generated prism cutouts that pack and validate like photo traces. */
+export function isBuiltinPocketShape(tool: { builtinShape?: string }): boolean {
+  const kind = tool.builtinShape;
+  return (
+    kind === "circle" ||
+    kind === "square" ||
+    kind === "rectangle" ||
+    kind === "hexagon"
+  );
+}
+
 export type FingerNotchEnd = "minus" | "plus";
 
 /** Local tips of the two end radii, along the slot axis. */
@@ -161,4 +177,160 @@ export function fingerNotchByMovingEnd(
   return end === "plus"
     ? fingerNotchFromSegment(fixed, moving, diameterMm)
     : fingerNotchFromSegment(moving, fixed, diameterMm);
+}
+
+export const POCKET_SHAPE_SIZE_DEFAULT_MM = 20;
+export const POCKET_SHAPE_SIZE_MIN_MM = 2;
+export const POCKET_SHAPE_SIZE_MAX_MM = 200;
+export const RECTANGLE_WIDTH_DEFAULT_MM = 30;
+export const RECTANGLE_DEPTH_DEFAULT_MM = 20;
+export const CIRCLE_SEGMENTS = 48;
+
+export type PocketShapeKind = "circle" | "square" | "rectangle" | "hexagon";
+
+export function clampPocketShapeSizeMm(sizeMm: number): number {
+  if (!Number.isFinite(sizeMm)) {
+    return POCKET_SHAPE_SIZE_DEFAULT_MM;
+  }
+  return Math.min(
+    POCKET_SHAPE_SIZE_MAX_MM,
+    Math.max(POCKET_SHAPE_SIZE_MIN_MM, sizeMm),
+  );
+}
+
+export function circlePoints(
+  diameterMm: number = POCKET_SHAPE_SIZE_DEFAULT_MM,
+  segments: number = CIRCLE_SEGMENTS,
+): Vec2[] {
+  const diameter = clampPocketShapeSizeMm(diameterMm);
+  const radius = diameter / 2;
+  const steps = Math.max(12, Math.round(segments));
+  const points: Vec2[] = [];
+  for (let i = 0; i < steps; i += 1) {
+    const angle = (i * 2 * Math.PI) / steps;
+    points.push({
+      x: radius * Math.cos(angle),
+      y: radius * Math.sin(angle),
+    });
+  }
+  return points;
+}
+
+export function squarePoints(
+  sizeMm: number = POCKET_SHAPE_SIZE_DEFAULT_MM,
+): Vec2[] {
+  const half = clampPocketShapeSizeMm(sizeMm) / 2;
+  return [
+    { x: half, y: -half },
+    { x: half, y: half },
+    { x: -half, y: half },
+    { x: -half, y: -half },
+  ];
+}
+
+export function rectanglePoints(
+  widthMm: number = RECTANGLE_WIDTH_DEFAULT_MM,
+  depthMm: number = RECTANGLE_DEPTH_DEFAULT_MM,
+): Vec2[] {
+  const halfW = clampPocketShapeSizeMm(widthMm) / 2;
+  const halfD = clampPocketShapeSizeMm(depthMm) / 2;
+  return [
+    { x: halfW, y: -halfD },
+    { x: halfW, y: halfD },
+    { x: -halfW, y: halfD },
+    { x: -halfW, y: -halfD },
+  ];
+}
+
+/** Flat-top hexagon; `sizeMm` is flat-to-flat distance. */
+export function hexagonPoints(
+  sizeMm: number = POCKET_SHAPE_SIZE_DEFAULT_MM,
+): Vec2[] {
+  const flatToFlat = clampPocketShapeSizeMm(sizeMm);
+  const radius = flatToFlat / Math.sqrt(3);
+  const points: Vec2[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (i * Math.PI) / 3;
+    points.push({
+      x: radius * Math.cos(angle),
+      y: radius * Math.sin(angle),
+    });
+  }
+  return points;
+}
+
+export function circlePolygon(id: string, diameterMm?: number): Polygon {
+  return { id, points: circlePoints(diameterMm) };
+}
+
+export function squarePolygon(id: string, sizeMm?: number): Polygon {
+  return { id, points: squarePoints(sizeMm) };
+}
+
+export function rectanglePolygon(
+  id: string,
+  widthMm?: number,
+  depthMm?: number,
+): Polygon {
+  return { id, points: rectanglePoints(widthMm, depthMm) };
+}
+
+export function hexagonPolygon(id: string, sizeMm?: number): Polygon {
+  return { id, points: hexagonPoints(sizeMm) };
+}
+
+export function pocketShapeSizeFromOutline(
+  kind: PocketShapeKind,
+  points: Vec2[],
+): { sizeMm: number; widthMm: number; depthMm: number } {
+  const bounds = polygonBounds(points);
+  const widthMm = Math.max(0, bounds.maxX - bounds.minX);
+  const depthMm = Math.max(0, bounds.maxY - bounds.minY);
+  if (kind === "rectangle") {
+    return {
+      sizeMm: Math.max(widthMm, depthMm),
+      widthMm,
+      depthMm,
+    };
+  }
+  if (kind === "hexagon") {
+    const sizeMm = Math.min(widthMm, depthMm);
+    return { sizeMm, widthMm, depthMm };
+  }
+  const sizeMm = Math.max(widthMm, depthMm);
+  return { sizeMm, widthMm: sizeMm, depthMm: sizeMm };
+}
+
+export function pocketShapePolygon(
+  kind: PocketShapeKind,
+  id: string,
+  size: { sizeMm?: number; widthMm?: number; depthMm?: number },
+): Polygon {
+  if (kind === "circle") {
+    return circlePolygon(id, size.sizeMm ?? size.widthMm);
+  }
+  if (kind === "square") {
+    return squarePolygon(id, size.sizeMm ?? size.widthMm);
+  }
+  if (kind === "hexagon") {
+    return hexagonPolygon(id, size.sizeMm ?? size.widthMm);
+  }
+  return rectanglePolygon(
+    id,
+    size.widthMm ?? size.sizeMm ?? RECTANGLE_WIDTH_DEFAULT_MM,
+    size.depthMm ?? size.sizeMm ?? RECTANGLE_DEPTH_DEFAULT_MM,
+  );
+}
+
+export function pocketShapeLabel(kind: PocketShapeKind): string {
+  switch (kind) {
+    case "circle":
+      return "Circle";
+    case "square":
+      return "Square";
+    case "rectangle":
+      return "Rectangle";
+    case "hexagon":
+      return "Hexagon";
+  }
 }
