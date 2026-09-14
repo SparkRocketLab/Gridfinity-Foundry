@@ -17,16 +17,37 @@ const ISSUE_FILL = "rgba(194,59,42,0.18)";
 const ISSUE_STROKE = "#c23b2a";
 const WARN_FILL = "rgba(212,160,24,0.22)";
 const WARN_STROKE = "#c49214";
+const SPLIT_STROKE = "#e8913a";
+const LIP_STROKE = "rgba(80,88,98,0.55)";
 
 type LayoutHandle = { id: string; point: Vec2 };
+
+/** One printable tile in full-bin world coordinates (mm). */
+export type LayoutSplitTile = {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  /** e.g. "1 of 2" */
+  label: string;
+  /** Outer edges that keep a stacking lip; cut faces are omitted. */
+  lipSides?: {
+    west: boolean;
+    east: boolean;
+    south: boolean;
+    north: boolean;
+  };
+};
 
 type LayoutCanvasProps = {
   widthMm: number;
   depthMm: number;
   unitsX: number;
   unitsY: number;
-  /** Inset (mm) from the outer footprint for the stacking-lip inner edge. */
+  /** Inset (mm) from each part outer edge for the stacking-lip inner edge. */
   lipInsetMm?: number;
+  /** When set (2+ tiles), draw split seams, part labels, and per-tile lip. */
+  splitTiles?: LayoutSplitTile[];
   tools: Tool[];
   selectedToolId: string | null;
   issueToolIds?: ReadonlySet<string>;
@@ -164,6 +185,7 @@ export function LayoutCanvas({
   unitsX,
   unitsY,
   lipInsetMm = 0,
+  splitTiles = [],
   tools,
   selectedToolId,
   issueToolIds,
@@ -227,32 +249,6 @@ export function LayoutCanvas({
     ctx.setLineDash([5, 3.5]);
     ctx.fillRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
     ctx.strokeRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
-    if (lipInsetMm > 0.05) {
-      const lipOrigin = worldToCanvas(
-        { x: lipInsetMm, y: lipInsetMm },
-        widthMm,
-        depthMm,
-        w,
-        h,
-        PAD,
-      );
-      const lipFar = worldToCanvas(
-        { x: widthMm - lipInsetMm, y: depthMm - lipInsetMm },
-        widthMm,
-        depthMm,
-        w,
-        h,
-        PAD,
-      );
-      ctx.strokeStyle = "rgba(80,88,98,0.55)";
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(
-        lipOrigin.x,
-        lipFar.y,
-        lipFar.x - lipOrigin.x,
-        lipOrigin.y - lipFar.y,
-      );
-    }
     ctx.setLineDash([]);
 
     ctx.strokeStyle = "rgba(80,88,98,0.28)";
@@ -274,6 +270,167 @@ export function LayoutCanvas({
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
+    }
+
+    const drawLipRect = (minX: number, minY: number, maxX: number, maxY: number) => {
+      if (lipInsetMm <= 0.05) {
+        return;
+      }
+      const inset = Math.min(
+        lipInsetMm,
+        Math.max(0, (maxX - minX) / 2 - 0.5),
+        Math.max(0, (maxY - minY) / 2 - 0.5),
+      );
+      if (inset <= 0.05) {
+        return;
+      }
+      const a = worldToCanvas(
+        { x: minX + inset, y: minY + inset },
+        widthMm,
+        depthMm,
+        w,
+        h,
+        PAD,
+      );
+      const b = worldToCanvas(
+        { x: maxX - inset, y: maxY - inset },
+        widthMm,
+        depthMm,
+        w,
+        h,
+        PAD,
+      );
+      ctx.strokeStyle = LIP_STROKE;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(a.x, b.y, b.x - a.x, a.y - b.y);
+      ctx.setLineDash([]);
+    };
+
+    const drawLipOnSides = (
+      minX: number,
+      minY: number,
+      maxX: number,
+      maxY: number,
+      sides: {
+        west: boolean;
+        east: boolean;
+        south: boolean;
+        north: boolean;
+      },
+    ) => {
+      if (lipInsetMm <= 0.05) {
+        return;
+      }
+      const inset = Math.min(
+        lipInsetMm,
+        Math.max(0, (maxX - minX) / 2 - 0.5),
+        Math.max(0, (maxY - minY) / 2 - 0.5),
+      );
+      if (inset <= 0.05) {
+        return;
+      }
+      const x0 = minX + inset;
+      const x1 = maxX - inset;
+      const y0 = minY + inset;
+      const y1 = maxY - inset;
+      const stroke = (ax: number, ay: number, bx: number, by: number) => {
+        const a = worldToCanvas({ x: ax, y: ay }, widthMm, depthMm, w, h, PAD);
+        const b = worldToCanvas({ x: bx, y: by }, widthMm, depthMm, w, h, PAD);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      };
+      ctx.strokeStyle = LIP_STROKE;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      if (sides.south) {
+        const ax = sides.west ? x0 : minX;
+        const bx = sides.east ? x1 : maxX;
+        stroke(ax, y0, bx, y0);
+      }
+      if (sides.east) {
+        const ay = sides.south ? y0 : minY;
+        const by = sides.north ? y1 : maxY;
+        stroke(x1, ay, x1, by);
+      }
+      if (sides.north) {
+        const ax = sides.east ? x1 : maxX;
+        const bx = sides.west ? x0 : minX;
+        stroke(ax, y1, bx, y1);
+      }
+      if (sides.west) {
+        const ay = sides.north ? y1 : maxY;
+        const by = sides.south ? y0 : minY;
+        stroke(x0, ay, x0, by);
+      }
+      ctx.setLineDash([]);
+    };
+
+    if (splitTiles.length > 1) {
+      for (const tile of splitTiles) {
+        if (tile.lipSides) {
+          drawLipOnSides(
+            tile.minX,
+            tile.minY,
+            tile.maxX,
+            tile.maxY,
+            tile.lipSides,
+          );
+        } else {
+          drawLipRect(tile.minX, tile.minY, tile.maxX, tile.maxY);
+        }
+      }
+
+      ctx.strokeStyle = SPLIT_STROKE;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      const xCuts = new Set<number>();
+      const yCuts = new Set<number>();
+      for (const tile of splitTiles) {
+        if (tile.minX > 1e-6) {
+          xCuts.add(Math.round(tile.minX * 1000) / 1000);
+        }
+        if (tile.minY > 1e-6) {
+          yCuts.add(Math.round(tile.minY * 1000) / 1000);
+        }
+      }
+      for (const x of xCuts) {
+        const a = worldToCanvas({ x, y: 0 }, widthMm, depthMm, w, h, PAD);
+        const b = worldToCanvas({ x, y: depthMm }, widthMm, depthMm, w, h, PAD);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      for (const y of yCuts) {
+        const a = worldToCanvas({ x: 0, y }, widthMm, depthMm, w, h, PAD);
+        const b = worldToCanvas({ x: widthMm, y }, widthMm, depthMm, w, h, PAD);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = SPLIT_STROKE;
+      ctx.font = "600 12px 'Source Sans 3', sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      for (const tile of splitTiles) {
+        const corner = worldToCanvas(
+          { x: tile.minX, y: tile.maxY },
+          widthMm,
+          depthMm,
+          w,
+          h,
+          PAD,
+        );
+        ctx.fillText(tile.label, corner.x + 6, corner.y + 5);
+      }
+    } else {
+      drawLipRect(0, 0, widthMm, depthMm);
     }
 
     ctx.fillStyle = "#5b6472";
@@ -357,6 +514,7 @@ export function LayoutCanvas({
     unitsX,
     unitsY,
     lipInsetMm,
+    splitTiles,
     tools,
     selectedToolId,
     issueToolIds,

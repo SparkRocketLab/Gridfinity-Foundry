@@ -11,6 +11,8 @@ import {
   setInsertGridUnitsCommand,
   setInsertPocketOffsetCommand,
   setInsertLipDesignCommand,
+  setInsertSplitToBuildPlateCommand,
+  setInsertBuildPlateSizeCommand,
   setToolNameCommand,
   setToolOutlinesCommand,
   setToolTransformCommand,
@@ -48,11 +50,13 @@ import {
 import { insertExportFilename, exportModel } from "@gridfinity-studio/exporters";
 import {
   isEvaluationCancelled,
+  lipSidesForSegment,
   type EvaluationResult,
 } from "@gridfinity-studio/geometry";
 import {
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   INSERT_POCKET_OFFSET_DEFAULT_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_DIAMETER_MIN_MM,
   FINGER_NOTCH_DIAMETER_MAX_MM,
@@ -72,6 +76,7 @@ import {
   isBuiltinShape,
   maxPocketDepthMm,
   pocketDepthFromProfile,
+  splitBaseplatePlan,
   stackingLipTaperWidthMm,
   traceOffsetLevelFromMm,
   traceOffsetMm,
@@ -136,6 +141,9 @@ function createInitialInsertSession(): DocumentSession {
     lipDesign: "default",
     magnets: false,
     pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
+    splitToBuildPlate: false,
+    buildPlateWidthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    buildPlateDepthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
   });
   return new DocumentSession({
     ...doc,
@@ -290,6 +298,50 @@ export function InsertWorkspace({
     bin?.kind === "binShell"
       ? footprintMm(bin.unitsX, bin.unitsY, doc.gridfinity)
       : { widthMm: 0, depthMm: 0 };
+  const layoutSplitTiles = useMemo(() => {
+    if (!bin || bin.kind !== "binShell" || !bin.splitToBuildPlate) {
+      return [];
+    }
+    const plan = splitBaseplatePlan({
+      unitsX: bin.unitsX,
+      unitsY: bin.unitsY,
+      buildPlateWidthMm:
+        bin.buildPlateWidthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+      buildPlateDepthMm:
+        bin.buildPlateDepthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+      splitToBuildPlate: true,
+      profile: doc.gridfinity,
+    });
+    if (plan.segments.length <= 1) {
+      return [];
+    }
+    const pitch = doc.gridfinity.gridSizeMm;
+    // Label north-first (visual top), then west→east — matches the mockup.
+    const ordered = [...plan.segments].sort(
+      (a, b) => b.tileRow - a.tileRow || a.tileCol - b.tileCol,
+    );
+    const total = ordered.length;
+    return ordered.map((segment, index) => {
+      const minX = segment.originCol * pitch;
+      const minY = segment.originRow * pitch;
+      const maxX =
+        segment.originCol + segment.unitsX >= plan.totalUnitsX
+          ? outer.widthMm
+          : (segment.originCol + segment.unitsX) * pitch;
+      const maxY =
+        segment.originRow + segment.unitsY >= plan.totalUnitsY
+          ? outer.depthMm
+          : (segment.originRow + segment.unitsY) * pitch;
+      return {
+        minX,
+        minY,
+        maxX,
+        maxY,
+        label: `${index + 1} of ${total}`,
+        lipSides: lipSidesForSegment(plan, segment),
+      };
+    });
+  }, [bin, doc.gridfinity, outer.widthMm, outer.depthMm]);
   const arrangement =
     doc.arrangements.find((a) => a.id === "insert-layout") ?? doc.arrangements[0];
   const traceOffset = arrangement?.clearanceMm ?? traceOffsetMm("small");
@@ -446,7 +498,8 @@ export function InsertWorkspace({
       );
       const file = await exportModel(evaluation, format, {
         filename: insertExportFilename(bin.unitsX, bin.unitsY, bin.heightUnits, format),
-        splitZip: false,
+        splitZip:
+          evaluation.meshPreview.filter((m) => m.role === "insert").length > 1,
       });
       setExportUi((current) =>
         current
@@ -1658,6 +1711,93 @@ export function InsertWorkspace({
                 </button>
               ))}
             </div>
+            <label className="field toggle">
+              <span className="toggle-control">
+                <input
+                  type="checkbox"
+                  checked={bin.splitToBuildPlate === true}
+                  onChange={(e) =>
+                    dispatch(setInsertSplitToBuildPlateCommand(e.target.checked))
+                  }
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+              <span>Split to build plate</span>
+            </label>
+            {bin.splitToBuildPlate ? (
+              <>
+                <label className="field">
+                  <span>Width</span>
+                  <span className="field-shell">
+                    <NumericField
+                      min={lengthBound(40, lengthUnit)}
+                      max={lengthBound(600, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(
+                        bin.buildPlateWidthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+                        lengthUnit,
+                      )}
+                      onCommit={(display) =>
+                        dispatch(
+                          setInsertBuildPlateSizeCommand(
+                            displayToMm(display, lengthUnit),
+                            bin.buildPlateDepthMm ??
+                              DEFAULT_INSERT_BUILD_PLATE_MM,
+                          ),
+                          { coalesce: true },
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
+                </label>
+                <label className="field">
+                  <span>Depth</span>
+                  <span className="field-shell">
+                    <NumericField
+                      min={lengthBound(40, lengthUnit)}
+                      max={lengthBound(600, lengthUnit)}
+                      step={lengthStep(lengthUnit, 1)}
+                      value={mmToDisplay(
+                        bin.buildPlateDepthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+                        lengthUnit,
+                      )}
+                      onCommit={(display) =>
+                        dispatch(
+                          setInsertBuildPlateSizeCommand(
+                            bin.buildPlateWidthMm ??
+                              DEFAULT_INSERT_BUILD_PLATE_MM,
+                            displayToMm(display, lengthUnit),
+                          ),
+                          { coalesce: true },
+                        )
+                      }
+                    />
+                    <span className="field-suffix">{unit}</span>
+                  </span>
+                </label>
+                {(() => {
+                  const plan = splitBaseplatePlan({
+                    unitsX: bin.unitsX,
+                    unitsY: bin.unitsY,
+                    buildPlateWidthMm:
+                      bin.buildPlateWidthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+                    buildPlateDepthMm:
+                      bin.buildPlateDepthMm ?? DEFAULT_INSERT_BUILD_PLATE_MM,
+                    splitToBuildPlate: true,
+                    profile: doc.gridfinity,
+                  });
+                  return (
+                    <p className="hint">
+                      {plan.segments.length} segment
+                      {plan.segments.length === 1 ? "" : "s"}
+                      {" · "}
+                      max {plan.maxCellsX}×{plan.maxCellsY} per bed
+                    </p>
+                  );
+                })()}
+              </>
+            ) : null}
             <span className="field-label">Trace offset</span>
             <div className="mode-switch trace-offset" role="radiogroup" aria-label="Trace offset">
               {TRACE_OFFSET_LEVELS.map((level) => (
@@ -1942,6 +2082,7 @@ export function InsertWorkspace({
               lipInsetMm={
                 bin.lipDesign === "default" ? stackingLipTaperWidthMm() : 0
               }
+              splitTiles={layoutSplitTiles}
               tools={layoutTools}
               selectedToolId={selectedToolId}
               issueToolIds={layoutCollisionIds}
