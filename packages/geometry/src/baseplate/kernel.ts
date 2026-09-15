@@ -402,6 +402,10 @@ export function evaluateDocumentMeshes(
             magnets: raw.magnets === true,
             screws: raw.screws === true,
             labelSlot: raw.labelSlot === true,
+            labelStyle: (raw.labelStyle === "printed" ? "printed" : "tape12") as
+              "tape12" | "printed",
+            labelLengthMm:
+              typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
             frontSide: raw.frontSide ?? "south",
             tray: true,
             wallThicknessMm: raw.wallThicknessMm,
@@ -636,6 +640,10 @@ async function appendOpenCascadeInserts(
         magnets: raw.magnets === true,
         screws: raw.screws === true,
         labelSlot: raw.labelSlot === true,
+        labelStyle: (raw.labelStyle === "printed" ? "printed" : "tape12") as
+          "tape12" | "printed",
+        labelLengthMm:
+          typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
         frontSide: raw.frontSide ?? "south",
         tray: true as const,
         wallThicknessMm: raw.wallThicknessMm,

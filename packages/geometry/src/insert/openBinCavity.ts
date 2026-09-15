@@ -7,6 +7,7 @@ import {
   clampWallThicknessMm,
   footprintMm,
   heightMm,
+  labelPrintedSlotCornerRadiusMm,
 } from "@gridfinity-studio/gridfinity";
 import {
   rectRingWithCornerRadii,
@@ -382,6 +383,206 @@ export function pocketsWithOpenBinCavity(
   return openBinMainPockets(stack, corners);
 }
 
+export type LabelLedgeSpec = {
+  side: BinFrontSide;
+  style: "tape12" | "printed";
+  /** Start of the ledge along the wall axis (mm). */
+  along0: number;
+  /** End of the ledge along the wall axis (mm). */
+  along1: number;
+  /** Wall face coordinate (inner cavity face). */
+  wallPos: number;
+  /** Tip of the ledge into the cavity. */
+  tipPos: number;
+  zTop: number;
+  zFlatBottom: number;
+  /** Bottom of the 45° underside at the wall. */
+  zWedgeBottom: number;
+  /**
+   * Optional top-face pocket for a swappable 3D-printed plate.
+   * Coordinates match the ledge's along / depth axes.
+   */
+  plateSlot?: {
+    along0: number;
+    along1: number;
+    wallPos: number;
+    tipPos: number;
+    zBottom: number;
+    /** Plan-view corner radius shared with matching label plates (mm). */
+    cornerRadiusMm: number;
+  };
+};
+
+export type CompartmentBounds = {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
+
+/** Axis-aligned open-compartment rectangles for divider grids. */
+export function compartmentBounds(stack: BinFloorStack): CompartmentBounds[] {
+  const outerWall = stack.wallThicknessMm;
+  const innerWall = stack.interiorWallThicknessMm;
+  const innerW = Math.max(
+    GRIDFINITY.interiorClearanceMinMm,
+    stack.widthMm - 2 * outerWall,
+  );
+  const innerD = Math.max(
+    GRIDFINITY.interiorClearanceMinMm,
+    stack.depthMm - 2 * outerWall,
+  );
+  if (stack.compartmentsX <= 1 && stack.compartmentsY <= 1) {
+    return [
+      {
+        x0: outerWall,
+        y0: outerWall,
+        x1: stack.widthMm - outerWall,
+        y1: stack.depthMm - outerWall,
+      },
+    ];
+  }
+  const cellW =
+    (innerW - (stack.compartmentsX - 1) * innerWall) / stack.compartmentsX;
+  const cellD =
+    (innerD - (stack.compartmentsY - 1) * innerWall) / stack.compartmentsY;
+  if (cellW < 4 || cellD < 4) {
+    return [
+      {
+        x0: outerWall,
+        y0: outerWall,
+        x1: stack.widthMm - outerWall,
+        y1: stack.depthMm - outerWall,
+      },
+    ];
+  }
+  const cells: CompartmentBounds[] = [];
+  for (let col = 0; col < stack.compartmentsX; col += 1) {
+    for (let row = 0; row < stack.compartmentsY; row += 1) {
+      const x0 = outerWall + col * (cellW + innerWall);
+      const y0 = outerWall + row * (cellD + innerWall);
+      cells.push({
+        x0,
+        y0,
+        x1: x0 + cellW,
+        y1: y0 + cellD,
+      });
+    }
+  }
+  return cells;
+}
+
+function labelStyleDepthMm(style: "tape12" | "printed"): number {
+  return style === "printed"
+    ? GRIDFINITY.labelPrintedDepthMm
+    : GRIDFINITY.labelTape12DepthMm;
+}
+
+/**
+ * Interior label ledges: one tab per compartment on `frontSide`.
+ * Default along-wall length spans the full side; `labelLengthMm` > 0 centers a
+ * custom length. `tape12` depth fits 12 mm tape; `printed` adds a plate slot.
+ */
+export function labelLedgeSpecs(
+  params: InsertMeshParams,
+  stack: BinFloorStack,
+): LabelLedgeSpec[] {
+  if (params.labelSlot !== true || !params.tray) {
+    return [];
+  }
+  const side = params.frontSide ?? "south";
+  const style = params.labelStyle === "printed" ? "printed" : "tape12";
+  const depthMm = labelStyleDepthMm(style);
+  const zTop = stack.cavityTopZ;
+  const thickness = GRIDFINITY.labelLedgeThicknessMm;
+  const sideInset = GRIDFINITY.labelLedgeSideInsetMm;
+  const customLength =
+    typeof params.labelLengthMm === "number" && params.labelLengthMm > 0
+      ? params.labelLengthMm
+      : 0;
+  const specs: LabelLedgeSpec[] = [];
+
+  for (const cell of compartmentBounds(stack)) {
+    const spanX = cell.x1 - cell.x0;
+    const spanY = cell.y1 - cell.y0;
+    const alongSpan = side === "east" || side === "west" ? spanY : spanX;
+    const depthSpan = side === "east" || side === "west" ? spanX : spanY;
+    const maxAlong = Math.max(0, alongSpan - 2 * sideInset);
+    const along =
+      customLength > 0
+        ? Math.min(Math.max(GRIDFINITY.labelLengthMinMm, customLength), maxAlong)
+        : maxAlong;
+    const depth = Math.min(depthMm, Math.max(2, depthSpan * 0.45));
+    if (along < 4 || depth < 2) {
+      continue;
+    }
+
+    const zFlatBottom = zTop - thickness;
+    const zWedgeBottom = zFlatBottom - depth;
+    const midAlong =
+      side === "east" || side === "west"
+        ? (cell.y0 + cell.y1) / 2
+        : (cell.x0 + cell.x1) / 2;
+    const along0 = midAlong - along / 2;
+    const along1 = midAlong + along / 2;
+
+    let wallPos: number;
+    let tipPos: number;
+    if (side === "south") {
+      wallPos = cell.y0;
+      tipPos = cell.y0 + depth;
+    } else if (side === "north") {
+      wallPos = cell.y1;
+      tipPos = cell.y1 - depth;
+    } else if (side === "west") {
+      wallPos = cell.x0;
+      tipPos = cell.x0 + depth;
+    } else {
+      wallPos = cell.x1;
+      tipPos = cell.x1 - depth;
+    }
+
+    const ledge: LabelLedgeSpec = {
+      side,
+      style,
+      along0,
+      along1,
+      wallPos,
+      tipPos,
+      zTop,
+      zFlatBottom,
+      zWedgeBottom,
+    };
+
+    if (style === "printed") {
+      const slotClear = GRIDFINITY.labelPrintedSlotClearanceMm;
+      const slotAlongInset = 0.6;
+      const slotDepthInset = 0.8;
+      const slotAlong0 = along0 + slotAlongInset;
+      const slotAlong1 = along1 - slotAlongInset;
+      const towardTip = tipPos > wallPos ? 1 : -1;
+      const slotWall = wallPos + towardTip * slotDepthInset;
+      const slotTip = tipPos - towardTip * slotDepthInset;
+      if (slotAlong1 - slotAlong0 > 4 && Math.abs(slotTip - slotWall) > 3) {
+        const slotAlong = slotAlong1 - slotAlong0;
+        const slotDepth = Math.abs(slotTip - slotWall);
+        ledge.plateSlot = {
+          along0: slotAlong0,
+          along1: slotAlong1,
+          wallPos: slotWall,
+          tipPos: slotTip,
+          zBottom: zTop - thickness - slotClear,
+          cornerRadiusMm: labelPrintedSlotCornerRadiusMm(slotAlong, slotDepth),
+        };
+      }
+    }
+
+    specs.push(ledge);
+  }
+  return specs;
+}
+
+/** @deprecated Outer-wall cut boxes are replaced by interior labelLedgeSpecs. */
 export type LabelSlotBox = {
   minX: number;
   maxX: number;
@@ -391,32 +592,34 @@ export type LabelSlotBox = {
   maxZ: number;
 };
 
-/** Axis-aligned cutter for a front-wall label slot. */
+/** @deprecated Use labelLedgeSpecs for interior 45° ledges. */
 export function labelSlotBox(
   widthMm: number,
   depthMm: number,
   cavityTopZ: number,
   frontSide: BinFrontSide = "south",
 ): LabelSlotBox {
-  const height = GRIDFINITY.labelSlotHeightMm;
-  const cut = GRIDFINITY.labelSlotDepthMm;
-  const inset = GRIDFINITY.labelSlotSideInsetMm;
-  const minZ = Math.max(0, cavityTopZ - height);
+  const depth = GRIDFINITY.labelTape12DepthMm;
+  const inset = GRIDFINITY.labelLedgeSideInsetMm;
+  const minZ = Math.max(
+    0,
+    cavityTopZ - GRIDFINITY.labelLedgeThicknessMm - depth,
+  );
   const maxZ = cavityTopZ + 0.2;
   switch (frontSide) {
     case "north":
       return {
         minX: inset,
         maxX: widthMm - inset,
-        minY: depthMm - cut,
-        maxY: depthMm + 0.2,
+        minY: depthMm - depth,
+        maxY: depthMm,
         minZ,
         maxZ,
       };
     case "east":
       return {
-        minX: widthMm - cut,
-        maxX: widthMm + 0.2,
+        minX: widthMm - depth,
+        maxX: widthMm,
         minY: inset,
         maxY: depthMm - inset,
         minZ,
@@ -424,8 +627,8 @@ export function labelSlotBox(
       };
     case "west":
       return {
-        minX: -0.2,
-        maxX: cut,
+        minX: 0,
+        maxX: depth,
         minY: inset,
         maxY: depthMm - inset,
         minZ,
@@ -436,8 +639,8 @@ export function labelSlotBox(
       return {
         minX: inset,
         maxX: widthMm - inset,
-        minY: -0.2,
-        maxY: cut,
+        minY: 0,
+        maxY: depth,
         minZ,
         maxZ,
       };

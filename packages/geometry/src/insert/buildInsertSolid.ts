@@ -1,4 +1,4 @@
-import type { BinFrontSide, Transform2D, Vec2 } from "@gridfinity-studio/document";
+import type { Transform2D, Vec2 } from "@gridfinity-studio/document";
 import { applyTransform2D } from "@gridfinity-studio/document";
 import {
   GRIDFINITY,
@@ -32,9 +32,10 @@ import {
 import { lipProfileRing } from "./stackingLip.js";
 import {
   binFloorStack,
-  labelSlotBox,
+  labelLedgeSpecs,
   lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
+  type LabelLedgeSpec,
 } from "./openBinCavity.js";
 import { ensureTopTextFont } from "./topTextFont.js";
 
@@ -567,25 +568,98 @@ function fuseSafe(
   }
 }
 
-function cutLabelSlot(
+/**
+ * Extrude the 45° label-ledge profile along the chosen wall.
+ *
+ * Do not use replicad's `"XZ"` plane here: its normal is −Y (so a numeric
+ * origin lands at −along) and sketch V maps to −Z, which throws east/west
+ * ledges outside the bin. Use `"ZX"` instead (origin along +Y, sketch (Z,X)).
+ */
+function labelLedgeSolid(ledge: LabelLedgeSpec): Shape3D {
+  const length = Math.max(0.4, ledge.along1 - ledge.along0);
+  if (ledge.side === "south" || ledge.side === "north") {
+    const yWall = ledge.wallPos;
+    const yTip = ledge.tipPos;
+    const pen = draw([yWall, ledge.zTop]);
+    pen.lineTo([yTip, ledge.zTop]);
+    pen.lineTo([yTip, ledge.zFlatBottom]);
+    pen.lineTo([yWall, ledge.zWedgeBottom]);
+    return asSolid(
+      pen
+        .close()
+        .sketchOnPlane("YZ", [ledge.along0, 0, 0])
+        .extrude(length),
+    );
+  }
+  const xWall = ledge.wallPos;
+  const xTip = ledge.tipPos;
+  // ZX: sketch (u,v) = (Z, X), extrude along +Y from y = along0.
+  const pen = draw([ledge.zTop, xWall]);
+  pen.lineTo([ledge.zTop, xTip]);
+  pen.lineTo([ledge.zFlatBottom, xTip]);
+  pen.lineTo([ledge.zWedgeBottom, xWall]);
+  return asSolid(
+    pen
+      .close()
+      .sketchOnPlane("ZX", [0, ledge.along0, 0])
+      .extrude(length),
+  );
+}
+
+function fuseLabelLedges(
   body: Shape3D,
-  widthMm: number,
-  depthMm: number,
-  cavityTopZ: number,
-  frontSide: BinFrontSide,
+  params: InsertMeshParams,
+  stack: ReturnType<typeof binFloorStack>,
   diagnostics: InsertSolidResult["diagnostics"],
 ): Shape3D {
-  const box = labelSlotBox(widthMm, depthMm, cavityTopZ, frontSide);
-  const w = Math.max(0.4, box.maxX - box.minX);
-  const d = Math.max(0.4, box.maxY - box.minY);
-  const h = Math.max(0.4, box.maxZ - box.minZ);
-  const cutter = asSolid(
-    drawRoundedRectangle(w, d, 0.2)
-      .translate((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2)
-      .sketchOnPlane("XY", box.minZ)
-      .extrude(h),
-  );
-  return cutSafe(body, cutter, diagnostics, "label slot");
+  let next = body;
+  for (const [index, ledge] of labelLedgeSpecs(params, stack).entries()) {
+    try {
+      let solid = labelLedgeSolid(ledge);
+      if (ledge.plateSlot) {
+        const slot = ledge.plateSlot;
+        const along = Math.max(0.4, slot.along1 - slot.along0);
+        const depth = Math.max(0.4, Math.abs(slot.tipPos - slot.wallPos));
+        const height = Math.max(0.4, ledge.zTop - slot.zBottom + 0.2);
+        if (ledge.side === "south" || ledge.side === "north") {
+          const cy = (slot.wallPos + slot.tipPos) / 2;
+          const cx = (slot.along0 + slot.along1) / 2;
+          const cutter = asSolid(
+            drawRoundedRectangle(along, depth, slot.cornerRadiusMm)
+              .translate(cx, cy)
+              .sketchOnPlane("XY", slot.zBottom)
+              .extrude(height),
+          );
+          solid = asSolid(solid.cut(cutter));
+        } else {
+          const cx = (slot.wallPos + slot.tipPos) / 2;
+          const cy = (slot.along0 + slot.along1) / 2;
+          const cutter = asSolid(
+            drawRoundedRectangle(depth, along, slot.cornerRadiusMm)
+              .translate(cx, cy)
+              .sketchOnPlane("XY", slot.zBottom)
+              .extrude(height),
+          );
+          solid = asSolid(solid.cut(cutter));
+        }
+      }
+      next = fuseSafe(
+        next,
+        solid,
+        diagnostics,
+        `label ledge ${index + 1}`,
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Skipped label ledge ${index + 1}: ${error.message}`
+            : `Skipped label ledge ${index + 1}`,
+        severity: "warning",
+      });
+    }
+  }
+  return next;
 }
 
 async function fuseTopTextLabels(
@@ -779,14 +853,7 @@ export async function buildInsertSolid(
   }
 
   if (params.labelSlot === true) {
-    body = cutLabelSlot(
-      body,
-      widthMm,
-      depthMm,
-      cavityTopZ,
-      params.frontSide ?? "south",
-      diagnostics,
-    );
+    body = fuseLabelLedges(body, params, stack, diagnostics);
   }
 
   return {

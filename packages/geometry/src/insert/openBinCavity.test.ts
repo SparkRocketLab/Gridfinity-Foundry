@@ -3,6 +3,7 @@ import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { GRIDFINITY } from "@gridfinity-studio/gridfinity";
 import {
   binFloorStack,
+  labelLedgeSpecs,
   lightweightScoopSpecs,
 } from "./openBinCavity.js";
 
@@ -26,14 +27,155 @@ describe("lightweightScoopSpecs", () => {
     expect(scoops.length).toBe(2);
     for (const scoop of scoops) {
       expect(scoop.ribZ).toBeGreaterThan(scoop.scoopZ + 1);
-      const topSpan = Math.max(
-        ...scoop.topPoints.map((p) => p.x),
-      ) - Math.min(...scoop.topPoints.map((p) => p.x));
-      const bottomSpan = Math.max(
-        ...scoop.bottomPoints.map((p) => p.x),
-      ) - Math.min(...scoop.bottomPoints.map((p) => p.x));
-      expect(topSpan).toBeGreaterThan(bottomSpan + GRIDFINITY.binLiteRibChamferMm);
+      const topSpan =
+        Math.max(...scoop.topPoints.map((p) => p.x)) -
+        Math.min(...scoop.topPoints.map((p) => p.x));
+      const bottomSpan =
+        Math.max(...scoop.bottomPoints.map((p) => p.x)) -
+        Math.min(...scoop.bottomPoints.map((p) => p.x));
+      expect(topSpan).toBeGreaterThan(
+        bottomSpan + GRIDFINITY.binLiteRibChamferMm,
+      );
       expect(scoop.topRing.length).toBe(scoop.bottomRing.length);
     }
+  });
+});
+
+describe("labelLedgeSpecs", () => {
+  it("spans the full compartment side by default", () => {
+    const params = {
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      compartmentsX: 2,
+      compartmentsY: 1,
+      labelSlot: true,
+      labelStyle: "tape12" as const,
+      labelLengthMm: 0,
+      frontSide: "south" as const,
+      lipDesign: "default" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const ledges = labelLedgeSpecs(params, stack);
+    expect(ledges).toHaveLength(2);
+    for (const ledge of ledges) {
+      expect(ledge.side).toBe("south");
+      const cellAlong = (stack.widthMm - 2 * stack.wallThicknessMm -
+        (stack.compartmentsX - 1) * stack.interiorWallThicknessMm) /
+        stack.compartmentsX;
+      expect(ledge.along1 - ledge.along0).toBeCloseTo(
+        cellAlong - 2 * GRIDFINITY.labelLedgeSideInsetMm,
+        5,
+      );
+      expect(ledge.tipPos - ledge.wallPos).toBeCloseTo(
+        GRIDFINITY.labelTape12DepthMm,
+        5,
+      );
+    }
+  });
+
+  it("centers a custom along-wall length when requested", () => {
+    const params = {
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      labelSlot: true,
+      labelStyle: "tape12" as const,
+      labelLengthMm: 20,
+      frontSide: "south" as const,
+      lipDesign: "none" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const [ledge] = labelLedgeSpecs(params, stack);
+    expect(ledge).toBeDefined();
+    expect(ledge!.along1 - ledge!.along0).toBeCloseTo(20, 5);
+    const mid = (ledge!.along0 + ledge!.along1) / 2;
+    expect(mid).toBeCloseTo(stack.widthMm / 2, 5);
+  });
+
+  it("keeps every wall's tab inside the cavity footprint", () => {
+    for (const side of ["south", "north", "east", "west"] as const) {
+      const params = {
+        unitsX: 2,
+        unitsY: 2,
+        heightUnits: 6,
+        profile: DEFAULT_GRIDFINITY_PROFILE,
+        magnets: false,
+        tray: true as const,
+        wallThicknessMm: 1.2,
+        pocketOffsetMm: 1.2,
+        labelSlot: true,
+        labelStyle: "tape12" as const,
+        frontSide: side,
+        lipDesign: "none" as const,
+        pockets: [],
+      };
+      const stack = binFloorStack(params);
+      const [ledge] = labelLedgeSpecs(params, stack);
+      expect(ledge).toBeDefined();
+      const wall = stack.wallThicknessMm;
+      if (side === "south" || side === "north") {
+        expect(ledge!.along0).toBeGreaterThanOrEqual(wall - 0.01);
+        expect(ledge!.along1).toBeLessThanOrEqual(stack.widthMm - wall + 0.01);
+        expect(Math.min(ledge!.wallPos, ledge!.tipPos)).toBeGreaterThanOrEqual(
+          wall - 0.01,
+        );
+        expect(Math.max(ledge!.wallPos, ledge!.tipPos)).toBeLessThanOrEqual(
+          stack.depthMm - wall + 0.01,
+        );
+      } else {
+        expect(ledge!.along0).toBeGreaterThanOrEqual(wall - 0.01);
+        expect(ledge!.along1).toBeLessThanOrEqual(stack.depthMm - wall + 0.01);
+        expect(Math.min(ledge!.wallPos, ledge!.tipPos)).toBeGreaterThanOrEqual(
+          wall - 0.01,
+        );
+        expect(Math.max(ledge!.wallPos, ledge!.tipPos)).toBeLessThanOrEqual(
+          stack.widthMm - wall + 0.01,
+        );
+      }
+      expect(ledge!.zTop).toBeGreaterThan(ledge!.zWedgeBottom);
+      expect(ledge!.zWedgeBottom).toBeGreaterThan(stack.baseZ);
+    }
+  });
+
+  it("builds a printed-plate socket with a top slot on a full-side ledge", () => {
+    const params = {
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      labelSlot: true,
+      labelStyle: "printed" as const,
+      frontSide: "east" as const,
+      lipDesign: "none" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const [ledge] = labelLedgeSpecs(params, stack);
+    expect(ledge).toBeDefined();
+    expect(ledge!.side).toBe("east");
+    expect(ledge!.style).toBe("printed");
+    expect(ledge!.along1 - ledge!.along0).toBeGreaterThan(20);
+    expect(ledge!.plateSlot).toBeDefined();
+    expect(ledge!.plateSlot!.cornerRadiusMm).toBe(
+      GRIDFINITY.labelPrintedSlotCornerRadiusMm,
+    );
+    expect(ledge!.tipPos).toBeLessThan(ledge!.wallPos);
   });
 });

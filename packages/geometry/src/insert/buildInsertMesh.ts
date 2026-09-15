@@ -59,9 +59,10 @@ import {
 } from "./stackingLip.js";
 import {
   binFloorStack,
-  labelSlotBox,
+  labelLedgeSpecs,
   lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
+  type LabelLedgeSpec,
 } from "./openBinCavity.js";
 
 export type PocketRegion = {
@@ -93,9 +94,13 @@ export type InsertMeshParams = {
   magnets: boolean;
   /** M3 through-holes in each base cup (optionally under magnet pockets). */
   screws?: boolean;
-  /** Cut a label slot into the front wall. */
+  /** Interior 45° label ledge(s) on the chosen wall of each compartment. */
   labelSlot?: boolean;
-  /** Which side receives the label slot / is treated as front. */
+  /** `tape12` (default) or swappable `printed` plate socket. */
+  labelStyle?: import("@gridfinity-studio/document").BinLabelStyle;
+  /** 0 = full side; positive = custom centered along-wall length (mm). */
+  labelLengthMm?: number;
+  /** Which side receives the label ledge / is treated as front. */
   frontSide?: BinFrontSide;
   /** True = Gridfinity tray with male bases. False = drop-in slab. */
   tray: boolean;
@@ -492,22 +497,108 @@ function addFingerNotchTrough(
   }
 }
 
-function addLabelSlotMesh(
-  mb: MeshBuilder,
-  widthMm: number,
-  depthMm: number,
-  cavityTopZ: number,
-  frontSide: BinFrontSide,
-): void {
-  const box = labelSlotBox(widthMm, depthMm, cavityTopZ, frontSide);
-  const ring: Vec2[] = [
-    { x: box.minX, y: box.minY },
-    { x: box.maxX, y: box.minY },
-    { x: box.maxX, y: box.maxY },
-    { x: box.minX, y: box.maxY },
-  ];
-  addVerticalWalls(mb, ring, box.minZ, box.maxZ, true);
-  addPolygonFace(mb, ring, box.minZ, [], true);
+function addLabelLedgeMesh(mb: MeshBuilder, ledge: LabelLedgeSpec): void {
+  const { along0, along1, wallPos, tipPos, zTop, zFlatBottom, zWedgeBottom } =
+    ledge;
+  const a0 = along0;
+  const a1 = along1;
+  const slot = ledge.plateSlot;
+  // Cross-section: wall→tip at top, tip drops by thickness, then 45° back to wall.
+  if (ledge.side === "south" || ledge.side === "north") {
+    const yWall = wallPos;
+    const yTip = tipPos;
+    const p = {
+      w0t: { x: a0, y: yWall, z: zTop },
+      w1t: { x: a1, y: yWall, z: zTop },
+      t0t: { x: a0, y: yTip, z: zTop },
+      t1t: { x: a1, y: yTip, z: zTop },
+      t0f: { x: a0, y: yTip, z: zFlatBottom },
+      t1f: { x: a1, y: yTip, z: zFlatBottom },
+      w0b: { x: a0, y: yWall, z: zWedgeBottom },
+      w1b: { x: a1, y: yWall, z: zWedgeBottom },
+    };
+    if (slot) {
+      const along = Math.max(0.4, slot.along1 - slot.along0);
+      const depth = Math.max(0.4, Math.abs(slot.tipPos - slot.wallPos));
+      const hole = roundedRectRing(
+        (slot.along0 + slot.along1) / 2,
+        (slot.wallPos + slot.tipPos) / 2,
+        along,
+        depth,
+        slot.cornerRadiusMm,
+        0,
+        4,
+      ).map((p) => ({ x: p.x, y: p.y }));
+      addPolygonFace(
+        mb,
+        [
+          { x: a0, y: yWall },
+          { x: a1, y: yWall },
+          { x: a1, y: yTip },
+          { x: a0, y: yTip },
+        ],
+        zTop,
+        [hole],
+        true,
+      );
+      addVerticalWalls(mb, hole, slot.zBottom, zTop, true);
+      addPolygonFace(mb, hole, slot.zBottom, [], true);
+    } else {
+      mb.addQuad(p.w0t, p.t0t, p.t1t, p.w1t);
+    }
+    mb.addQuad(p.t0t, p.t0f, p.t1f, p.t1t);
+    mb.addQuad(p.t0f, p.w0b, p.w1b, p.t1f);
+    mb.addQuad(p.w0t, p.w1t, p.w1b, p.w0b);
+    mb.addQuad(p.w0t, p.w0b, p.t0f, p.t0t);
+    mb.addQuad(p.w1t, p.t1t, p.t1f, p.w1b);
+  } else {
+    const xWall = wallPos;
+    const xTip = tipPos;
+    const p = {
+      w0t: { x: xWall, y: a0, z: zTop },
+      w1t: { x: xWall, y: a1, z: zTop },
+      t0t: { x: xTip, y: a0, z: zTop },
+      t1t: { x: xTip, y: a1, z: zTop },
+      t0f: { x: xTip, y: a0, z: zFlatBottom },
+      t1f: { x: xTip, y: a1, z: zFlatBottom },
+      w0b: { x: xWall, y: a0, z: zWedgeBottom },
+      w1b: { x: xWall, y: a1, z: zWedgeBottom },
+    };
+    if (slot) {
+      const along = Math.max(0.4, slot.along1 - slot.along0);
+      const depth = Math.max(0.4, Math.abs(slot.tipPos - slot.wallPos));
+      const hole = roundedRectRing(
+        (slot.wallPos + slot.tipPos) / 2,
+        (slot.along0 + slot.along1) / 2,
+        depth,
+        along,
+        slot.cornerRadiusMm,
+        0,
+        4,
+      ).map((p) => ({ x: p.x, y: p.y }));
+      addPolygonFace(
+        mb,
+        [
+          { x: xWall, y: a0 },
+          { x: xTip, y: a0 },
+          { x: xTip, y: a1 },
+          { x: xWall, y: a1 },
+        ],
+        zTop,
+        [hole],
+        true,
+      );
+      addVerticalWalls(mb, hole, slot.zBottom, zTop, true);
+      addPolygonFace(mb, hole, slot.zBottom, [], true);
+    } else {
+      mb.addQuad(p.w0t, p.t0t, p.t1t, p.w1t);
+    }
+    mb.addQuad(p.t0t, p.t0f, p.t1f, p.t1t);
+    mb.addQuad(p.t0f, p.w0b, p.w1b, p.t1f);
+    mb.addQuad(p.w0t, p.w1t, p.w1b, p.w0b);
+    mb.addQuad(p.w0t, p.w0b, p.t0f, p.t0t);
+    mb.addQuad(p.w1t, p.t1t, p.t1f, p.w1b);
+  }
 }
 
 export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
@@ -788,13 +879,9 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   }
 
   if (params.labelSlot === true) {
-    addLabelSlotMesh(
-      mb,
-      widthMm,
-      depthMm,
-      cavityTopZ,
-      params.frontSide ?? "south",
-    );
+    for (const ledge of labelLedgeSpecs(params, stack)) {
+      addLabelLedgeMesh(mb, ledge);
+    }
   }
 
   if (notchPockets.length === 0) {
