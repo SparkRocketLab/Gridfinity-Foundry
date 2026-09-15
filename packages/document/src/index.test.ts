@@ -147,4 +147,5 @@ describe("migrateDocument", () => {
       compartmentsY: 1,
     });
   });
+
 });

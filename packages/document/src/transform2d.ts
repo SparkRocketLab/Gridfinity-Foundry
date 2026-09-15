@@ -837,6 +837,8 @@ export function findLayoutBoundsIssues(
     if (tool.builtinShape === "fingerNotch") {
       continue;
     }
+    // Rim labels sit on the wall top under the lip taper by design.
+    const skipUnderLip = tool.builtinShape === "topText";
     const box = toolOutlineBounds(
       tool.outlines,
       tool.transform,
@@ -851,7 +853,7 @@ export function findLayoutBoundsIssues(
       issues.push({ kind: "out-of-bin", toolId: tool.id, name: tool.name });
       continue;
     }
-    if (inset > eps) {
+    if (!skipUnderLip && inset > eps) {
       const underLip =
         box.minX < inset - eps ||
         box.minY < inset - eps ||

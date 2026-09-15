@@ -23,6 +23,7 @@ export type {
   Tool,
   Transform2D,
   BuiltinShapeKind,
+  TopTextLabel,
   Vec2,
 } from "./types.js";
 

@@ -1,5 +1,5 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 5 as const;
+export const DOCUMENT_SCHEMA_VERSION = 6 as const;
 
 /** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
 export const LIP_DESIGNS = ["default", "none"] as const;
@@ -88,6 +88,14 @@ export type Tool = {
   outlineSpace?: "image" | "world";
   /** Built-in layout primitive (not a photo trace). */
   builtinShape?: BuiltinShapeKind;
+  /** Raised rim label when `builtinShape` is `"topText"`. */
+  topText?: TopTextLabel;
+};
+
+export type TopTextLabel = {
+  content: string;
+  /** Letter height in mm (not extrude height). */
+  sizeMm: number;
 };
 
 export type BuiltinShapeKind =
@@ -95,7 +103,8 @@ export type BuiltinShapeKind =
   | "circle"
   | "square"
   | "rectangle"
-  | "hexagon";
+  | "hexagon"
+  | "topText";
 
 export type ArrangementPlacement = {
   toolId: string;

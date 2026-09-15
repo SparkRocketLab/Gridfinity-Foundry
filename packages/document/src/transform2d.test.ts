@@ -302,6 +302,53 @@ describe("findLayoutOutlineIssues", () => {
     notch.builtinShape = "fingerNotch";
     expect(findLayoutOutlineIssues([tool, notch])).toEqual([]);
   });
+
+  it("flags top text that overlaps a cutout", () => {
+    const tool = squareTool("world", [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 12 },
+      { x: 0, y: 12 },
+    ]);
+    tool.id = "tool";
+    tool.name = "Wrench";
+    const label = squareTool("world", [
+      { x: 5, y: 2 },
+      { x: 25, y: 2 },
+      { x: 25, y: 10 },
+      { x: 5, y: 10 },
+    ]);
+    label.id = "label";
+    label.name = "Label";
+    label.builtinShape = "topText";
+    label.topText = { content: "Label", sizeMm: 8 };
+    expect(
+      findLayoutOutlineIssues([tool, label]).some(
+        (issue) => issue.kind === "overlap",
+      ),
+    ).toBe(true);
+  });
+
+  it("allows top text that does not overlap cutouts", () => {
+    const tool = squareTool("world", [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 12 },
+      { x: 0, y: 12 },
+    ]);
+    tool.id = "tool";
+    tool.name = "Wrench";
+    const label = squareTool("world", [
+      { x: 0, y: 20 },
+      { x: 24, y: 20 },
+      { x: 24, y: 28 },
+      { x: 0, y: 28 },
+    ]);
+    label.id = "label";
+    label.name = "Label";
+    label.builtinShape = "topText";
+    expect(findLayoutOutlineIssues([tool, label])).toEqual([]);
+  });
 });
 
 describe("findLayoutBoundsIssues", () => {
@@ -345,6 +392,21 @@ describe("findLayoutBoundsIssues", () => {
     notch.builtinShape = "fingerNotch";
     expect(
       findLayoutBoundsIssues([notch], { widthMm: 41.5, depthMm: 41.5 }, 2.6),
+    ).toEqual([]);
+  });
+
+  it("allows top text on the rim under the lip inset", () => {
+    const label = squareTool("world", [
+      { x: 0.5, y: 5 },
+      { x: 20, y: 5 },
+      { x: 20, y: 13 },
+      { x: 0.5, y: 13 },
+    ]);
+    label.id = "label";
+    label.name = "Label";
+    label.builtinShape = "topText";
+    expect(
+      findLayoutBoundsIssues([label], { widthMm: 41.5, depthMm: 41.5 }, 2.6),
     ).toEqual([]);
   });
 });

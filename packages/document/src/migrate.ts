@@ -138,6 +138,14 @@ export const migrations: Migration[] = [
       };
     },
   },
+  {
+    from: 5,
+    to: 6,
+    migrate: (doc) => {
+      // Top-text tools are optional; absent fields stay absent.
+      return { ...doc };
+    },
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {
