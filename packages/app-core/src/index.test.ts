@@ -28,6 +28,9 @@ import {
   setFingerNotchDepthCommand,
   setPocketShapeSizeCommand,
   setPocketShapeDepthCommand,
+  addInsertTopTextCommand,
+  setTopTextContentCommand,
+  setTopTextSizeCommand,
   setAllToolsPocketDepthCommand,
   addBinShellCommand,
   binShellFeatures,
@@ -803,6 +806,73 @@ describe("insert layout shapes", () => {
     expect(bounds.maxX - bounds.minX).toBeCloseTo(28, 3);
     expect(updated.depthProfile).toMatchObject({ kind: "constant", depthMm: 22 });
   });
+
+  it("adds top text and clamps letter height", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Text" }));
+    session.dispatch(prepareInsertLayoutCommand({ arrangementId: "insert-layout" }));
+    session.dispatch(addInsertTopTextCommand({ content: "Hi", sizeMm: 2 }));
+    const label = session.Document.tools.find((t) => t.builtinShape === "topText")!;
+    expect(label.topText).toMatchObject({ content: "Hi", sizeMm: 5 });
+    session.dispatch(setTopTextSizeCommand(label.id, 12));
+    session.dispatch(setTopTextContentCommand(label.id, "Bin A"));
+    const updated = session.Document.tools.find((t) => t.id === label.id)!;
+    expect(updated.topText).toMatchObject({ content: "Bin A", sizeMm: 12 });
+    expect(updated.name).toBe("Bin A");
+  });
+
+  it("keeps spaces and empty text without resetting to Label", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Text" }));
+    session.dispatch(addInsertTopTextCommand({ content: "Hello" }));
+    const label = session.Document.tools.find((t) => t.builtinShape === "topText")!;
+    session.dispatch(setTopTextContentCommand(label.id, "Hello "));
+    expect(
+      session.Document.tools.find((t) => t.id === label.id)!.topText?.content,
+    ).toBe("Hello ");
+    session.dispatch(setTopTextContentCommand(label.id, ""));
+    const cleared = session.Document.tools.find((t) => t.id === label.id)!;
+    expect(cleared.topText?.content).toBe("");
+    expect(cleared.name).toBe("Text");
+  });
+
+  it("keeps top text out of packing and pocket-depth updates", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "Text" }));
+    session.dispatch(
+      upsertToolCommand({
+        id: "t1",
+        name: "Wrench",
+        outlines: [
+          {
+            id: "o1",
+            points: [
+              { x: 0, y: 0 },
+              { x: 20, y: 0 },
+              { x: 20, y: 12 },
+              { x: 0, y: 12 },
+            ],
+          },
+        ],
+        transform: identityTransform2D(),
+        depthProfile: { kind: "constant", depthMm: 12 },
+      }),
+    );
+    session.dispatch(prepareInsertLayoutCommand({ arrangementId: "insert-layout" }));
+    session.dispatch(
+      addInsertTopTextCommand({
+        content: "Stay",
+        transform: {
+          ...identityTransform2D(),
+          translation: { x: 5, y: 5 },
+        },
+      }),
+    );
+    const before = session.Document.tools.find((t) => t.builtinShape === "topText")!;
+    session.dispatch(setAllToolsPocketDepthCommand(18));
+    session.dispatch(prepareInsertLayoutCommand({ arrangementId: "insert-layout" }));
+    const after = session.Document.tools.find((t) => t.id === before.id)!;
+    expect(after.transform.translation).toEqual(before.transform.translation);
+    expect(after.depthProfile).toMatchObject({ kind: "constant", depthMm: 1 });
+    expect(after.clearanceMm).toBe(0);
+  });
 });
 
 describe("standalone bin commands", () => {
@@ -825,7 +895,6 @@ describe("standalone bin commands", () => {
         binStyle: "lightweight",
         lipDesign: "default",
         magnets: true,
-        screws: true,
         labelSlot: true,
         frontSide: "east",
       }),
@@ -839,7 +908,7 @@ describe("standalone bin commands", () => {
       unitsY: 2,
       heightUnits: 8,
       magnets: true,
-      screws: true,
+      screws: false,
       labelSlot: true,
       frontSide: "east",
       binStyle: "lightweight",

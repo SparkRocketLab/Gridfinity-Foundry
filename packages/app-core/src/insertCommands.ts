@@ -52,7 +52,16 @@ import {
   pocketShapeLabel,
   pocketShapeSizeFromOutline,
   isFingerNotch,
+  isTopText,
+  isLayoutAccessory,
   isBuiltinPocketShape,
+  TOP_TEXT_CONTENT_DEFAULT,
+  TOP_TEXT_SIZE_DEFAULT_MM,
+  TOP_TEXT_EXTRUDE_MM,
+  clampTopTextSizeMm,
+  hasTopTextContent,
+  sanitizeTopTextContent,
+  topTextBoundsPolygon,
   type TraceOffsetLevel,
   type PocketShapeKind,
 } from "@gridfinity-studio/gridfinity";
@@ -194,12 +203,21 @@ export function addInsertShapeCommand(
   const label =
     kind === "fingerNotch"
       ? "Add finger notch"
-      : `Add ${pocketShapeLabel(kind as PocketShapeKind)}`;
+      : kind === "topText"
+        ? "Add text"
+        : `Add ${pocketShapeLabel(kind as PocketShapeKind)}`;
   return {
     id: `add-shape-${kind}-${Date.now()}`,
     type: "AddInsertShape",
     label,
     apply: (doc) => {
+      if (kind === "topText") {
+        return addInsertTopTextCommand({
+          sizeMm: placement?.sizeMm,
+          transform: placement?.transform,
+          content: undefined,
+        }).apply(doc);
+      }
       const bin = doc.features.find((f) => f.kind === "binShell");
       const insetMm = layoutInsetMm(
         bin?.kind === "binShell" ? bin : undefined,
@@ -211,7 +229,7 @@ export function addInsertShapeCommand(
         bin?.kind === "binShell" ? bin : undefined,
       );
       const layoutDepth = maxPocketDepthMm(
-        doc.tools.filter((tool) => !isFingerNotch(tool)),
+        doc.tools.filter((tool) => !isLayoutAccessory(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
       );
       const transform = placement?.transform ?? {
@@ -351,6 +369,122 @@ export function setPocketShapeDepthCommand(
             : tool,
         ),
       }),
+    invert: (doc) => doc,
+  };
+}
+
+export function addInsertTopTextCommand(options?: {
+  content?: string;
+  sizeMm?: number;
+  transform?: Transform2D;
+}): Command {
+  const content = sanitizeTopTextContent(
+    options?.content ?? TOP_TEXT_CONTENT_DEFAULT,
+  );
+  const sizeMm = clampTopTextSizeMm(
+    options?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM,
+  );
+  return {
+    id: `add-top-text-${Date.now()}`,
+    type: "AddInsertTopText",
+    label: "Add text",
+    apply: (doc) => {
+      const bin = doc.features.find((f) => f.kind === "binShell");
+      const insetMm = layoutInsetMm(
+        bin?.kind === "binShell" ? bin : undefined,
+      );
+      const unitsX = bin?.kind === "binShell" ? bin.unitsX : 1;
+      const unitsY = bin?.kind === "binShell" ? bin.unitsY : 1;
+      const inner = binInnerBounds(doc, insetMm)(unitsX, unitsY);
+      const origin = layoutOriginOffsetMm(
+        bin?.kind === "binShell" ? bin : undefined,
+      );
+      const transform = options?.transform ?? {
+        ...identityTransform2D(),
+        translation: {
+          x: origin + inner.widthMm / 2,
+          y: origin + Math.min(inner.depthMm * 0.18, 14),
+        },
+      };
+      const outlineId = createEntityId("outline");
+      const displayName = hasTopTextContent(content)
+        ? content.trim()
+        : "Text";
+      const tool: Tool = {
+        id: createEntityId("shape"),
+        name: nextShapeName(doc.tools, displayName),
+        outlines: [topTextBoundsPolygon(outlineId, content, sizeMm)],
+        outlineSpace: "world",
+        builtinShape: "topText",
+        topText: { content, sizeMm },
+        transform,
+        depthProfile: { kind: "constant", depthMm: TOP_TEXT_EXTRUDE_MM },
+        clearanceMm: 0,
+      };
+      const withTool = upsertToolCommand(tool).apply(doc);
+      return syncCavitiesCommand().apply(withShapePlacement(withTool, tool));
+    },
+    invert: (doc) => doc,
+  };
+}
+
+export function setTopTextContentCommand(
+  toolId: string,
+  content: string,
+): Command {
+  const nextContent = sanitizeTopTextContent(content);
+  return {
+    id: `top-text-content-${toolId}`,
+    type: "SetTopTextContent",
+    label: "Edit text",
+    apply: (doc) => ({
+      ...doc,
+      tools: doc.tools.map((tool) => {
+        if (tool.id !== toolId || !isTopText(tool)) {
+          return tool;
+        }
+        const sizeMm = clampTopTextSizeMm(
+          tool.topText?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM,
+        );
+        const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
+        const displayName = hasTopTextContent(nextContent)
+          ? nextContent.trim()
+          : "Text";
+        return {
+          ...tool,
+          name: displayName,
+          topText: { content: nextContent, sizeMm },
+          outlines: [topTextBoundsPolygon(outlineId, nextContent, sizeMm)],
+        };
+      }),
+    }),
+    invert: (doc) => doc,
+  };
+}
+
+export function setTopTextSizeCommand(toolId: string, sizeMm: number): Command {
+  const nextSize = clampTopTextSizeMm(sizeMm);
+  return {
+    id: `top-text-size-${toolId}`,
+    type: "SetTopTextSize",
+    label: `Text size ${nextSize} mm`,
+    apply: (doc) => ({
+      ...doc,
+      tools: doc.tools.map((tool) => {
+        if (tool.id !== toolId || !isTopText(tool)) {
+          return tool;
+        }
+        const content = sanitizeTopTextContent(
+          tool.topText?.content ?? tool.name,
+        );
+        const outlineId = tool.outlines[0]?.id ?? createEntityId("outline");
+        return {
+          ...tool,
+          topText: { content, sizeMm: nextSize },
+          outlines: [topTextBoundsPolygon(outlineId, content, nextSize)],
+        };
+      }),
+    }),
     invert: (doc) => doc,
   };
 }
@@ -850,7 +984,7 @@ export function setInsertLipDesignCommand(lipDesign: LipDesign): Command {
         updated.arrangements[0];
       const clearanceMm =
         arrangement?.clearanceMm ??
-        updated.tools.find((tool) => !isFingerNotch(tool))?.clearanceMm ??
+        updated.tools.find((tool) => !isLayoutAccessory(tool))?.clearanceMm ??
         traceOffsetMm("small");
       return prepareInsertLayoutCommand({
         arrangementId: arrangement?.id ?? "insert-layout",
@@ -928,7 +1062,7 @@ export function optimizeLayoutCommand(options: {
     label: "Auto-place tools",
     apply: (doc) => {
       const packable = doc.tools
-        .filter((tool) => !isFingerNotch(tool))
+        .filter((tool) => !isLayoutAccessory(tool))
         .map((tool) => toolInWorldSpace(tool, doc.calibrations));
       const result = optimizeLayout({
         tools: packable,
@@ -1028,7 +1162,7 @@ function applyTraceOffset(
   return {
     ...doc,
     tools: doc.tools.map((tool) =>
-      isFingerNotch(tool) ? tool : { ...tool, clearanceMm: offsetMm },
+      isLayoutAccessory(tool) ? tool : { ...tool, clearanceMm: offsetMm },
     ),
     arrangements: doc.arrangements.map((arr) => ({
       ...arr,
@@ -1046,7 +1180,10 @@ function applyInsertHeight(doc: StudioDocument): StudioDocument {
     bin.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM;
   const { heightUnits } = insertHeightFromPocketing(
     {
-      pocketDepthMm: maxPocketDepthMm(doc.tools, INSERT_POCKET_DEPTH_DEFAULT_MM),
+      pocketDepthMm: maxPocketDepthMm(
+        doc.tools.filter((tool) => !isLayoutAccessory(tool)),
+        INSERT_POCKET_DEPTH_DEFAULT_MM,
+      ),
       pocketOffsetMm,
     },
     doc.gridfinity,
@@ -1069,13 +1206,16 @@ export function setAllToolsPocketDepthCommand(depthMm: number): Command {
     label: "Set pocket depth",
     apply: (doc) => {
       const layoutDepth = maxPocketDepthMm(
-        doc.tools.filter((tool) => !isFingerNotch(tool)),
+        doc.tools.filter((tool) => !isLayoutAccessory(tool)),
         INSERT_POCKET_DEPTH_DEFAULT_MM,
       );
       const defaultNotchDepth = fingerNotchDepthMm(layoutDepth);
       return applyInsertHeight({
         ...doc,
         tools: doc.tools.map((tool) => {
+          if (isTopText(tool)) {
+            return tool;
+          }
           if (isFingerNotch(tool)) {
             const current = pocketDepthFromProfile(
               tool.depthProfile,
@@ -1234,7 +1374,7 @@ export function prepareInsertLayoutCommand(options: {
         INSERT_POCKET_OFFSET_DEFAULT_MM;
       const offsetMm = options.clearanceMm;
       const worldTools = doc.tools
-        .filter((tool) => !isFingerNotch(tool))
+        .filter((tool) => !isLayoutAccessory(tool))
         .map((tool) => ({
           ...toolInWorldSpace(tool, doc.calibrations),
           clearanceMm: offsetMm,
@@ -1295,7 +1435,7 @@ export function prepareInsertLayoutCommand(options: {
         },
       }));
       const shapePlacements: ArrangementPlacement[] = doc.tools
-        .filter((tool) => isFingerNotch(tool))
+        .filter((tool) => isLayoutAccessory(tool))
         .map((tool) => ({
           toolId: tool.id,
           transform: tool.transform,
@@ -1304,7 +1444,7 @@ export function prepareInsertLayoutCommand(options: {
       const { heightUnits } = insertHeightFromPocketing(
         {
           pocketDepthMm: maxPocketDepthMm(
-            doc.tools,
+            doc.tools.filter((tool) => !isLayoutAccessory(tool)),
             INSERT_POCKET_DEPTH_DEFAULT_MM,
           ),
           pocketOffsetMm,
@@ -1337,7 +1477,7 @@ export function prepareInsertLayoutCommand(options: {
           const p = placements.find((pl) => pl.toolId === tool.id);
           return {
             ...tool,
-            clearanceMm: isFingerNotch(tool) ? 0 : offsetMm,
+            clearanceMm: isLayoutAccessory(tool) ? 0 : offsetMm,
             transform: p ? p.transform : tool.transform,
           };
         }),
