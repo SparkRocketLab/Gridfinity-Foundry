@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   Calibration,
-  Measurement,
   Tool,
   Vec2,
 } from "@gridfinity-studio/document";
@@ -21,8 +20,6 @@ import {
 export type PhotoAction =
   | "select"
   | "calibrate-paper"
-  | "calibrate-length"
-  | "measure"
   | "add-tool"
   | "edit-paper"
   | "edit-points";
@@ -34,7 +31,6 @@ type PhotoCanvasProps = {
   tools: Tool[];
   selectedToolId: string | null;
   issueToolIds?: ReadonlySet<string>;
-  measurements: Measurement[];
   calibration?: Calibration;
   action: PhotoAction;
   pendingPoints: Vec2[];
@@ -100,7 +96,6 @@ export function PhotoCanvas({
   tools,
   selectedToolId,
   issueToolIds,
-  measurements,
   calibration,
   action,
   pendingPoints,
@@ -359,23 +354,6 @@ export function PhotoCanvas({
       });
     }
 
-    for (const m of measurements) {
-      ctx.strokeStyle = "#1f6feb";
-      ctx.fillStyle = "#1f6feb";
-      ctx.lineWidth = line;
-      ctx.beginPath();
-      ctx.moveTo(m.a.x, m.a.y);
-      ctx.lineTo(m.b.x, m.b.y);
-      ctx.stroke();
-      const mx = (m.a.x + m.b.x) / 2;
-      const my = (m.a.y + m.b.y) / 2;
-      const label =
-        m.label ??
-        (typeof m.lengthMm === "number" ? `${m.lengthMm.toFixed(1)} mm` : "");
-      ctx.font = `${Math.max(12 / view.scale, 14 / view.scale)}px 'Source Sans 3', sans-serif`;
-      ctx.fillText(label, mx + 6 / view.scale, my - 6 / view.scale);
-    }
-
     if (paperQuad && paperQuad.length === 4) {
       drawRing(paperQuad, "#16a34a", true);
       const editingPaper = action === "edit-paper";
@@ -423,7 +401,6 @@ export function PhotoCanvas({
     tools,
     selectedToolId,
     issueToolIds,
-    measurements,
     calibration,
     action,
     pendingPoints,

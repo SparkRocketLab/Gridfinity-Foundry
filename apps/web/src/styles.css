@@ -224,35 +224,6 @@ html:has(.app.is-home) body {
   border-color: transparent;
 }
 
-.product-switch {
-  display: inline-flex;
-  margin-top: 0.15rem;
-  border: 1px solid var(--line);
-  background: #fff;
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.product-switch button {
-  border: 0;
-  border-radius: 0;
-  padding: 0.18rem 0.65rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: transparent;
-  color: var(--muted);
-}
-
-.product-switch button + button {
-  border-left: 1px solid var(--line);
-}
-
-.product-switch button.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .is-hidden {
   display: none;
 }
@@ -1069,19 +1040,6 @@ button:disabled {
   color: var(--muted);
 }
 
-.tool-chip {
-  display: block;
-  width: 100%;
-  text-align: left;
-  margin-bottom: 0.35rem;
-}
-
-.tool-chip.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .tool-list {
   list-style: none;
   margin: 0.65rem 0 0;
@@ -1244,21 +1202,6 @@ button.danger:hover:not(:disabled) {
   inset: 0;
   overflow: hidden;
   background: var(--stage);
-}
-
-.stage-flow {
-  position: absolute;
-  left: 1rem;
-  bottom: 1rem;
-  z-index: 5;
-  display: flex;
-  gap: 0.5rem;
-  pointer-events: none;
-}
-
-.stage-flow button {
-  pointer-events: auto;
-  box-shadow: 0 6px 16px rgba(16, 18, 22, 0.18);
 }
 
 .photo-canvas {
