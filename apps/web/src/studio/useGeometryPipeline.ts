@@ -20,11 +20,13 @@ import {
   fatalEvaluationMessage,
 } from "./geometryPipeline";
 
-export type GeometryPipelineKind = "bin" | "baseplate";
+export type GeometryPipelineKind = "bin" | "baseplate" | "insert";
 
 export type UseGeometryPipelineOptions = {
   doc: StudioDocument;
   kind: GeometryPipelineKind;
+  /** When false, skip mesh evaluation (e.g. Insert Trace/Layout). Default true. */
+  enabled?: boolean;
   filename: (evaluation: EvaluationResult, format: "stl" | "step") => string;
   splitZip?: (evaluation: EvaluationResult) => boolean;
 };
@@ -32,13 +34,14 @@ export type UseGeometryPipelineOptions = {
 export function useGeometryPipeline({
   doc,
   kind,
+  enabled = true,
   filename,
   splitZip,
 }: UseGeometryPipelineOptions) {
   const kernel = useMemo(() => createStudioGeometryKernel(), []);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
-  const [busy, setBusy] = useState(true);
-  const meshBusyRef = useRef(true);
+  const [busy, setBusy] = useState(enabled);
+  const meshBusyRef = useRef(enabled);
   const skipDebounce = useRef(true);
   const [error, setError] = useState<string | null>(null);
   const [exportUi, setExportUi] = useState<ExportUiState | null>(null);
@@ -46,6 +49,7 @@ export function useGeometryPipeline({
   const [solidProgress, setSolidProgress] =
     useState<SolidProgress>(WAITING_SOLID);
   const solidJobRef = useRef<Promise<EvaluationResult> | null>(null);
+  const eagerSolid = kind !== "insert";
 
   const filenameRef = useRef(filename);
   filenameRef.current = filename;
@@ -59,6 +63,16 @@ export function useGeometryPipeline({
   solidProgressRef.current = solidProgress;
 
   useEffect(() => {
+    if (!enabled) {
+      meshBusyRef.current = false;
+      setBusy(false);
+      setError(null);
+      solidJobRef.current = null;
+      setSolidProgress(WAITING_SOLID);
+      kernel.cancel?.();
+      return;
+    }
+
     let cancelled = false;
     const delay = skipDebounce.current ? 0 : EVALUATE_DEBOUNCE_MS;
     skipDebounce.current = false;
@@ -86,11 +100,19 @@ export function useGeometryPipeline({
             setBusy(false);
             return;
           }
-          setSolidProgress({
-            phase: "generating",
-            label: "Generating solid…",
-            fraction: 0.06,
-          });
+          if (eagerSolid) {
+            setSolidProgress({
+              phase: "generating",
+              label: "Generating solid…",
+              fraction: 0.06,
+            });
+          } else {
+            setSolidProgress({
+              phase: "ready",
+              label: "Mesh ready",
+              fraction: 1,
+            });
+          }
           setBusy(false);
         })
         .catch((err: unknown) => {
@@ -105,23 +127,29 @@ export function useGeometryPipeline({
 
     if (delay === 0) {
       run();
-    } else {
-      const handle = window.setTimeout(run, delay);
       return () => {
         cancelled = true;
-        window.clearTimeout(handle);
         kernel.cancel?.();
       };
     }
 
+    const handle = window.setTimeout(run, delay);
     return () => {
       cancelled = true;
+      window.clearTimeout(handle);
       kernel.cancel?.();
     };
-  }, [doc, kernel]);
+  }, [doc, kernel, enabled, eagerSolid]);
 
   useEffect(() => {
-    if (busy || meshBusyRef.current || !evaluation || solidJobRef.current) {
+    if (
+      !eagerSolid ||
+      !enabled ||
+      busy ||
+      meshBusyRef.current ||
+      !evaluation ||
+      solidJobRef.current
+    ) {
       return;
     }
     let cancelled = false;
@@ -173,7 +201,7 @@ export function useGeometryPipeline({
     return () => {
       cancelled = true;
     };
-  }, [busy, evaluation, doc, kernel]);
+  }, [busy, evaluation, doc, kernel, enabled, eagerSolid]);
 
   const dismissExport = useCallback(() => {
     exportingRef.current = false;
@@ -190,7 +218,12 @@ export function useGeometryPipeline({
       await waitForPaint();
       try {
         let result = evaluationRef.current;
-        if (!result || solidProgressRef.current.phase !== "ready") {
+        if (kind === "insert") {
+          if (!result) {
+            result = await kernel.evaluate(docRef.current);
+            setEvaluation(result);
+          }
+        } else if (!result || solidProgressRef.current.phase !== "ready") {
           result = await (solidJobRef.current ??
             kernel.withExportParts(
               result ?? (await kernel.evaluate(docRef.current)),
@@ -251,12 +284,16 @@ export function useGeometryPipeline({
 
   return {
     evaluation,
-    busy,
+    busy: enabled && busy,
     error,
     solidProgress,
     exportUi,
     canExport:
-      !busy && !error && Boolean(evaluation?.meshPreview.length) && !exportUi,
+      enabled &&
+      !busy &&
+      !error &&
+      Boolean(evaluation?.meshPreview.length) &&
+      !exportUi,
     download,
     dismissExport,
   };
