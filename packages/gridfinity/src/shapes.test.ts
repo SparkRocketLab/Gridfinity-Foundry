@@ -5,6 +5,7 @@ import {
   polygonBounds,
   signedArea,
 } from "@gridfinity-studio/document";
+import { topTextBoundsPoints, nestGlyphRings } from "./topTextMetrics.js";
 import {
   FINGER_NOTCH_DIAMETER_MM,
   FINGER_NOTCH_ABOVE_POCKET_MM,
@@ -23,6 +24,11 @@ import {
   pocketShapeSizeFromOutline,
   rectanglePoints,
   squarePoints,
+  TOP_TEXT_SIZE_MIN_MM,
+  TOP_TEXT_SIZE_MAX_MM,
+  clampTopTextSizeMm,
+  hasTopTextContent,
+  sanitizeTopTextContent,
 } from "./shapes.js";
 
 describe("finger notch shape", () => {
@@ -167,5 +173,49 @@ describe("pocket shapes", () => {
     expect(
       pocketShapeSizeFromOutline("hexagon", hexagonPoints(18)).sizeMm,
     ).toBeCloseTo(18, 3);
+  });
+});
+
+describe("top text bounds", () => {
+  it("clamps letter height for printability", () => {
+    expect(clampTopTextSizeMm(2)).toBe(TOP_TEXT_SIZE_MIN_MM);
+    expect(clampTopTextSizeMm(8)).toBe(8);
+    expect(clampTopTextSizeMm(999)).toBe(TOP_TEXT_SIZE_MAX_MM);
+  });
+
+  it("preserves spaces and allows empty content", () => {
+    expect(sanitizeTopTextContent("Hello world")).toBe("Hello world");
+    expect(sanitizeTopTextContent("Hello  world")).toBe("Hello  world");
+    expect(sanitizeTopTextContent("")).toBe("");
+    expect(sanitizeTopTextContent("   ")).toBe("   ");
+    expect(hasTopTextContent("   ")).toBe(false);
+    expect(hasTopTextContent("A")).toBe(true);
+  });
+
+  it("grows the outline with content and size", () => {
+    const short = polygonBounds(topTextBoundsPoints("A", 8));
+    const long = polygonBounds(topTextBoundsPoints("ABCDEF", 8));
+    const tall = polygonBounds(topTextBoundsPoints("A", 16));
+    expect(long.maxX - long.minX).toBeGreaterThan(short.maxX - short.minX);
+    expect(tall.maxY - tall.minY).toBeGreaterThan(short.maxY - short.minY);
+    expect(tall.maxY - tall.minY).toBeGreaterThan(10);
+  });
+
+  it("nests counter rings as holes inside outer contours", () => {
+    const outer = [
+      { x: 10, y: -10 },
+      { x: 10, y: 10 },
+      { x: -10, y: 10 },
+      { x: -10, y: -10 },
+    ];
+    const hole = [
+      { x: 3, y: -3 },
+      { x: 3, y: 3 },
+      { x: -3, y: 3 },
+      { x: -3, y: -3 },
+    ];
+    const nested = nestGlyphRings([outer, hole]);
+    expect(nested).toHaveLength(1);
+    expect(nested[0]!.holes).toHaveLength(1);
   });
 });

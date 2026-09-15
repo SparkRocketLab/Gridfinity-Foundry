@@ -332,5 +332,61 @@ export function pocketShapeLabel(kind: PocketShapeKind): string {
       return "Rectangle";
     case "hexagon":
       return "Hexagon";
+    default:
+      return "Shape";
   }
+}
+
+export const TOP_TEXT_EXTRUDE_MM = 1;
+/** How far the STEP emboss sinks into the rim so fuse merges as one solid. */
+export const TOP_TEXT_FUSE_OVERLAP_MM = 0.4;
+export const TOP_TEXT_SIZE_DEFAULT_MM = 8;
+export const TOP_TEXT_SIZE_MIN_MM = 5;
+export const TOP_TEXT_SIZE_MAX_MM = 60;
+export const TOP_TEXT_CONTENT_DEFAULT = "Label";
+export const TOP_TEXT_CONTENT_MAX_LEN = 48;
+/** @deprecated Prefer measureTopTextBox; kept for tests/fallback. */
+export const TOP_TEXT_CHAR_WIDTH_RATIO = 0.48;
+
+export function isTopText(tool: { builtinShape?: string }): boolean {
+  return tool.builtinShape === "topText";
+}
+
+/** Layout accessories skipped by packing / global pocket depth. */
+export function isLayoutAccessory(tool: { builtinShape?: string }): boolean {
+  return isFingerNotch(tool) || isTopText(tool);
+}
+
+export function clampTopTextSizeMm(sizeMm: number): number {
+  if (!Number.isFinite(sizeMm)) {
+    return TOP_TEXT_SIZE_DEFAULT_MM;
+  }
+  return Math.min(
+    TOP_TEXT_SIZE_MAX_MM,
+    Math.max(TOP_TEXT_SIZE_MIN_MM, sizeMm),
+  );
+}
+
+/**
+ * Preserve user typing (including spaces). Empty string is allowed.
+ * Only strips newlines/tabs and caps length — does not force a default label.
+ */
+export function sanitizeTopTextContent(content: string): string {
+  return content
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, TOP_TEXT_CONTENT_MAX_LEN);
+}
+
+/** True when there is at least one non-whitespace glyph to emboss. */
+export function hasTopTextContent(content: string | undefined): boolean {
+  return sanitizeTopTextContent(content ?? "").trim().length > 0;
+}
+
+/**
+ * @deprecated Use sanitizeTopTextContent. Kept for call sites that want a
+ * non-empty display fallback when adding a new label.
+ */
+export function normalizeTopTextContent(content: string): string {
+  const next = sanitizeTopTextContent(content).trim();
+  return next.length > 0 ? next : TOP_TEXT_CONTENT_DEFAULT;
 }
