@@ -48,6 +48,57 @@ describe("buildInsertMesh", () => {
     expect(maxZ - minZ).toBeCloseTo(heightMm(6), 0);
   });
 
+  it("raises the stacking lip above rim text by the emboss height", () => {
+    const heightUnits = 6;
+    const without = buildInsertMesh({
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1.2,
+      lipDesign: "default",
+      pockets: [],
+      topLabels: [],
+    });
+    const withText = buildInsertMesh({
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1.2,
+      lipDesign: "default",
+      pockets: [],
+      topLabels: [
+        {
+          content: "Label",
+          sizeMm: 8,
+          transform: identityTransform2D(),
+          bounds: [
+            { x: 10, y: -4 },
+            { x: 10, y: 4 },
+            { x: -10, y: 4 },
+            { x: -10, y: -4 },
+          ],
+          glyphContours: [],
+        },
+      ],
+    });
+    let maxWithout = -Infinity;
+    let maxWith = -Infinity;
+    for (let i = 2; i < without.positions.length; i += 3) {
+      maxWithout = Math.max(maxWithout, without.positions[i]!);
+    }
+    for (let i = 2; i < withText.positions.length; i += 3) {
+      maxWith = Math.max(maxWith, withText.positions[i]!);
+    }
+    expect(maxWith).toBeCloseTo(maxWithout + 1, 1);
+    expect(maxWith).toBeGreaterThan(heightMm(heightUnits));
+  });
+
   it("hollows an empty tray into an open bin with wall and floor thickness", () => {
     const mesh = buildInsertMesh({
       unitsX: 2,

@@ -24,10 +24,18 @@ import {
   INSERT_POCKET_DEPTH_DEFAULT_MM,
   FINGER_NOTCH_ARC_SEGMENTS,
   FINGER_NOTCH_DIAMETER_MM,
+  TOP_TEXT_EXTRUDE_MM,
+  TOP_TEXT_SIZE_DEFAULT_MM,
   cellCenterMm,
+  clampTopTextSizeMm,
   fingerNotchDiameterMm,
   fingerNotchLengthMm,
+  hasTopTextContent,
+  isTopText,
   magnetCentersInCell,
+  sanitizeTopTextContent,
+  topTextBoundsPoints,
+  topTextGlyphContours,
 } from "@gridfinity-studio/gridfinity";
 import {
   MeshBuilder,
@@ -67,6 +75,16 @@ export type PocketRegion = {
   };
 };
 
+export type TopTextLabelRegion = {
+  content: string;
+  sizeMm: number;
+  transform: Transform2D;
+  /** Local AABB used for hit-testing / fallback. */
+  bounds: Vec2[];
+  /** Local glyph contours (outers + counter holes) for emboss. */
+  glyphContours: Array<{ outer: Vec2[]; holes: Vec2[][] }>;
+};
+
 export type InsertMeshParams = {
   unitsX: number;
   unitsY: number;
@@ -98,6 +116,8 @@ export type InsertMeshParams = {
    */
   lipSides?: LipSides;
   pockets: PocketRegion[];
+  /** Raised rim labels fused onto the wall top. */
+  topLabels?: TopTextLabelRegion[];
 };
 
 function depthForOutline(tool: Tool, outlineIndex: number): number {
@@ -126,6 +146,9 @@ export function pocketsFromDocument(
   ) ?? document.arrangements[0];
 
   for (const tool of document.tools) {
+    if (isTopText(tool)) {
+      continue;
+    }
     const placement = arrangement?.placements.find((p) => p.toolId === tool.id);
     const transform = placement?.transform ?? tool.transform;
     const clearance = tool.clearanceMm ?? 0;
@@ -153,6 +176,43 @@ export function pocketsFromDocument(
     });
   }
   return pockets;
+}
+
+export function topLabelsFromDocument(
+  document: StudioDocument,
+  bin: Extract<Feature, { kind: "binShell" }>,
+): TopTextLabelRegion[] {
+  const arrangement =
+    document.arrangements.find((a) => a.targetFeatureId === bin.id) ??
+    document.arrangements[0];
+  const labels: TopTextLabelRegion[] = [];
+  for (const tool of document.tools) {
+    if (!isTopText(tool)) {
+      continue;
+    }
+    const content = sanitizeTopTextContent(
+      tool.topText?.content ?? tool.name,
+    );
+    if (!hasTopTextContent(content)) {
+      continue;
+    }
+    const placement = arrangement?.placements.find((p) => p.toolId === tool.id);
+    const transform = placement?.transform ?? tool.transform;
+    const sizeMm = clampTopTextSizeMm(
+      tool.topText?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM,
+    );
+    const bounds =
+      tool.outlines[0]?.points.map((p) => ({ x: p.x, y: p.y })) ??
+      topTextBoundsPoints(content, sizeMm);
+    labels.push({
+      content,
+      sizeMm,
+      transform,
+      bounds,
+      glyphContours: topTextGlyphContours(content, sizeMm),
+    });
+  }
+  return labels;
 }
 
 function slotPoseFromRing(points: Vec2[]): {
@@ -457,7 +517,6 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   const {
     widthMm,
     depthMm,
-    topZ,
     cavityTopZ,
     baseZ,
     floorMin,
@@ -609,6 +668,11 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   const layoutPockets = pockets.filter((p) => p.role !== "fingerNotch");
   const notchPockets = pockets.filter((p) => p.role === "fingerNotch");
   const liteScoops = lightweightScoopSpecs(params, stack);
+  const topLabels = params.topLabels ?? [];
+  const hasTopText = topLabels.length > 0;
+  const lipBaseZ =
+    cavityTopZ + (hasTopText ? TOP_TEXT_EXTRUDE_MM : 0);
+  const lipPeakZ = lipBaseZ + GRIDFINITY.stackingLipHeightMm;
 
   addVerticalWalls(mb, rim, baseZ, cavityTopZ, false);
 
@@ -616,21 +680,41 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   const topHoles = pockets.map((p) => p.points);
 
   if (buildLip) {
+    // Outer walls climb through any text raise and the full lip height.
     if (lipOnAllSides) {
-      addVerticalWalls(mb, rim, cavityTopZ, topZ, false);
+      addVerticalWalls(mb, rim, cavityTopZ, lipPeakZ, false);
     } else {
       addVerticalWallsOnSides(
         mb,
         rim,
         cavityTopZ,
-        topZ,
+        lipPeakZ,
         widthMm,
         depthMm,
         lipSides,
         false,
       );
     }
-    const lipRings = stackingLipRingsAt(cavityTopZ).map((level) =>
+    // When the lip is raised for top text, add the inner collar wall so the
+    // raise is a connected ring rather than a floating outer fence.
+    if (lipBaseZ > cavityTopZ + 1e-6) {
+      const collarInset = Math.max(0.6, stack.wallThicknessMm);
+      const innerRim = lipOnAllSides
+        ? roundedRectAtInset(widthMm, depthMm, radius, collarInset, 0).map(
+            (p) => ({ x: p.x, y: p.y }),
+          )
+        : lipProfileRing(
+            widthMm,
+            depthMm,
+            lipSides,
+            radius,
+            collarInset,
+            0,
+          ).map((p) => ({ x: p.x, y: p.y }));
+      addVerticalWalls(mb, innerRim, cavityTopZ, lipBaseZ, true);
+      addPolygonFace(mb, rim, lipBaseZ, [innerRim], false);
+    }
+    const lipRings = stackingLipRingsAt(lipBaseZ).map((level) =>
       lipOnAllSides
         ? roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm)
         : lipProfileRing(
@@ -670,6 +754,31 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     addPolygonFace(mb, rim, cavityTopZ, topHoles, true);
   } else {
     addPolygonFace(mb, rim, cavityTopZ, unionRings(topHoles), true);
+  }
+
+  for (const label of topLabels) {
+    const contours =
+      label.glyphContours.length > 0
+        ? label.glyphContours
+        : [{ outer: label.bounds, holes: [] as Vec2[][] }];
+    const textTop = cavityTopZ + TOP_TEXT_EXTRUDE_MM;
+    for (const contour of contours) {
+      if (contour.outer.length < 3) {
+        continue;
+      }
+      const outer = contour.outer.map((p) =>
+        applyTransform2D(p, label.transform),
+      );
+      const holes = contour.holes
+        .filter((h) => h.length >= 3)
+        .map((h) => h.map((p) => applyTransform2D(p, label.transform)));
+      addVerticalWalls(mb, outer, cavityTopZ, textTop, false);
+      for (const hole of holes) {
+        addVerticalWalls(mb, hole, cavityTopZ, textTop, true);
+      }
+      addPolygonFace(mb, outer, textTop, holes, false);
+      addPolygonFace(mb, outer, cavityTopZ, holes, true);
+    }
   }
 
   if (!tray) {

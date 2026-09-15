@@ -9,9 +9,9 @@ import {
   spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
-import { buildInsertMesh, pocketsFromDocument } from "../insert/buildInsertMesh.js";
+import { buildInsertMesh, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
 import { lipSidesForSegment } from "../insert/lipSides.js";
-import { pocketsForInsertSegment } from "../insert/splitInsertPockets.js";
+import { pocketsForInsertSegment, topLabelsForInsertSegment } from "../insert/splitInsertPockets.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { buildBaseplateMesh, type BaseplateMeshParams } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
@@ -382,9 +382,15 @@ export function evaluateDocumentMeshes(
           profile: document.gridfinity,
         });
         const allPockets = pocketsFromDocument(document, raw);
+        const allTopLabels = topLabelsFromDocument(document, raw);
         for (const segment of plan.segments) {
           const pockets = pocketsForInsertSegment(
             allPockets,
+            segment,
+            document.gridfinity,
+          );
+          const topLabels = topLabelsForInsertSegment(
+            allTopLabels,
             segment,
             document.gridfinity,
           );
@@ -407,6 +413,7 @@ export function evaluateDocumentMeshes(
             lipDesign: raw.lipDesign ?? "default",
             lipSides: lipSidesForSegment(plan, segment),
             pockets,
+            topLabels,
           });
           const origin = segmentAssemblyOriginMm(
             plan,
@@ -598,6 +605,7 @@ async function appendOpenCascadeInserts(
       profile: document.gridfinity,
     });
     const allPockets = pocketsFromDocument(document, raw);
+    const allTopLabels = topLabelsFromDocument(document, raw);
     const multi = plan.segments.length > 1;
     for (const segment of plan.segments) {
       const pockets = pocketsForInsertSegment(
@@ -605,8 +613,14 @@ async function appendOpenCascadeInserts(
         segment,
         document.gridfinity,
       );
+      const topLabels = topLabelsForInsertSegment(
+        allTopLabels,
+        segment,
+        document.gridfinity,
+      );
       const isPlainBin =
         allPockets.length === 0 &&
+        allTopLabels.length === 0 &&
         document.tools.length === 0 &&
         !document.features.some((f) => f.kind === "cavitySubtract");
       const role = isPlainBin ? ("bin" as const) : ("insert" as const);
@@ -633,6 +647,7 @@ async function appendOpenCascadeInserts(
         lipDesign: raw.lipDesign ?? "default",
         lipSides: lipSidesForSegment(plan, segment),
         pockets,
+        topLabels,
       };
       const origin = segmentAssemblyOriginMm(
         plan,
@@ -701,6 +716,15 @@ async function appendOpenCascadeInserts(
 export async function evaluateDocument(
   document: StudioDocument,
 ): Promise<EvaluationResult> {
+  const hasTopText = document.tools.some((tool) => tool.builtinShape === "topText");
+  if (hasTopText) {
+    try {
+      const { ensureTopTextFont } = await import("../insert/topTextFont.js");
+      await ensureTopTextFont();
+    } catch {
+      // Mesh/solid paths degrade to approximate bounds if the font is missing.
+    }
+  }
   const hasInserts = document.features.some((feature) => feature.kind === "binShell");
   if (!hasInserts || !isOpenCascadeReady()) {
     return evaluateDocumentMeshes(document);

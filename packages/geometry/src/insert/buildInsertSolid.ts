@@ -1,4 +1,5 @@
 import type { BinFrontSide, Transform2D, Vec2 } from "@gridfinity-studio/document";
+import { applyTransform2D } from "@gridfinity-studio/document";
 import {
   GRIDFINITY,
   cellCenterMm,
@@ -6,6 +7,8 @@ import {
   footprintMm,
   magnetCentersInCell,
   stackingLipProfileLevelsMm,
+  TOP_TEXT_EXTRUDE_MM,
+  TOP_TEXT_FUSE_OVERLAP_MM,
 } from "@gridfinity-studio/gridfinity";
 import {
   draw,
@@ -33,6 +36,7 @@ import {
   lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
 } from "./openBinCavity.js";
+import { ensureTopTextFont } from "./topTextFont.js";
 
 export type InsertSolidResult = {
   mesh: BuiltMesh;
@@ -72,6 +76,67 @@ function prismFromRing(points: Vec2[], zTop: number, heightMm: number): Shape3D 
   }
   const travel = Math.max(0.4, heightMm);
   return asSolid(pen.close().sketchOnPlane("XY", zTop).extrude(-travel));
+}
+
+/** Clean near-duplicate vertices that make STEP wires self-intersect. */
+function cleanRing(points: Vec2[], minDistMm = 0.05): Vec2[] {
+  const cleaned: Vec2[] = [];
+  for (const p of points) {
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= minDistMm) {
+      cleaned.push(p);
+    }
+  }
+  if (cleaned.length >= 3) {
+    const first = cleaned[0]!;
+    const last = cleaned[cleaned.length - 1]!;
+    if (Math.hypot(first.x - last.x, first.y - last.y) < minDistMm) {
+      cleaned.pop();
+    }
+  }
+  return cleaned;
+}
+
+function ringToDrawing(points: Vec2[]) {
+  const ring = cleanRing(uniqueRing(points));
+  if (ring.length < 3) {
+    throw new Error("Text outline needs at least 3 points");
+  }
+  const first = ring[0]!;
+  const pen = draw([first.x, first.y]);
+  for (let i = 1; i < ring.length; i += 1) {
+    const p = ring[i]!;
+    pen.lineTo([p.x, p.y]);
+  }
+  return pen.close();
+}
+
+/**
+ * Extrude a glyph contour (outer − holes) as one solid. Starts below the rim
+ * so fuse into the tray has volumetric overlap instead of a coplanar glue
+ * surface (which STEP importers often treat as a floating cantilever).
+ */
+function embossContour(
+  outer: Vec2[],
+  holes: Vec2[][],
+  cavityTopZ: number,
+): Shape3D {
+  const overlap = TOP_TEXT_FUSE_OVERLAP_MM;
+  const zBase = cavityTopZ - overlap;
+  const height = TOP_TEXT_EXTRUDE_MM + overlap;
+  let drawing = ringToDrawing(outer);
+  for (const hole of holes) {
+    const cleaned = cleanRing(uniqueRing(hole));
+    if (cleaned.length < 3) {
+      continue;
+    }
+    try {
+      drawing = drawing.cut(ringToDrawing(cleaned));
+    } catch {
+      // Skip pathological counters rather than aborting the whole letter.
+    }
+  }
+  return asSolid(drawing.sketchOnPlane("XY", zBase).extrude(height));
 }
 
 /** Ruled frustum from rib opening down to the smaller scoop floor. */
@@ -278,6 +343,54 @@ function stackingLipSolid(
   return asSolid(outer.cut(inner));
 }
 
+/**
+ * Solid wall ring bridging the tray rim to a raised stacking-lip base so the
+ * lip is not a floating shell when top text lifts the lip by 1 mm.
+ */
+function rimRaiseCollar(
+  widthMm: number,
+  depthMm: number,
+  radius: number,
+  wallThicknessMm: number,
+  rimZ: number,
+  lipBaseZ: number,
+  sides?: LipSides,
+): Shape3D {
+  const raise = lipBaseZ - rimZ;
+  if (raise <= 1e-6) {
+    throw new Error("Rim raise collar needs a positive height");
+  }
+  const overlap = Math.max(GRIDFINITY.stackingLipOverlapMm, 0.15);
+  const z0 = rimZ - overlap;
+  const height = raise + overlap;
+  const inset = Math.max(0.6, wallThicknessMm);
+  const outer = hasAllLipSides(sides ?? ALL_LIP_SIDES)
+    ? asSolid(
+        drawRoundedRectangle(widthMm, depthMm, radius)
+          .translate(widthMm / 2, depthMm / 2)
+          .sketchOnPlane("XY", z0)
+          .extrude(height),
+      )
+    : asSolid(
+        sketchFromRing(
+          lipProfileRing(widthMm, depthMm, sides!, radius, 0, 0, 8).map(
+            (p) => ({ x: p.x, y: p.y }),
+          ),
+          z0,
+        ).extrude(height),
+      );
+  const iw = Math.max(widthMm - 2 * inset, widthMm * 0.2);
+  const id = Math.max(depthMm - 2 * inset, depthMm * 0.2);
+  const ir = Math.max(0.1, radius - inset);
+  const inner = asSolid(
+    drawRoundedRectangle(iw, id, ir)
+      .translate(widthMm / 2, depthMm / 2)
+      .sketchOnPlane("XY", z0 - 0.05)
+      .extrude(height + 0.1),
+  );
+  return asSolid(outer.cut(inner));
+}
+
 /** Remove whiskers on cut faces without eating into adjacent lip runs. */
 function cutDisabledLipSides(
   body: Shape3D,
@@ -434,6 +547,26 @@ function cutMagnetAndScrewHoles(
   return next;
 }
 
+function fuseSafe(
+  body: Shape3D,
+  add: Shape3D,
+  diagnostics: InsertSolidResult["diagnostics"],
+  label: string,
+): Shape3D {
+  try {
+    return asSolid(body.fuse(add));
+  } catch (error) {
+    diagnostics.push({
+      message:
+        error instanceof Error
+          ? `Skipped ${label}: ${error.message}`
+          : `Skipped ${label}`,
+      severity: "warning",
+    });
+    return body;
+  }
+}
+
 function cutLabelSlot(
   body: Shape3D,
   widthMm: number,
@@ -455,6 +588,61 @@ function cutLabelSlot(
   return cutSafe(body, cutter, diagnostics, "label slot");
 }
 
+async function fuseTopTextLabels(
+  body: Shape3D,
+  params: InsertMeshParams,
+  cavityTopZ: number,
+  diagnostics: InsertSolidResult["diagnostics"],
+): Promise<Shape3D> {
+  const labels = params.topLabels ?? [];
+  if (labels.length === 0) {
+    return body;
+  }
+  let next = body;
+  try {
+    // Warm glyph metrics so rings match the layout font.
+    await ensureTopTextFont();
+  } catch (error) {
+    diagnostics.push({
+      message:
+        error instanceof Error
+          ? `Skipped top text (font): ${error.message}`
+          : "Skipped top text (font)",
+      severity: "warning",
+    });
+  }
+  for (const label of labels) {
+    const contours =
+      label.glyphContours.length > 0
+        ? label.glyphContours
+        : [{ outer: label.bounds, holes: [] as typeof label.bounds[] }];
+    for (const contour of contours) {
+      if (contour.outer.length < 3) {
+        continue;
+      }
+      try {
+        const outer = contour.outer.map((p) =>
+          applyTransform2D(p, label.transform),
+        );
+        const holes = contour.holes
+          .filter((h) => h.length >= 3)
+          .map((h) => h.map((p) => applyTransform2D(p, label.transform)));
+        const emboss = embossContour(outer, holes, cavityTopZ);
+        next = fuseSafe(next, emboss, diagnostics, `top text "${label.content}"`);
+      } catch (error) {
+        diagnostics.push({
+          message:
+            error instanceof Error
+              ? `Skipped top text "${label.content}": ${error.message}`
+              : `Skipped top text "${label.content}"`,
+          severity: "warning",
+        });
+      }
+    }
+  }
+  return next;
+}
+
 export async function buildInsertSolid(
   params: InsertMeshParams,
 ): Promise<InsertSolidResult> {
@@ -466,21 +654,39 @@ export async function buildInsertSolid(
   const deepestFloor =
     stack.binStyle === "lightweight" ? scoopFloorZ : floorMin;
   const maxDepth = Math.max(0.4, cavityTopZ - deepestFloor);
+  const hasTopText = (params.topLabels?.length ?? 0) > 0;
+  const lipBaseZ = cavityTopZ + (hasTopText ? TOP_TEXT_EXTRUDE_MM : 0);
   let body = trayBody(params, cavityTopZ);
 
   if (lipDesign === "default" && hasAnyLipSide(lipSides)) {
     try {
       const lipSideMask = hasAllLipSides(lipSides) ? undefined : lipSides;
+      if (lipBaseZ > cavityTopZ + 1e-6) {
+        body = fuseSafe(
+          body,
+          rimRaiseCollar(
+            widthMm,
+            depthMm,
+            radius,
+            stack.wallThicknessMm,
+            cavityTopZ,
+            lipBaseZ,
+            lipSideMask,
+          ),
+          diagnostics,
+          "rim raise for top text",
+        );
+      }
       body = asSolid(
         body.fuse(
-          stackingLipSolid(widthMm, depthMm, radius, cavityTopZ, lipSideMask),
+          stackingLipSolid(widthMm, depthMm, radius, lipBaseZ, lipSideMask),
         ),
       );
       body = cutDisabledLipSides(
         body,
         widthMm,
         depthMm,
-        cavityTopZ,
+        lipBaseZ,
         lipSides,
         diagnostics,
       );
@@ -494,6 +700,8 @@ export async function buildInsertSolid(
       });
     }
   }
+
+  body = await fuseTopTextLabels(body, params, cavityTopZ, diagnostics);
 
   body = cutMagnetAndScrewHoles(body, params, diagnostics);
 

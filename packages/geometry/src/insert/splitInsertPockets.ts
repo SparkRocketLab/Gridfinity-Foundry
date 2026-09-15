@@ -4,6 +4,7 @@ import {
   type BaseplateSegmentPlan,
 } from "@gridfinity-studio/gridfinity";
 import type { PocketRegion } from "./buildInsertMesh.js";
+import type { TopTextLabelRegion } from "./buildInsertMesh.js";
 import { intersectRings } from "./polygonBoolean.js";
 
 function rectRing(widthMm: number, depthMm: number): Vec2[] {
@@ -73,4 +74,37 @@ export function pocketsForInsertSegment(
     }
   }
   return clipped;
+}
+
+/** Shift rim labels into a segment's local frame; drop ones centered outside. */
+export function topLabelsForInsertSegment(
+  labels: TopTextLabelRegion[],
+  segment: BaseplateSegmentPlan,
+  profile: GridfinityProfile,
+): TopTextLabelRegion[] {
+  const pitch = profile.gridSizeMm;
+  const originX = segment.originCol * pitch;
+  const originY = segment.originRow * pitch;
+  const outer = footprintMm(segment.unitsX, segment.unitsY, profile);
+  const result: TopTextLabelRegion[] = [];
+  for (const label of labels) {
+    const cx = label.transform.translation.x - originX;
+    const cy = label.transform.translation.y - originY;
+    if (
+      cx < -1e-6 ||
+      cy < -1e-6 ||
+      cx > outer.widthMm + 1e-6 ||
+      cy > outer.depthMm + 1e-6
+    ) {
+      continue;
+    }
+    result.push({
+      ...label,
+      transform: {
+        ...label.transform,
+        translation: { x: cx, y: cy },
+      },
+    });
+  }
+  return result;
 }
