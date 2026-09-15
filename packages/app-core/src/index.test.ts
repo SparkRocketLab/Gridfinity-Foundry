@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyDocument, identityTransform2D, toolOutlineBounds } from "@gridfinity-studio/document";
-import { footprintMm, stackingLipTaperWidthMm } from "@gridfinity-studio/gridfinity";
+import {
+  buildBinShellFeature,
+  footprintMm,
+  stackingLipTaperWidthMm,
+} from "@gridfinity-studio/gridfinity";
 import {
   DocumentSession,
   configureBaseplateCommand,
@@ -32,10 +36,8 @@ import {
   setTopTextContentCommand,
   setTopTextSizeCommand,
   setAllToolsPocketDepthCommand,
-  addBinShellCommand,
-  binShellFeatures,
+  binShellFeature,
   configureStandaloneBinCommand,
-  removeBinShellCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -90,6 +92,51 @@ describe("DocumentSession", () => {
       buildPlateDepthMm: 256,
       spacerWestMm: 1.5,
       spacerEastMm: 2.5,
+    });
+  });
+
+  it("patches baseplate style without resetting size", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      configureBaseplateCommand({
+        gridSizeMm: 42,
+        unitsX: 5,
+        unitsY: 2,
+      }),
+    );
+    session.dispatch(configureBaseplateCommand({ magnets: true }));
+    expect(session.Document.features[0]).toMatchObject({
+      kind: "baseplate",
+      unitsX: 5,
+      unitsY: 2,
+      magnets: true,
+    });
+    expect(session.Document.gridfinity.gridSizeMm).toBe(42);
+  });
+
+  it("coalesces consecutive baseplate size edits", () => {
+    const session = new DocumentSession(createEmptyDocument());
+    session.dispatch(
+      configureBaseplateCommand({
+        gridSizeMm: 42,
+        unitsX: 3,
+        unitsY: 2,
+      }),
+    );
+    session.dispatch(configureBaseplateCommand({ unitsX: 4 }));
+    session.dispatch(configureBaseplateCommand({ unitsX: 6 }), {
+      coalesce: true,
+    });
+    expect(session.Document.features[0]).toMatchObject({
+      kind: "baseplate",
+      unitsX: 6,
+      unitsY: 2,
+    });
+    session.undo();
+    expect(session.Document.features[0]).toMatchObject({
+      kind: "baseplate",
+      unitsX: 3,
+      unitsY: 2,
     });
   });
 
@@ -876,15 +923,93 @@ describe("insert layout shapes", () => {
 });
 
 describe("standalone bin commands", () => {
-  it("keeps multiple bins independently configurable", () => {
-    const session = new DocumentSession(createEmptyDocument({ title: "Bins" }));
-    session.dispatch(addBinShellCommand({ id: "a", unitsX: 2, unitsY: 1, heightUnits: 6 }));
-    session.dispatch(addBinShellCommand({ id: "b", unitsX: 1, unitsY: 1, heightUnits: 3 }));
-    expect(binShellFeatures(session.Document)).toHaveLength(2);
+  function sessionWithBin(
+    options: Parameters<typeof buildBinShellFeature>[0] = { id: "a" },
+  ) {
+    const doc = createEmptyDocument({ title: "Bin" });
+    return new DocumentSession({
+      ...doc,
+      features: [buildBinShellFeature(options)],
+    });
+  }
 
+  it("patches a bin without replacing other fields", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    session.dispatch(configureStandaloneBinCommand({ unitsX: 4 }));
+    expect(binShellFeature(session.Document)).toMatchObject({
+      id: "a",
+      unitsX: 4,
+      unitsY: 1,
+      heightUnits: 6,
+      magnets: false,
+    });
+  });
+
+  it("clamps wall thickness when applying a partial patch", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    session.dispatch(configureStandaloneBinCommand({ wallThicknessMm: 40 }));
+    const bin = binShellFeature(session.Document)!;
+    expect(bin.wallThicknessMm).toBeLessThan(20);
+    expect(bin.wallThicknessMm).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it("coalesces consecutive numeric configures into one undo step", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    session.dispatch(configureStandaloneBinCommand({ unitsX: 3 }));
+    session.dispatch(configureStandaloneBinCommand({ unitsX: 4 }), {
+      coalesce: true,
+    });
+    expect(binShellFeature(session.Document)!.unitsX).toBe(4);
+    session.undo();
+    expect(binShellFeature(session.Document)!.unitsX).toBe(2);
+  });
+
+  it("does not coalesce a size edit into a previous magnet toggle", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    session.dispatch(configureStandaloneBinCommand({ magnets: true }));
+    session.dispatch(configureStandaloneBinCommand({ unitsX: 5 }), {
+      coalesce: true,
+    });
+    expect(binShellFeature(session.Document)).toMatchObject({
+      magnets: true,
+      unitsX: 5,
+    });
+    session.undo();
+    expect(binShellFeature(session.Document)).toMatchObject({
+      magnets: true,
+      unitsX: 2,
+    });
+  });
+
+  it("configures the single standalone bin", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
     session.dispatch(
       configureStandaloneBinCommand({
-        id: "a",
         unitsX: 3,
         unitsY: 2,
         heightUnits: 8,
@@ -901,11 +1026,8 @@ describe("standalone bin commands", () => {
         frontSide: "east",
       }),
     );
-
-    const bins = binShellFeatures(session.Document);
-    const a = bins.find((bin) => bin.id === "a")!;
-    const b = bins.find((bin) => bin.id === "b")!;
-    expect(a).toMatchObject({
+    expect(binShellFeature(session.Document)).toMatchObject({
+      id: "a",
       unitsX: 3,
       unitsY: 2,
       heightUnits: 8,
@@ -920,18 +1042,5 @@ describe("standalone bin commands", () => {
       compartmentsY: 1,
       interiorWallThicknessMm: 0.8,
     });
-    expect(b).toMatchObject({
-      unitsX: 1,
-      unitsY: 1,
-      heightUnits: 3,
-      magnets: false,
-      labelSlot: false,
-      binStyle: "normal",
-    });
-
-    session.dispatch(removeBinShellCommand("a"));
-    expect(binShellFeatures(session.Document).map((bin) => bin.id)).toEqual([
-      "b",
-    ]);
   });
 });

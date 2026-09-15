@@ -7,3 +7,16 @@ export type Command = {
   apply: (doc: StudioDocument) => StudioDocument;
   invert: (doc: StudioDocument) => StudioDocument;
 };
+
+/** Stable slot so consecutive edits of the same fields can coalesce. */
+export function commandPatchSlot(
+  options: Record<string, unknown>,
+  omit: string[] = ["id"],
+): string {
+  return (
+    Object.keys(options)
+      .filter((key) => !omit.includes(key) && options[key] !== undefined)
+      .sort()
+      .join("-") || "patch"
+  );
+}

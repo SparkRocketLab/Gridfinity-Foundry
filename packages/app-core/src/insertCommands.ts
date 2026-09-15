@@ -66,7 +66,7 @@ import {
   type PocketShapeKind,
 } from "@gridfinity-studio/gridfinity";
 import { binUnitsForLayout, centerShiftForLayout, optimizeLayout, smallestPackedBin } from "@gridfinity-studio/packing";
-import type { Command } from "./command.js";
+import { commandPatchSlot, type Command } from "./command.js";
 
 export function upsertAssetCommand(asset: AssetRef): Command {
   return {
@@ -818,9 +818,9 @@ export function scaleToolCommand(toolId: string, factor: number): Command {
 
 export type ConfigureBinShellOptions = {
   id?: string;
-  unitsX: number;
-  unitsY: number;
-  heightUnits: number;
+  unitsX?: number;
+  unitsY?: number;
+  heightUnits?: number;
   wallThicknessMm?: number;
   interiorWallThicknessMm?: number;
   compartmentsX?: number;
@@ -855,13 +855,11 @@ function normalizeLipDesign(value: unknown): LipDesign {
 export function configureBinShellCommand(
   options: ConfigureBinShellOptions,
 ): Command {
-  const unitsX = clampUnitCount(options.unitsX);
-  const unitsY = clampUnitCount(options.unitsY);
-  const heightUnits = clampInsertHeightUnits(options.heightUnits, 20);
+  const binId = options.id ?? "insert-bin";
   return {
-    id: `cfg-bin-${Date.now()}`,
+    id: `cfg-bin-${binId}-${commandPatchSlot(options, ["id", "replaceAllBins"])}`,
     type: "ConfigureBinShell",
-    label: `Bin ${unitsX}×${unitsY}×${heightUnits}`,
+    label: "Configure bin",
     apply: (doc) => {
       const existing =
         (options.id
@@ -869,6 +867,17 @@ export function configureBinShellCommand(
               (f) => f.kind === "binShell" && f.id === options.id,
             )
           : undefined) ?? doc.features.find((f) => f.kind === "binShell");
+      const existingBin = existing?.kind === "binShell" ? existing : undefined;
+      const unitsX = clampUnitCount(
+        options.unitsX ?? existingBin?.unitsX ?? 2,
+      );
+      const unitsY = clampUnitCount(
+        options.unitsY ?? existingBin?.unitsY ?? 1,
+      );
+      const heightUnits = clampInsertHeightUnits(
+        options.heightUnits ?? existingBin?.heightUnits ?? 6,
+        20,
+      );
       const feature = buildBinShellFeature({
         id: options.id ?? existing?.id ?? "insert-bin",
         unitsX,

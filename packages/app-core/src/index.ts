@@ -7,7 +7,7 @@ import {
   clampGridSizeMm,
   clampUnitCount,
 } from "@gridfinity-studio/gridfinity";
-import type { Command } from "./command.js";
+import { commandPatchSlot, type Command } from "./command.js";
 
 export type { Command } from "./command.js";
 
@@ -207,9 +207,9 @@ export function upsertBaseplateCommand(
 }
 
 export type ConfigureBaseplateOptions = {
-  gridSizeMm: number;
-  unitsX: number;
-  unitsY: number;
+  gridSizeMm?: number;
+  unitsX?: number;
+  unitsY?: number;
   magnets?: boolean;
   screws?: boolean;
   ultralight?: boolean;
@@ -228,16 +228,23 @@ export type ConfigureBaseplateOptions = {
 export function configureBaseplateCommand(
   options: ConfigureBaseplateOptions,
 ): Command {
-  const gridSizeMm = clampGridSizeMm(options.gridSizeMm);
-  const unitsX = clampUnitCount(options.unitsX);
-  const unitsY = clampUnitCount(options.unitsY);
-
   return {
-    id: `configure-baseplate-${Date.now()}`,
+    id: `configure-baseplate-${commandPatchSlot(options)}`,
     type: "ConfigureBaseplate",
-    label: `Baseplate ${unitsX}×${unitsY} @ ${gridSizeMm}mm`,
+    label: "Configure baseplate",
     apply: (doc) => {
       const existing = doc.features.find((f) => f.kind === "baseplate");
+      const existingPlate =
+        existing?.kind === "baseplate" ? existing : undefined;
+      const gridSizeMm = clampGridSizeMm(
+        options.gridSizeMm ?? doc.gridfinity.gridSizeMm,
+      );
+      const unitsX = clampUnitCount(
+        options.unitsX ?? existingPlate?.unitsX ?? 3,
+      );
+      const unitsY = clampUnitCount(
+        options.unitsY ?? existingPlate?.unitsY ?? 2,
+      );
       const feature = buildBaseplateFeature(
         resolveBaseplateOptions(
           {
@@ -276,15 +283,10 @@ export function configureBaseplateCommand(
 }
 
 export {
-  addBinShellCommand,
-  binShellFeatures,
+  binShellFeature,
   configureStandaloneBinCommand,
-  removeBinShellCommand,
 } from "./binCommands.js";
-export type {
-  AddBinShellOptions,
-  ConfigureStandaloneBinOptions,
-} from "./binCommands.js";
+export type { ConfigureStandaloneBinOptions } from "./binCommands.js";
 
 export {
   autosizeInsertBinCommand,
