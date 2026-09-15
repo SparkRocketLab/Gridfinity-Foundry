@@ -19,9 +19,6 @@ export type WorkspaceChrome = {
 
 export type ProductWorkspaceProps = {
   lengthUnit: LengthUnit;
-  onLengthUnitChange: (unit: LengthUnit) => void;
-  product: StudioProduct;
-  onProductChange: (product: StudioProduct) => void;
   onChromeChange: (chrome: WorkspaceChrome) => void;
   active: boolean;
 };

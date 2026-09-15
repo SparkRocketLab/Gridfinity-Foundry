@@ -141,3 +141,22 @@ export function ExportDialog({
     </dialog>
   );
 }
+
+export function GeometryExportDialog({
+  exportUi,
+  onDismiss,
+}: {
+  exportUi: ExportUiState | null;
+  onDismiss: () => void;
+}) {
+  return (
+    <ExportDialog
+      open={exportUi !== null}
+      title={exportUi ? exportDialogTitle(exportUi.format) : ""}
+      description={exportUi?.description ?? ""}
+      fraction={exportUi?.fraction ?? 0}
+      error={exportUi?.error}
+      onDismiss={exportUi?.error ? onDismiss : undefined}
+    />
+  );
+}

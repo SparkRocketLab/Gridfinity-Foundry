@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   MM_PER_INCH,
   displayToMm,
+  formatLength,
+  formatLengthProduct,
   lengthLabel,
   mmToDisplay,
 } from "./units.js";
@@ -17,5 +19,10 @@ describe("length units", () => {
   it("labels units", () => {
     expect(lengthLabel("mm")).toBe("mm");
     expect(lengthLabel("in")).toBe("in");
+  });
+
+  it("formats a length with unit", () => {
+    expect(formatLength(42, "mm")).toBe("42.0 mm");
+    expect(formatLengthProduct([42, 84, 42], "mm")).toBe("42.0 × 84.0 × 42.0 mm");
   });
 });

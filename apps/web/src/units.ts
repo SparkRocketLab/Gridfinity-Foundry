@@ -28,6 +28,25 @@ export function lengthLabel(unit: LengthUnit): string {
   return unit === "in" ? "in" : "mm";
 }
 
+export function lengthDigits(unit: LengthUnit): number {
+  return unit === "in" ? 3 : 1;
+}
+
+export function formatLength(mm: number, unit: LengthUnit): string {
+  return `${mmToDisplay(mm, unit).toFixed(lengthDigits(unit))} ${lengthLabel(unit)}`;
+}
+
+export function formatLengthProduct(
+  valuesMm: number[],
+  unit: LengthUnit,
+): string {
+  const digits = lengthDigits(unit);
+  const body = valuesMm
+    .map((value) => mmToDisplay(value, unit).toFixed(digits))
+    .join(" × ");
+  return `${body} ${lengthLabel(unit)}`;
+}
+
 export function lengthStep(unit: LengthUnit, mmStep: number): number {
   if (unit === "in") {
     return Math.round((mmStep / MM_PER_INCH) * 1000) / 1000;
