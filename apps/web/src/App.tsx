@@ -141,8 +141,7 @@ export function App() {
         showExport={screen === "inserts" ? chrome.showExport === true : true}
         showHistory={screen === "inserts" ? chrome.showHistory !== false : true}
         onExport={chrome.onExport}
-        extraActions={chrome.extraActions}
-        tabs={chrome.tabs}
+        insertWorkflow={chrome.insertWorkflow}
       />
       {screen === "home" ? <HomeScreen onChoose={choose} /> : null}
       {visited.baseplate ? (

@@ -1,4 +1,5 @@
 import type { LengthUnit } from "../units";
+import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
 
 export type StudioProduct = "baseplate" | "inserts" | "box" | "collection";
 
@@ -13,8 +14,7 @@ export type WorkspaceChrome = {
   onUndo: () => void;
   onRedo?: () => void;
   onExport: (format: "stl" | "step") => void | Promise<void>;
-  extraActions?: React.ReactNode;
-  tabs?: React.ReactNode;
+  insertWorkflow?: InsertWorkflowChrome;
 };
 
 export type ProductWorkspaceProps = {

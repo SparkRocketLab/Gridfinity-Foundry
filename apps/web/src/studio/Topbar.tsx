@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LengthUnit } from "../units";
 import type { StudioProduct, StudioScreen } from "./types";
+import { InsertWorkflowTabs } from "../products/inserts/InsertWorkflowTabs";
+import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
 
 const PRODUCT_LABEL: Record<StudioProduct, string> = {
   baseplate: "Baseplate",
@@ -98,8 +100,7 @@ type StudioTopbarProps = {
   showExport?: boolean;
   showHistory?: boolean;
   onExport: (format: "stl" | "step") => void | Promise<void>;
-  extraActions?: React.ReactNode;
-  tabs?: ReactNode;
+  insertWorkflow?: InsertWorkflowChrome;
 };
 
 export function StudioTopbar({
@@ -115,8 +116,7 @@ export function StudioTopbar({
   showExport = true,
   showHistory = true,
   onExport,
-  extraActions,
-  tabs,
+  insertWorkflow,
 }: StudioTopbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
@@ -188,10 +188,9 @@ export function StudioTopbar({
           </button>
         )}
       </div>
-      {tabs}
+      {insertWorkflow ? <InsertWorkflowTabs {...insertWorkflow} /> : null}
       {isHome ? null : (
         <div className="topbar-actions">
-          {extraActions}
           <div className="unit-toggle" role="group" aria-label="Length units">
             <button
               type="button"
