@@ -16,7 +16,7 @@ const CARDS: ModelCard[] = [
   {
     id: "box",
     title: "Bin",
-    description: "Create open Gridfinity bins with magnets, screws, and label slots",
+    description: "Create open Gridfinity bins with magnets and label ledges",
     action: "Create a bin",
     available: true,
     icon: BoxIcon,
