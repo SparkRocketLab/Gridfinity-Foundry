@@ -1,4 +1,8 @@
-import type { BinFrontSide, GridfinityProfile } from "@gridfinity-studio/document";
+import type {
+  BinFrontSide,
+  BinLabelStyle,
+  GridfinityProfile,
+} from "@gridfinity-studio/document";
 import {
   GRIDFINITY,
   cellCenterMm,
@@ -15,8 +19,9 @@ export type BinTopViewProps = {
   compartmentsX?: number;
   compartmentsY?: number;
   magnets: boolean;
-  screws: boolean;
   labelSlot: boolean;
+  labelStyle?: BinLabelStyle;
+  labelLengthMm?: number;
   frontSide: BinFrontSide;
 };
 
@@ -68,7 +73,7 @@ function frontArrow(
   }
 }
 
-/** Top-down plan of a Gridfinity bin: footprint, walls, holes, front. */
+/** Top-down plan of a Gridfinity bin: footprint, walls, holes, label tabs. */
 export function BinTopView({
   unitsX,
   unitsY,
@@ -78,8 +83,9 @@ export function BinTopView({
   compartmentsX = 1,
   compartmentsY = 1,
   magnets,
-  screws,
   labelSlot,
+  labelStyle = "tape12",
+  labelLengthMm = 0,
   frontSide,
 }: BinTopViewProps) {
   const outer = footprintMm(unitsX, unitsY, profile);
@@ -106,13 +112,16 @@ export function BinTopView({
   const pad = 8;
   const vbW = outer.widthMm + pad * 2;
   const vbH = outer.depthMm + pad * 2;
-  const holeR = magnets
-    ? profile.magnetDiameterMm / 2
-    : GRIDFINITY.screwDiameterMm / 2;
+  const holeR = profile.magnetDiameterMm / 2;
   const arrow = frontArrow(frontSide, outer.widthMm, outer.depthMm);
+  const ledgeDepth =
+    labelStyle === "printed"
+      ? GRIDFINITY.labelPrintedDepthMm
+      : GRIDFINITY.labelTape12DepthMm;
+  const sideInset = GRIDFINITY.labelLedgeSideInsetMm;
 
   const holes: Array<{ cx: number; cy: number }> = [];
-  if (magnets || screws) {
+  if (magnets) {
     for (let col = 0; col < unitsX; col += 1) {
       for (let row = 0; row < unitsY; row += 1) {
         const c = cellCenterMm(col, row, profile);
@@ -120,6 +129,67 @@ export function BinTopView({
         const cy = c.y - GRIDFINITY.binClearanceMm / 2;
         for (const m of magnetCentersInCell(profile)) {
           holes.push({ cx: cx + m.x, cy: cy + m.y });
+        }
+      }
+    }
+  }
+
+  const labelRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+  if (labelSlot) {
+    for (let col = 0; col < compsX; col += 1) {
+      for (let row = 0; row < compsY; row += 1) {
+        const x0 = wall + col * (cellW + innerWall);
+        const y0 = wall + row * (cellD + innerWall);
+        const x1 = x0 + cellW;
+        const y1 = y0 + cellD;
+        const alongSpan =
+          frontSide === "east" || frontSide === "west" ? cellD : cellW;
+        const depthSpan =
+          frontSide === "east" || frontSide === "west" ? cellW : cellD;
+        const maxAlong = Math.max(0, alongSpan - 2 * sideInset);
+        const along =
+          labelLengthMm > 0
+            ? Math.min(
+                Math.max(GRIDFINITY.labelLengthMinMm, labelLengthMm),
+                maxAlong,
+              )
+            : maxAlong;
+        const depth = Math.min(ledgeDepth, Math.max(2, depthSpan * 0.45));
+        if (along < 4 || depth < 2) {
+          continue;
+        }
+        if (frontSide === "south") {
+          const mid = (x0 + x1) / 2;
+          labelRects.push({
+            x: mid - along / 2,
+            y: y0,
+            w: along,
+            h: depth,
+          });
+        } else if (frontSide === "north") {
+          const mid = (x0 + x1) / 2;
+          labelRects.push({
+            x: mid - along / 2,
+            y: y1 - depth,
+            w: along,
+            h: depth,
+          });
+        } else if (frontSide === "west") {
+          const mid = (y0 + y1) / 2;
+          labelRects.push({
+            x: x0,
+            y: mid - along / 2,
+            w: depth,
+            h: along,
+          });
+        } else {
+          const mid = (y0 + y1) / 2;
+          labelRects.push({
+            x: x1 - depth,
+            y: mid - along / 2,
+            w: depth,
+            h: along,
+          });
         }
       }
     }
@@ -185,38 +255,19 @@ export function BinTopView({
             cx={hole.cx}
             cy={hole.cy}
             r={holeR}
-            className={magnets ? "bin-top-magnet" : "bin-top-screw"}
+            className="bin-top-magnet"
           />
         ))}
-        {labelSlot ? (
+        {labelRects.map((rect, index) => (
           <rect
-            x={
-              frontSide === "east"
-                ? outer.widthMm - GRIDFINITY.labelSlotDepthMm
-                : frontSide === "west"
-                  ? 0
-                  : GRIDFINITY.labelSlotSideInsetMm
-            }
-            y={
-              frontSide === "north"
-                ? outer.depthMm - GRIDFINITY.labelSlotDepthMm
-                : frontSide === "south"
-                  ? 0
-                  : GRIDFINITY.labelSlotSideInsetMm
-            }
-            width={
-              frontSide === "east" || frontSide === "west"
-                ? GRIDFINITY.labelSlotDepthMm
-                : outer.widthMm - 2 * GRIDFINITY.labelSlotSideInsetMm
-            }
-            height={
-              frontSide === "north" || frontSide === "south"
-                ? GRIDFINITY.labelSlotDepthMm
-                : outer.depthMm - 2 * GRIDFINITY.labelSlotSideInsetMm
-            }
+            key={`label-${index}`}
+            x={rect.x}
+            y={rect.y}
+            width={rect.w}
+            height={rect.h}
             className="bin-top-label"
           />
-        ) : null}
+        ))}
         <line
           x1={arrow.x1}
           y1={arrow.y1}
@@ -238,7 +289,7 @@ export function BinTopView({
           </marker>
         </defs>
         <text x={arrow.labelX} y={arrow.labelY} className="bin-top-front-label">
-          Front
+          Label
         </text>
       </svg>
       <p className="bin-top-caption">
@@ -247,8 +298,11 @@ export function BinTopView({
           ? ` · ${compsX}×${compsY} compartments`
           : ""}
         {magnets ? " · magnets" : ""}
-        {screws ? " · screws" : ""}
-        {labelSlot ? " · label" : ""}
+        {labelSlot
+          ? labelStyle === "printed"
+            ? " · printed label"
+            : " · 12 mm label"
+          : ""}
       </p>
     </div>
   );

@@ -8,10 +8,12 @@ import {
 } from "@gridfinity-studio/app-core";
 import {
   BIN_FRONT_SIDES,
+  BIN_LABEL_STYLES,
   BIN_STYLES,
   LIP_DESIGNS,
   createEmptyDocument,
   type BinFrontSide,
+  type BinLabelStyle,
   type BinStyle,
   type LipDesign,
 } from "@gridfinity-studio/document";
@@ -87,6 +89,8 @@ function createInitialSession(): DocumentSession {
         magnets: false,
         screws: false,
         labelSlot: false,
+        labelStyle: "tape12",
+        labelLengthMm: 0,
         frontSide: "south",
       }),
     ],
@@ -124,8 +128,10 @@ export function BinWorkspace({
   const [binStyle, setBinStyle] = useState<BinStyle>("normal");
   const [lipDesign, setLipDesign] = useState<LipDesign>("default");
   const [magnets, setMagnets] = useState(false);
-  const [screws, setScrews] = useState(false);
   const [labelSlot, setLabelSlot] = useState(false);
+  const [labelStyle, setLabelStyle] = useState<BinLabelStyle>("tape12");
+  const [labelLengthCustom, setLabelLengthCustom] = useState(false);
+  const [labelLengthMm, setLabelLengthMm] = useState(40);
   const [frontSide, setFrontSide] = useState<BinFrontSide>("south");
 
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
@@ -160,8 +166,12 @@ export function BinWorkspace({
     setBinStyle(selected.binStyle ?? "normal");
     setLipDesign(selected.lipDesign);
     setMagnets(selected.magnets);
-    setScrews(selected.screws);
     setLabelSlot(selected.labelSlot);
+    setLabelStyle(selected.labelStyle ?? "tape12");
+    setLabelLengthCustom((selected.labelLengthMm ?? 0) > 0);
+    setLabelLengthMm(
+      (selected.labelLengthMm ?? 0) > 0 ? selected.labelLengthMm : 40,
+    );
     setFrontSide(selected.frontSide);
     setSelectedBinId(selected.id);
   }, [selected?.id]);
@@ -222,8 +232,9 @@ export function BinWorkspace({
             binStyle,
             lipDesign,
             magnets,
-            screws,
             labelSlot,
+            labelStyle,
+            labelLengthMm: labelLengthCustom ? labelLengthMm : 0,
             frontSide,
           }),
         ),
@@ -241,8 +252,10 @@ export function BinWorkspace({
     binStyle,
     lipDesign,
     magnets,
-    screws,
     labelSlot,
+    labelStyle,
+    labelLengthCustom,
+    labelLengthMm,
     frontSide,
     selected?.id,
     session,
@@ -365,8 +378,12 @@ export function BinWorkspace({
     setBinStyle(current.binStyle ?? "normal");
     setLipDesign(current.lipDesign);
     setMagnets(current.magnets);
-    setScrews(current.screws);
     setLabelSlot(current.labelSlot);
+    setLabelStyle(current.labelStyle ?? "tape12");
+    setLabelLengthCustom((current.labelLengthMm ?? 0) > 0);
+    setLabelLengthMm(
+      (current.labelLengthMm ?? 0) > 0 ? current.labelLengthMm : 40,
+    );
     setFrontSide(current.frontSide);
   };
 
@@ -712,41 +729,85 @@ export function BinWorkspace({
               <span className="toggle-control">
                 <input
                   type="checkbox"
-                  checked={screws}
-                  onChange={(e) => setScrews(e.target.checked)}
-                />
-                <span className="toggle-track" aria-hidden="true" />
-              </span>
-              <span>Screw holes</span>
-            </label>
-            <label className="field toggle">
-              <span className="toggle-control">
-                <input
-                  type="checkbox"
                   checked={labelSlot}
                   onChange={(e) => setLabelSlot(e.target.checked)}
                 />
                 <span className="toggle-track" aria-hidden="true" />
               </span>
-              <span>Label slot</span>
+              <span>Labels</span>
             </label>
-            <label className="field">
-              <span>Front</span>
-              <span className="field-shell">
-                <select
-                  value={frontSide}
-                  onChange={(e) =>
-                    setFrontSide(e.target.value as BinFrontSide)
-                  }
-                >
-                  {BIN_FRONT_SIDES.map((side) => (
-                    <option key={side} value={side}>
-                      {side.charAt(0).toUpperCase() + side.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
+            {labelSlot ? (
+              <>
+                <label className="field">
+                  <span>Label edge</span>
+                  <span className="field-shell">
+                    <select
+                      value={frontSide}
+                      onChange={(e) =>
+                        setFrontSide(e.target.value as BinFrontSide)
+                      }
+                    >
+                      {BIN_FRONT_SIDES.map((side) => (
+                        <option key={side} value={side}>
+                          {side.charAt(0).toUpperCase() + side.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </label>
+                <label className="field">
+                  <span>Label style</span>
+                  <span className="field-shell">
+                    <select
+                      value={labelStyle}
+                      onChange={(e) =>
+                        setLabelStyle(e.target.value as BinLabelStyle)
+                      }
+                    >
+                      {BIN_LABEL_STYLES.map((style) => (
+                        <option key={style} value={style}>
+                          {style === "tape12"
+                            ? "12 mm label"
+                            : "3D printed label"}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </label>
+                <label className="field">
+                  <span>Label length</span>
+                  <span className="field-shell">
+                    <select
+                      value={labelLengthCustom ? "custom" : "full"}
+                      onChange={(e) =>
+                        setLabelLengthCustom(e.target.value === "custom")
+                      }
+                    >
+                      <option value="full">Full side</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                  </span>
+                </label>
+                {labelLengthCustom ? (
+                  <label className="field">
+                    <span>Length ({unit})</span>
+                    <input
+                      type="number"
+                      min={8}
+                      step={1}
+                      value={Number(
+                        mmToDisplay(labelLengthMm, lengthUnit).toFixed(1),
+                      )}
+                      onChange={(e) =>
+                        setLabelLengthMm(
+                          displayToMm(Number(e.target.value), lengthUnit),
+                        )
+                      }
+                    />
+                  </label>
+                ) : null}
+              </>
+            ) : null}
             <label className="field color-field">
               <span>Bin color</span>
               <input
@@ -787,8 +848,9 @@ export function BinWorkspace({
               compartmentsX={selected.compartmentsX}
               compartmentsY={selected.compartmentsY}
               magnets={selected.magnets}
-              screws={selected.screws}
               labelSlot={selected.labelSlot}
+              labelStyle={selected.labelStyle ?? "tape12"}
+              labelLengthMm={selected.labelLengthMm ?? 0}
               frontSide={selected.frontSide}
             />
           ) : (
