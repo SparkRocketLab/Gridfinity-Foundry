@@ -4,9 +4,14 @@ import type {
   BinStyle,
   Feature,
   LipDesign,
+  StudioDocument,
 } from "@gridfinity-studio/document";
+import { LIP_DESIGNS } from "@gridfinity-studio/document";
 import {
   DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
+  INSERT_POCKET_OFFSET_DEFAULT_MM,
+  buildBinShellFeature,
   clampInsertHeightUnits,
   clampInteriorWallThicknessMm,
   clampUnitCount,
@@ -14,7 +19,36 @@ import {
   floorThicknessForBinStyle,
 } from "@gridfinity-studio/gridfinity";
 import { commandPatchSlot, type Command } from "./command.js";
-import { configureBinShellCommand } from "./insertCommands.js";
+
+export type ConfigureBinShellOptions = {
+  id?: string;
+  unitsX?: number;
+  unitsY?: number;
+  heightUnits?: number;
+  wallThicknessMm?: number;
+  interiorWallThicknessMm?: number;
+  compartmentsX?: number;
+  compartmentsY?: number;
+  binStyle?: BinStyle;
+  lipDesign?: LipDesign;
+  magnets?: boolean;
+  screws?: boolean;
+  labelSlot?: boolean;
+  labelStyle?: BinLabelStyle;
+  labelLengthMm?: number;
+  frontSide?: BinFrontSide;
+  pocketOffsetMm?: number;
+  customGrid?: boolean;
+  customGridSize?: boolean;
+  splitToBuildPlate?: boolean;
+  buildPlateWidthMm?: number;
+  buildPlateDepthMm?: number;
+  /**
+   * When true, replace every binShell with this one (legacy Cutout behavior).
+   * Default updates / creates a single bin by id and leaves other bins alone.
+   */
+  replaceAllBins?: boolean;
+};
 
 export type ConfigureStandaloneBinOptions = {
   unitsX?: number;
@@ -32,6 +66,107 @@ export type ConfigureStandaloneBinOptions = {
   labelLengthMm?: number;
   frontSide?: BinFrontSide;
 };
+
+export function binShellFeature(doc: {
+  features: Feature[];
+}): Extract<Feature, { kind: "binShell" }> | null {
+  const bin = doc.features.find((feature) => feature.kind === "binShell");
+  return bin?.kind === "binShell" ? bin : null;
+}
+
+export function normalizeLipDesign(value: unknown): LipDesign {
+  return LIP_DESIGNS.includes(value as LipDesign)
+    ? (value as LipDesign)
+    : "default";
+}
+
+/** Partial update for a binShell feature; unspecified fields keep existing values. */
+export function configureBinShellCommand(
+  options: ConfigureBinShellOptions,
+): Command {
+  const binId = options.id ?? "insert-bin";
+  return {
+    id: `cfg-bin-${binId}-${commandPatchSlot(options, ["id", "replaceAllBins"])}`,
+    type: "ConfigureBinShell",
+    label: "Configure bin",
+    apply: (doc) => {
+      const existing =
+        (options.id
+          ? doc.features.find(
+              (f) => f.kind === "binShell" && f.id === options.id,
+            )
+          : undefined) ?? binShellFeature(doc) ?? undefined;
+      const existingBin = existing?.kind === "binShell" ? existing : undefined;
+      const unitsX = clampUnitCount(
+        options.unitsX ?? existingBin?.unitsX ?? 2,
+      );
+      const unitsY = clampUnitCount(
+        options.unitsY ?? existingBin?.unitsY ?? 1,
+      );
+      const feature = buildBinShellFeature({
+        id: options.id ?? existingBin?.id ?? "insert-bin",
+        unitsX,
+        unitsY,
+        heightUnits: clampInsertHeightUnits(
+          options.heightUnits ?? existingBin?.heightUnits ?? 6,
+          20,
+        ),
+        magnets: options.magnets ?? existingBin?.magnets,
+        screws: options.screws ?? existingBin?.screws,
+        labelSlot: options.labelSlot ?? existingBin?.labelSlot,
+        labelStyle: options.labelStyle ?? existingBin?.labelStyle,
+        labelLengthMm: options.labelLengthMm ?? existingBin?.labelLengthMm,
+        frontSide: options.frontSide ?? existingBin?.frontSide,
+        lipDesign: normalizeLipDesign(
+          options.lipDesign ?? existingBin?.lipDesign,
+        ),
+        wallThicknessMm:
+          options.wallThicknessMm ?? existingBin?.wallThicknessMm,
+        interiorWallThicknessMm:
+          options.interiorWallThicknessMm ??
+          existingBin?.interiorWallThicknessMm,
+        compartmentsX: options.compartmentsX ?? existingBin?.compartmentsX,
+        compartmentsY: options.compartmentsY ?? existingBin?.compartmentsY,
+        binStyle: options.binStyle ?? existingBin?.binStyle,
+        pocketOffsetMm:
+          options.pocketOffsetMm ??
+          existingBin?.pocketOffsetMm ??
+          INSERT_POCKET_OFFSET_DEFAULT_MM,
+        customGrid: options.customGrid ?? existingBin?.customGrid,
+        customGridSize: options.customGridSize ?? existingBin?.customGridSize,
+        splitToBuildPlate:
+          options.splitToBuildPlate ?? existingBin?.splitToBuildPlate,
+        buildPlateWidthMm:
+          options.buildPlateWidthMm ??
+          existingBin?.buildPlateWidthMm ??
+          DEFAULT_INSERT_BUILD_PLATE_MM,
+        buildPlateDepthMm:
+          options.buildPlateDepthMm ??
+          existingBin?.buildPlateDepthMm ??
+          DEFAULT_INSERT_BUILD_PLATE_MM,
+      });
+      if (options.replaceAllBins === true) {
+        return {
+          ...doc,
+          features: [
+            feature,
+            ...doc.features.filter((f) => f.kind !== "binShell"),
+          ],
+        };
+      }
+      if (existingBin) {
+        return {
+          ...doc,
+          features: doc.features.map((f) =>
+            f.id === existingBin.id ? feature : f,
+          ),
+        };
+      }
+      return { ...doc, features: [...doc.features, feature] };
+    },
+    invert: (doc) => doc,
+  };
+}
 
 /** Parametric update for the dedicated Bin product (clamps invalid dimensions). */
 export function configureStandaloneBinCommand(
@@ -68,15 +203,6 @@ export function configureStandaloneBinCommand(
         unitsY,
         wallThicknessMm,
       );
-      const pocketOffsetMm = floorThicknessForBinStyle(
-        binStyle,
-        wallThicknessMm,
-        {
-          magnets,
-          lipDesign,
-          heightUnits,
-        },
-      );
       return configureBinShellCommand({
         id: existing.id,
         unitsX,
@@ -87,7 +213,11 @@ export function configureStandaloneBinCommand(
         compartmentsX: options.compartmentsX ?? existing.compartmentsX ?? 1,
         compartmentsY: options.compartmentsY ?? existing.compartmentsY ?? 1,
         binStyle,
-        pocketOffsetMm,
+        pocketOffsetMm: floorThicknessForBinStyle(
+          binStyle,
+          wallThicknessMm,
+          { magnets, lipDesign, heightUnits },
+        ),
         lipDesign,
         magnets,
         screws: false,
@@ -101,9 +231,14 @@ export function configureStandaloneBinCommand(
   };
 }
 
-export function binShellFeature(doc: {
-  features: Feature[];
-}): Extract<Feature, { kind: "binShell" }> | null {
-  const bin = doc.features.find((feature) => feature.kind === "binShell");
-  return bin?.kind === "binShell" ? bin : null;
+/** Patch the primary binShell; only `patch` fields need to be supplied. */
+export function patchBinShell(
+  doc: StudioDocument,
+  patch: Partial<ConfigureBinShellOptions>,
+): StudioDocument {
+  const bin = binShellFeature(doc);
+  return configureBinShellCommand({
+    id: bin?.id ?? "insert-bin",
+    ...patch,
+  }).apply(doc);
 }

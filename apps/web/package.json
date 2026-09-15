@@ -16,7 +16,6 @@
     "@gridfinity-studio/exporters": "0.1.0",
     "@gridfinity-studio/geometry": "0.1.0",
     "@gridfinity-studio/gridfinity": "0.1.0",
-    "@gridfinity-studio/packing": "0.1.0",
     "@gridfinity-studio/vision": "0.1.0",
     "@react-three/fiber": "^9.1.2",
     "heic2any": "^0.0.4",

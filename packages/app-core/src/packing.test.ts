@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyTransform2D, identityTransform2D } from "@gridfinity-studio/document";
 import type { Tool } from "@gridfinity-studio/document";
-import { binUnitsForLayout, centerShiftForLayout, optimizeLayout, smallestBinThatFits, smallestPackedBin } from "./index.js";
+import { binUnitsForLayout, centerShiftForLayout, optimizeLayout, smallestBinThatFits, smallestPackedBin } from "./packing.js";
 
 function rectTool(id: string, w: number, h: number): Tool {
   return {

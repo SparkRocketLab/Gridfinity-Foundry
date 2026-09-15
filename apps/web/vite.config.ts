@@ -16,7 +16,6 @@ export default defineConfig({
       "@gridfinity-studio/exporters",
       "@gridfinity-studio/geometry",
       "@gridfinity-studio/gridfinity",
-      "@gridfinity-studio/packing",
       "@gridfinity-studio/vision",
       "replicad",
       "replicad-opencascadejs",

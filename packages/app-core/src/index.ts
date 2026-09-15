@@ -40,10 +40,7 @@ export class DocumentSession {
   }
 
   dispatch(command: Command, options?: { coalesce?: boolean }): StudioDocument {
-    if (
-      options?.coalesce &&
-      this.undoStack.length > 0
-    ) {
+    if (options?.coalesce && this.undoStack.length > 0) {
       const last = this.undoStack[this.undoStack.length - 1]!;
       if (last.id === command.id && last.type === command.type) {
         this.document = command.apply(this.document);
@@ -116,26 +113,10 @@ export function setTitleCommand(title: string): Command {
   };
 }
 
-export function setGridSizeCommand(gridSizeMm: number): Command {
-  const next = clampGridSizeMm(gridSizeMm);
-  return {
-    id: `set-grid-size-${Date.now()}`,
-    type: "SetGridSize",
-    label: `Set grid size to ${next} mm`,
-    apply: (doc) => ({
-      ...doc,
-      gridfinity: {
-        ...doc.gridfinity,
-        gridSizeMm: next,
-      },
-    }),
-    invert: (doc) => doc,
-  };
-}
-
-export type UpsertBaseplateOptions = {
-  unitsX: number;
-  unitsY: number;
+export type ConfigureBaseplateOptions = {
+  gridSizeMm?: number;
+  unitsX?: number;
+  unitsY?: number;
   magnets?: boolean;
   screws?: boolean;
   ultralight?: boolean;
@@ -151,14 +132,14 @@ export type UpsertBaseplateOptions = {
 };
 
 function resolveBaseplateOptions(
-  options: UpsertBaseplateOptions,
+  options: ConfigureBaseplateOptions,
   existing: Feature | undefined,
 ): Parameters<typeof buildBaseplateFeature>[0] {
   const existingPlate =
     existing?.kind === "baseplate" ? existing : undefined;
   return {
-    unitsX: clampUnitCount(options.unitsX),
-    unitsY: clampUnitCount(options.unitsY),
+    unitsX: clampUnitCount(options.unitsX ?? existingPlate?.unitsX ?? 3),
+    unitsY: clampUnitCount(options.unitsY ?? existingPlate?.unitsY ?? 2),
     magnets: options.magnets ?? existingPlate?.magnets ?? false,
     screws: options.screws ?? existingPlate?.screws ?? false,
     ultralight: options.ultralight ?? existingPlate?.ultralight ?? false,
@@ -184,46 +165,6 @@ function resolveBaseplateOptions(
   };
 }
 
-export function upsertBaseplateCommand(
-  options: UpsertBaseplateOptions,
-): Command {
-  return {
-    id: `upsert-baseplate-${Date.now()}`,
-    type: "UpsertBaseplate",
-    label: `Baseplate ${clampUnitCount(options.unitsX)}×${clampUnitCount(options.unitsY)}`,
-    apply: (doc) => {
-      const existing = doc.features.find((f) => f.kind === "baseplate");
-      const feature = buildBaseplateFeature(
-        resolveBaseplateOptions(options, existing),
-      );
-      const features: Feature[] = [
-        ...doc.features.filter((f) => f.kind !== "baseplate"),
-        feature,
-      ];
-      return { ...doc, features };
-    },
-    invert: (doc) => doc,
-  };
-}
-
-export type ConfigureBaseplateOptions = {
-  gridSizeMm?: number;
-  unitsX?: number;
-  unitsY?: number;
-  magnets?: boolean;
-  screws?: boolean;
-  ultralight?: boolean;
-  interconnects?: boolean;
-  splitToBuildPlate?: boolean;
-  buildPlateWidthMm?: number;
-  buildPlateDepthMm?: number;
-  spacerWestMm?: number;
-  spacerEastMm?: number;
-  spacerSouthMm?: number;
-  spacerNorthMm?: number;
-  id?: string;
-};
-
 /** Single undoable update for grid pitch + baseplate size / split. */
 export function configureBaseplateCommand(
   options: ConfigureBaseplateOptions,
@@ -234,37 +175,11 @@ export function configureBaseplateCommand(
     label: "Configure baseplate",
     apply: (doc) => {
       const existing = doc.features.find((f) => f.kind === "baseplate");
-      const existingPlate =
-        existing?.kind === "baseplate" ? existing : undefined;
       const gridSizeMm = clampGridSizeMm(
         options.gridSizeMm ?? doc.gridfinity.gridSizeMm,
       );
-      const unitsX = clampUnitCount(
-        options.unitsX ?? existingPlate?.unitsX ?? 3,
-      );
-      const unitsY = clampUnitCount(
-        options.unitsY ?? existingPlate?.unitsY ?? 2,
-      );
       const feature = buildBaseplateFeature(
-        resolveBaseplateOptions(
-          {
-            unitsX,
-            unitsY,
-            magnets: options.magnets,
-            screws: options.screws,
-            ultralight: options.ultralight,
-            interconnects: options.interconnects,
-            splitToBuildPlate: options.splitToBuildPlate,
-            buildPlateWidthMm: options.buildPlateWidthMm,
-            buildPlateDepthMm: options.buildPlateDepthMm,
-            spacerWestMm: options.spacerWestMm,
-            spacerEastMm: options.spacerEastMm,
-            spacerSouthMm: options.spacerSouthMm,
-            spacerNorthMm: options.spacerNorthMm,
-            id: options.id,
-          },
-          existing,
-        ),
+        resolveBaseplateOptions(options, existing),
       );
       return {
         ...doc,
@@ -284,25 +199,20 @@ export function configureBaseplateCommand(
 
 export {
   binShellFeature,
+  configureBinShellCommand,
   configureStandaloneBinCommand,
 } from "./binCommands.js";
-export type { ConfigureStandaloneBinOptions } from "./binCommands.js";
+export type {
+  ConfigureBinShellOptions,
+  ConfigureStandaloneBinOptions,
+} from "./binCommands.js";
 
 export {
   autosizeInsertBinCommand,
-  configureBinShellCommand,
-  deleteMeasurementCommand,
   deleteToolCommand,
   duplicateToolCommand,
-  fitBinToToolsCommand,
-  mirrorToolCommand,
-  optimizeLayoutCommand,
   prepareInsertLayoutCommand,
-  replaceDocumentCommand,
-  rotateToolCommand,
-  scaleToolCommand,
   setAllToolsPocketDepthCommand,
-  setArrangementPlacementsCommand,
   setInsertPocketOffsetCommand,
   setInsertLipDesignCommand,
   setInsertSplitToBuildPlateCommand,
@@ -312,7 +222,6 @@ export {
   setInsertGridSizeMmCommand,
   setInsertGridUnitsCommand,
   addInsertShapeCommand,
-  setFingerNotchLengthCommand,
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
@@ -321,8 +230,6 @@ export {
   addInsertTopTextCommand,
   setTopTextContentCommand,
   setTopTextSizeCommand,
-  setToolClearanceCommand,
-  setToolDepthCommand,
   setToolNameCommand,
   setToolOutlinesCommand,
   setToolTransformCommand,
@@ -330,8 +237,5 @@ export {
   syncCavitiesCommand,
   upsertAssetCommand,
   upsertCalibrationCommand,
-  upsertMeasurementCommand,
   upsertToolCommand,
 } from "./insertCommands.js";
-export type { ConfigureBinShellOptions } from "./insertCommands.js";
-

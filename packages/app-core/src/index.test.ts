@@ -8,9 +8,7 @@ import {
 import {
   DocumentSession,
   configureBaseplateCommand,
-  setGridSizeCommand,
   setTitleCommand,
-  upsertBaseplateCommand,
   upsertToolCommand,
   duplicateToolCommand,
   deleteToolCommand,
@@ -26,7 +24,6 @@ import {
   addInsertShapeCommand,
   setTraceOffsetCommand,
   setToolTransformCommand,
-  setFingerNotchLengthCommand,
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
@@ -51,8 +48,13 @@ describe("DocumentSession", () => {
 
   it("updates grid size and upserts a baseplate", () => {
     const session = new DocumentSession(createEmptyDocument());
-    session.dispatch(setGridSizeCommand(40));
-    session.dispatch(upsertBaseplateCommand({ unitsX: 3, unitsY: 2 }));
+    session.dispatch(
+      configureBaseplateCommand({
+        gridSizeMm: 40,
+        unitsX: 3,
+        unitsY: 2,
+      }),
+    );
     expect(session.Document.gridfinity.gridSizeMm).toBe(40);
     const plate = session.Document.features.find((f) => f.kind === "baseplate");
     expect(plate).toMatchObject({
@@ -62,7 +64,7 @@ describe("DocumentSession", () => {
       magnets: false,
     });
 
-    session.dispatch(upsertBaseplateCommand({ unitsX: 4, unitsY: 1 }));
+    session.dispatch(configureBaseplateCommand({ unitsX: 4, unitsY: 1 }));
     const plates = session.Document.features.filter(
       (f) => f.kind === "baseplate",
     );
@@ -646,7 +648,7 @@ describe("insert layout shapes", () => {
     const session = new DocumentSession(createEmptyDocument());
     session.dispatch(addInsertShapeCommand("fingerNotch"));
     const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
-    session.dispatch(setFingerNotchLengthCommand(notch.id, 80));
+    session.dispatch(setFingerNotchSlotCommand(notch.id, 80, notch.transform));
     const expanded = session.Document.tools.find((t) => t.id === notch.id)!;
     const xs = expanded.outlines[0]!.points.map((p) => p.x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(80, 4);
@@ -739,7 +741,7 @@ describe("insert layout shapes", () => {
     const session = new DocumentSession(createEmptyDocument());
     session.dispatch(addInsertShapeCommand("fingerNotch"));
     const notch = session.Document.tools.find((t) => t.builtinShape === "fingerNotch")!;
-    session.dispatch(setFingerNotchLengthCommand(notch.id, 80));
+    session.dispatch(setFingerNotchSlotCommand(notch.id, 80, notch.transform));
     session.dispatch(setFingerNotchDiameterCommand(notch.id, 16));
     const updated = session.Document.tools.find((t) => t.id === notch.id)!;
     const xs = updated.outlines[0]!.points.map((p) => p.x);

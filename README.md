@@ -15,8 +15,7 @@ Web-first, local-first studio for generating baseplates, bins, labels, and custo
 | Geometry kernel | `@gridfinity-studio/geometry` | OpenCascade WASM worker (evaluate B-rep) |
 | Exporters | `@gridfinity-studio/exporters` | STL / 3MF / STEP / DXF / SVG / PDF adapters |
 | Vision / AI | `@gridfinity-studio/vision` | Photo calibrate, measure, trace → document patches |
-| Layout packing | `@gridfinity-studio/packing` | Multi-tool placement optimizer |
-| App core | `@gridfinity-studio/app-core` | Commands, undo/redo, session services |
+| App core | `@gridfinity-studio/app-core` | Commands, undo/redo, layout packing, session services |
 | Web client | `apps/web` | React + Vite PWA studio |
 
 Evaluation runs client-side in a Web Worker. Cloud is optional (AI, sync, community). Future Tauri desktop and mobile capture reuse these packages.
@@ -30,7 +29,6 @@ packages/gridfinity
 packages/geometry
 packages/exporters
 packages/vision
-packages/packing
 packages/app-core
 ```
 
