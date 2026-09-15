@@ -64,9 +64,6 @@ import {
   type SolidProgress,
 } from "../../studio/GeometryPipelineStatus";
 import type { ProductWorkspaceProps } from "../../studio/types";
-import { BinTopView } from "./BinTopView";
-
-type BinViewMode = "3d" | "top";
 
 const DEFAULT_BIN_ID = "bin-1";
 
@@ -107,7 +104,6 @@ export function BinWorkspace({
   const skipDebounce = useRef(true);
   const [doc, setDoc] = useState(session.Document);
   const [selectedBinId, setSelectedBinId] = useState(DEFAULT_BIN_ID);
-  const [viewMode, setViewMode] = useState<BinViewMode>("3d");
   const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
 
   const bins = binShellFeatures(doc);
@@ -456,28 +452,6 @@ export function BinWorkspace({
       onExport: (format) => {
         void download(format);
       },
-      tabs: (
-        <div className="mode-switch" role="tablist" aria-label="Bin view">
-          <button
-            type="button"
-            role="tab"
-            className={viewMode === "3d" ? "active" : undefined}
-            aria-selected={viewMode === "3d"}
-            onClick={() => setViewMode("3d")}
-          >
-            3D
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className={viewMode === "top" ? "active" : undefined}
-            aria-selected={viewMode === "top"}
-            onClick={() => setViewMode("top")}
-          >
-            Top
-          </button>
-        </div>
-      ),
     });
   }, [
     active,
@@ -487,7 +461,6 @@ export function BinWorkspace({
     onChromeChange,
     session.CanUndo,
     selectedBinId,
-    viewMode,
   ]);
 
   const addBin = () => {
@@ -838,27 +811,10 @@ export function BinWorkspace({
         </aside>
 
         <main className="stage">
-          {viewMode === "top" && selected ? (
-            <BinTopView
-              unitsX={selected.unitsX}
-              unitsY={selected.unitsY}
-              profile={doc.gridfinity}
-              wallThicknessMm={selected.wallThicknessMm}
-              interiorWallThicknessMm={selected.interiorWallThicknessMm}
-              compartmentsX={selected.compartmentsX}
-              compartmentsY={selected.compartmentsY}
-              magnets={selected.magnets}
-              labelSlot={selected.labelSlot}
-              labelStyle={selected.labelStyle ?? "tape12"}
-              labelLengthMm={selected.labelLengthMm ?? 0}
-              frontSide={selected.frontSide}
-            />
-          ) : (
-            <BaseplateViewport
-              meshes={previewMeshes}
-              generating={busy && !evaluation?.meshPreview.length}
-            />
-          )}
+          <BaseplateViewport
+            meshes={previewMeshes}
+            generating={busy && !evaluation?.meshPreview.length}
+          />
         </main>
       </div>
       <ExportDialog
