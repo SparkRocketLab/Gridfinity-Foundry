@@ -148,4 +148,40 @@ describe("migrateDocument", () => {
     });
   });
 
+  it("migrates v6 binShell features with label style and length defaults", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 6,
+      features: [
+        {
+          id: "bin-1",
+          kind: "binShell",
+          unitsX: 2,
+          unitsY: 1,
+          heightUnits: 6,
+          wallThicknessMm: 1.2,
+          interiorWallThicknessMm: 0.8,
+          compartmentsX: 1,
+          compartmentsY: 1,
+          binStyle: "normal",
+          lipDesign: "default",
+          magnets: false,
+          screws: false,
+          labelSlot: true,
+          frontSide: "south",
+          pocketOffsetMm: 1,
+          splitToBuildPlate: false,
+          buildPlateWidthMm: 250,
+          buildPlateDepthMm: 250,
+        },
+      ],
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(DOCUMENT_SCHEMA_VERSION).toBe(8);
+    expect(migrated.features[0]).toMatchObject({
+      labelStyle: "tape12",
+      labelLengthMm: 0,
+    });
+  });
 });

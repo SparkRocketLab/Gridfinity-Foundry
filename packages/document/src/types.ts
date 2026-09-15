@@ -1,5 +1,5 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 6 as const;
+export const DOCUMENT_SCHEMA_VERSION = 8 as const;
 
 /** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
 export const LIP_DESIGNS = ["default", "none"] as const;
@@ -12,6 +12,10 @@ export type BinFrontSide = (typeof BIN_FRONT_SIDES)[number];
 /** Standalone bin base styles. Lightweight scoops the cavity floor from the top. */
 export const BIN_STYLES = ["normal", "lightweight"] as const;
 export type BinStyle = (typeof BIN_STYLES)[number];
+
+/** Interior label ledge styles for standalone bins. */
+export const BIN_LABEL_STYLES = ["tape12", "printed"] as const;
+export type BinLabelStyle = (typeof BIN_LABEL_STYLES)[number];
 
 export type Vec2 = { x: number; y: number };
 
@@ -176,12 +180,22 @@ export type Feature =
       /** Rim lip on the cutout tray. `"none"` keeps a flat top. */
       lipDesign: LipDesign;
       magnets: boolean;
-      /** M3 screw holes through each Gridfinity base cup (four per cell). */
-      screws: boolean;
-      /** Gridfinity-compatible label slot on the front wall. */
-      labelSlot: boolean;
       /**
-       * Which side is the front for labels and presentation.
+       * Legacy field retained for document compatibility. Standalone bins no
+       * longer expose screw holes; prefer magnets-only bases.
+       */
+      screws: boolean;
+      /** Interior 45° label ledge(s) on the chosen wall of each compartment. */
+      labelSlot: boolean;
+      /** Tape shelf vs swappable 3D-printed label plate socket. */
+      labelStyle: BinLabelStyle;
+      /**
+       * Along-wall label length (mm). `0` (default) spans the full compartment
+       * side; a positive value centers a custom-length tab.
+       */
+      labelLengthMm: number;
+      /**
+       * Which wall receives label ledges (and is treated as the front).
        * Does not change the bin's footprint or height.
        */
       frontSide: BinFrontSide;

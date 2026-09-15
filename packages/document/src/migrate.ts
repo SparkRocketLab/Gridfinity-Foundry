@@ -146,6 +146,58 @@ export const migrations: Migration[] = [
       return { ...doc };
     },
   },
+  {
+    from: 6,
+    to: 7,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          return {
+            ...feature,
+            labelStyle:
+              feature.labelStyle === "printed" ? "printed" : "tape12",
+          };
+        }),
+      };
+    },
+  },
+  {
+    from: 7,
+    to: 8,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          return {
+            ...feature,
+            // 0 = full side (default). Preserve a positive custom length if set.
+            labelLengthMm:
+              typeof feature.labelLengthMm === "number" &&
+              feature.labelLengthMm > 0
+                ? feature.labelLengthMm
+                : 0,
+          };
+        }),
+      };
+    },
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {

@@ -1,5 +1,6 @@
 export {
   BIN_FRONT_SIDES,
+  BIN_LABEL_STYLES,
   BIN_STYLES,
   DOCUMENT_SCHEMA_VERSION,
   LIP_DESIGNS,
@@ -9,6 +10,7 @@ export type {
   ArrangementPlacement,
   AssetRef,
   BinFrontSide,
+  BinLabelStyle,
   BinStyle,
   Calibration,
   DepthProfile,
