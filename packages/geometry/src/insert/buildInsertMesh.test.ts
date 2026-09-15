@@ -9,11 +9,8 @@ import {
   footprintMm,
   heightMm,
 } from "@gridfinity-studio/gridfinity";
-import {
-  buildInsertMesh,
-  evaluateDocumentMeshes,
-  pocketsFromDocument,
-} from "../index.js";
+import { buildInsertMesh, pocketsFromDocument } from "./buildInsertMesh.js";
+import { evaluateDocumentMeshes } from "../baseplate/kernel.js";
 
 describe("buildInsertMesh", () => {
   it("matches Gridfinity footprint and height", () => {

@@ -37,15 +37,12 @@ export {
   buildBaseplateFeature,
   buildBinShellFeature,
   buildCavitySubtractFeature,
-  buildLabelPlateFeature,
   normalizeBaseplateFeature,
-  normalizeBinShellFeature,
 } from "./features.js";
 export type {
   BaseplateOptions,
   BinShellOptions,
   CavitySubtractOptions,
-  LabelPlateOptions,
 } from "./features.js";
 
 export {
