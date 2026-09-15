@@ -24,7 +24,7 @@ import {
   toolOutlineBounds,
   toolOutlinesInWorld,
   worldPointToImage,
-} from "./transform2d.js";
+} from "./index.js";
 
 describe("applyTransform2D", () => {
   it("translates, rotates 90°, and mirrors", () => {

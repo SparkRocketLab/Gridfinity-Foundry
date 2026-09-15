@@ -39,35 +39,43 @@ export type { CreateDocumentOptions } from "./create.js";
 
 export {
   applyTransform2D,
-  calibrationForTool,
   closestPointOnSegment,
-  imagePointToWorldMm,
+  invertTransform2D,
+  nearestClosedEdge,
+  polygonBounds,
+  signedArea,
+  transformPolygon,
+} from "./transform2d.js";
+export {
   insertPointOnNearestEdge,
   insertPointOnNearestOutline,
-  invertTransform2D,
-  migratePhotoToolsToImageSpace,
-  nearestClosedEdge,
+  removeOutlinePoint,
+} from "./outlineEdit.js";
+export {
   offsetPolygon,
-  photoToolToImageSpace,
   pointInPolygon,
-  polygonBounds,
   polygonSelfIntersects,
   polygonsOverlap,
+} from "./offsetPolygon.js";
+export {
+  findLayoutBoundsIssues,
+  findLayoutOutlineIssues,
   findToolOutlineIssues,
   findTraceOutlineIssues,
-  findLayoutOutlineIssues,
-  findLayoutBoundsIssues,
-  worldOffsetRings,
-  removeOutlinePoint,
-  signedArea,
-  toolInWorldSpace,
   toolOutlineBounds,
+  worldOffsetRings,
+} from "./outlineIssues.js";
+export type { ToolOutlineIssue } from "./outlineIssues.js";
+export {
+  calibrationForTool,
+  imagePointToWorldMm,
+  migratePhotoToolsToImageSpace,
+  photoToolToImageSpace,
+  toolInWorldSpace,
   toolOutlinesInWorld,
-  transformPolygon,
   worldPointToImage,
-} from "./transform2d.js";
-export type { ToolOutlineIssue } from "./transform2d.js";
+} from "./calibrationSpace.js";
 
 export { isValidDocument, validateDocument } from "./validate.js";
-export { migrateDocument, migrations } from "./migrate.js";
+export { migrateDocument } from "./migrate.js";
 export type { Migration } from "./migrate.js";
