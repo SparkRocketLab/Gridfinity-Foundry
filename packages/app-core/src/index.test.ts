@@ -896,6 +896,8 @@ describe("standalone bin commands", () => {
         lipDesign: "default",
         magnets: true,
         labelSlot: true,
+        labelStyle: "tape12",
+        labelLengthMm: 0,
         frontSide: "east",
       }),
     );
@@ -910,6 +912,8 @@ describe("standalone bin commands", () => {
       magnets: true,
       screws: false,
       labelSlot: true,
+      labelStyle: "tape12",
+      labelLengthMm: 0,
       frontSide: "east",
       binStyle: "lightweight",
       compartmentsX: 2,

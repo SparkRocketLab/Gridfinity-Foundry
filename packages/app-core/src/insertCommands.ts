@@ -830,6 +830,8 @@ export type ConfigureBinShellOptions = {
   magnets?: boolean;
   screws?: boolean;
   labelSlot?: boolean;
+  labelStyle?: import("@gridfinity-studio/document").BinLabelStyle;
+  labelLengthMm?: number;
   frontSide?: BinFrontSide;
   pocketOffsetMm?: number;
   customGrid?: boolean;
@@ -881,6 +883,12 @@ export function configureBinShellCommand(
         labelSlot:
           options.labelSlot ??
           (existing?.kind === "binShell" ? existing.labelSlot : false),
+        labelStyle:
+          options.labelStyle ??
+          (existing?.kind === "binShell" ? existing.labelStyle : "tape12"),
+        labelLengthMm:
+          options.labelLengthMm ??
+          (existing?.kind === "binShell" ? existing.labelLengthMm : 0),
         frontSide:
           options.frontSide ??
           (existing?.kind === "binShell" ? existing.frontSide : "south"),

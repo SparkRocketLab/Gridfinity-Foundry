@@ -1,5 +1,6 @@
 import type {
   BinFrontSide,
+  BinLabelStyle,
   BinStyle,
   Feature,
   LipDesign,
@@ -31,8 +32,9 @@ export type AddBinShellOptions = {
   binStyle?: BinStyle;
   lipDesign?: LipDesign;
   magnets?: boolean;
-  screws?: boolean;
   labelSlot?: boolean;
+  labelStyle?: BinLabelStyle;
+  labelLengthMm?: number;
   frontSide?: BinFrontSide;
   id?: string;
 };
@@ -80,8 +82,10 @@ export function addBinShellCommand(options: AddBinShellOptions = {}): Command {
         pocketOffsetMm,
         lipDesign,
         magnets,
-        screws: options.screws ?? false,
+        screws: false,
         labelSlot: options.labelSlot ?? false,
+        labelStyle: options.labelStyle ?? "tape12",
+        labelLengthMm: options.labelLengthMm ?? 0,
         frontSide: options.frontSide ?? "south",
         splitToBuildPlate: false,
         buildPlateWidthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
@@ -124,8 +128,9 @@ export type ConfigureStandaloneBinOptions = {
   binStyle: BinStyle;
   lipDesign: LipDesign;
   magnets: boolean;
-  screws: boolean;
   labelSlot: boolean;
+  labelStyle: BinLabelStyle;
+  labelLengthMm: number;
   frontSide: BinFrontSide;
 };
 
@@ -171,8 +176,10 @@ export function configureStandaloneBinCommand(
     pocketOffsetMm,
     lipDesign: options.lipDesign,
     magnets: options.magnets,
-    screws: options.screws,
+    screws: false,
     labelSlot: options.labelSlot,
+    labelStyle: options.labelStyle,
+    labelLengthMm: options.labelLengthMm,
     frontSide: options.frontSide,
   });
 }
