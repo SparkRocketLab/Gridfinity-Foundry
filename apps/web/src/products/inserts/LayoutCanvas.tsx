@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Tool, Transform2D, Vec2 } from "@gridfinity-studio/document";
 import { applyTransform2D, offsetPolygon } from "@gridfinity-studio/document";
-import { isFingerNotch } from "@gridfinity-studio/gridfinity";
+import { isFingerNotch, isTopText, topTextGlyphContours, TOP_TEXT_SIZE_DEFAULT_MM, clampTopTextSizeMm } from "@gridfinity-studio/gridfinity";
 
 const PAD = 28;
 const HANDLE_SIZE = 7;
@@ -13,6 +13,9 @@ const TOOL_STROKE = "#1f2328";
 const TOOL_SELECTED_FILL = "#f7f9fb";
 const NOTCH_FILL = "#d8dbe0";
 const NOTCH_STROKE = "#d06a32";
+const TEXT_FILL = "rgba(32, 96, 72, 0.18)";
+const TEXT_STROKE = "#206048";
+const TEXT_SELECTED_FILL = "rgba(32, 96, 72, 0.32)";
 const ISSUE_FILL = "rgba(194,59,42,0.18)";
 const ISSUE_STROKE = "#c23b2a";
 const WARN_FILL = "rgba(212,160,24,0.22)";
@@ -448,6 +451,74 @@ export function LayoutCanvas({
       const issue = issueToolIds?.has(tool.id) ?? false;
       const warn = !issue && (warnToolIds?.has(tool.id) ?? false);
       const notch = isFingerNotch(tool);
+      if (isTopText(tool)) {
+        const content = tool.topText?.content ?? tool.name;
+        const sizeMm = clampTopTextSizeMm(
+          tool.topText?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM,
+        );
+        const contours = topTextGlyphContours(content, sizeMm);
+        const fill = issue
+          ? ISSUE_FILL
+          : warn
+            ? WARN_FILL
+            : selected
+              ? TEXT_SELECTED_FILL
+              : TEXT_FILL;
+        const stroke = issue
+          ? ISSUE_STROKE
+          : warn
+            ? WARN_STROKE
+            : TEXT_STROKE;
+        ctx.beginPath();
+        for (const contour of contours) {
+          const outer = contour.outer.map((p) =>
+            worldToCanvas(
+              applyTransform2D(p, tool.transform),
+              widthMm,
+              depthMm,
+              w,
+              h,
+              PAD,
+            ),
+          );
+          if (outer.length < 2) {
+            continue;
+          }
+          ctx.moveTo(outer[0]!.x, outer[0]!.y);
+          for (const p of outer.slice(1)) {
+            ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          for (const hole of contour.holes) {
+            const holeRing = hole.map((p) =>
+              worldToCanvas(
+                applyTransform2D(p, tool.transform),
+                widthMm,
+                depthMm,
+                w,
+                h,
+                PAD,
+              ),
+            );
+            if (holeRing.length < 2) {
+              continue;
+            }
+            ctx.moveTo(holeRing[0]!.x, holeRing[0]!.y);
+            for (const p of holeRing.slice(1)) {
+              ctx.lineTo(p.x, p.y);
+            }
+            ctx.closePath();
+          }
+        }
+        ctx.fillStyle = fill;
+        ctx.fill("evenodd");
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = selected || issue || warn ? 1.25 : 1;
+        ctx.lineJoin = "round";
+        ctx.setLineDash([]);
+        ctx.stroke();
+        return;
+      }
       for (const ring of toolCanvasRing(tool, widthMm, depthMm, w, h)) {
         if (notch) {
           strokeRing(

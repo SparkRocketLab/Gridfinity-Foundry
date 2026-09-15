@@ -22,11 +22,14 @@ import {
   upsertCalibrationCommand,
   upsertToolCommand,
   addInsertShapeCommand,
+  addInsertTopTextCommand,
   setFingerNotchSlotCommand,
   setFingerNotchDiameterCommand,
   setFingerNotchDepthCommand,
   setPocketShapeSizeCommand,
   setPocketShapeDepthCommand,
+  setTopTextContentCommand,
+  setTopTextSizeCommand,
 } from "@gridfinity-studio/app-core";
 import {
   createEmptyDocument,
@@ -65,10 +68,14 @@ import {
   POCKET_SHAPE_SIZE_DEFAULT_MM,
   POCKET_SHAPE_SIZE_MIN_MM,
   POCKET_SHAPE_SIZE_MAX_MM,
+  TOP_TEXT_SIZE_DEFAULT_MM,
+  TOP_TEXT_SIZE_MIN_MM,
+  TOP_TEXT_SIZE_MAX_MM,
   TRACE_OFFSET_LEVELS,
   buildBinShellFeature,
   clampFingerNotchDiameterMm,
   clampPocketShapeSizeMm,
+  clampTopTextSizeMm,
   clampUnitCount,
   fingerNotchByMovingEnd,
   fingerNotchDepthMm,
@@ -81,7 +88,10 @@ import {
   insertHeightFromPocketing,
   isBuiltinShape,
   isBuiltinPocketShape,
-  isFingerNotch,
+  isLayoutAccessory,
+  isTopText,
+  isTopTextFontReady,
+  ensureTopTextMetricsFont,
   maxPocketDepthMm,
   pocketDepthFromProfile,
   pocketShapeSizeFromOutline,
@@ -261,6 +271,8 @@ export function InsertWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [exportUi, setExportUi] = useState<ExportUiState | null>(null);
   const exportingRef = useRef(false);
+  const topTextInputRef = useRef<HTMLInputElement>(null);
+  const focusTopTextRef = useRef(false);
   const [traceStatus, setTraceStatus] = useState<string | null>(null);
   const [imageSize, setImageSize] = useState({ w: 800, h: 600 });
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -357,7 +369,7 @@ export function InsertWorkspace({
   const traceOffset = arrangement?.clearanceMm ?? traceOffsetMm("small");
   const traceLevel = traceOffsetLevelFromMm(traceOffset);
   const layoutPocketDepth = maxPocketDepthMm(
-    doc.tools.filter((tool) => !isFingerNotch(tool)),
+    doc.tools.filter((tool) => !isLayoutAccessory(tool)),
     defaultDepth,
   );
   const pocketDepth = layoutPocketDepth;
@@ -442,6 +454,40 @@ export function InsertWorkspace({
   useEffect(() => {
     return () => closePhotoSource(photoSourceRef.current);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (isTopTextFontReady()) {
+        return;
+      }
+      try {
+        const response = await fetch("/fonts/Overpass-Regular.ttf");
+        if (!response.ok) {
+          return;
+        }
+        await ensureTopTextMetricsFont(await response.arrayBuffer());
+        if (cancelled) {
+          return;
+        }
+        // Rebuild outlines with real glyph metrics once the font is warm.
+        for (const tool of session.Document.tools) {
+          if (!isTopText(tool)) {
+            continue;
+          }
+          const sizeMm =
+            tool.topText?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM;
+          session.dispatch(setTopTextSizeCommand(tool.id, sizeMm));
+        }
+        setDoc(session.Document);
+      } catch {
+        // Approximate bounds remain until the font loads.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1163,6 +1209,29 @@ export function InsertWorkspace({
         }
       : null;
 
+  const editingTopText =
+    selected && isTopText(selected)
+      ? {
+          content: selected.topText?.content ?? selected.name,
+          sizeMm: clampTopTextSizeMm(
+            selected.topText?.sizeMm ?? TOP_TEXT_SIZE_DEFAULT_MM,
+          ),
+        }
+      : null;
+
+  useEffect(() => {
+    if (!editingTopText || !focusTopTextRef.current) {
+      return;
+    }
+    focusTopTextRef.current = false;
+    const input = topTextInputRef.current;
+    if (!input) {
+      return;
+    }
+    input.focus();
+    input.select();
+  }, [editingTopText, selectedToolId]);
+
   const setEditingNotchDiameter = (diameterMm: number) => {
     const diameter = clampFingerNotchDiameterMm(diameterMm);
     if (drawingNotch) {
@@ -1243,7 +1312,24 @@ export function InsertWorkspace({
   };
 
   const renameTool = (toolId: string, name: string) => {
+    const tool = doc.tools.find((t) => t.id === toolId);
+    if (tool && isTopText(tool)) {
+      dispatch(setTopTextContentCommand(toolId, name), { coalesce: true });
+      return;
+    }
     dispatch(setToolNameCommand(toolId, name), { coalesce: true });
+  };
+
+  const addTopText = () => {
+    cancelNotchDraw();
+    const result = dispatch(addInsertTopTextCommand());
+    const added = result.tools
+      .filter((tool) => isTopText(tool))
+      .at(-1);
+    if (added) {
+      focusTopTextRef.current = true;
+      setSelectedToolId(added.id);
+    }
   };
 
   const addFingerNotch = () => {
@@ -1908,6 +1994,13 @@ export function InsertWorkspace({
               >
                 Finger notch
               </button>
+              <button
+                type="button"
+                className="layout-shape"
+                onClick={addTopText}
+              >
+                Text
+              </button>
             </div>
             {drawingNotch ? (
               <p className="hint">
@@ -1959,7 +2052,7 @@ export function InsertWorkspace({
                 </li>
               ))}
             </ul>
-            {editingNotch || editingPocketShape || selected ? (
+            {editingNotch || editingPocketShape || editingTopText || selected ? (
               <div className="tool-actions">
                 {editingNotch ? (
                   <div className="shape-fields">
@@ -2154,10 +2247,60 @@ export function InsertWorkspace({
                     </label>
                   </div>
                 ) : null}
+                {editingTopText && selected ? (
+                  <div className="shape-fields">
+                    <label className="field">
+                      <span>Text</span>
+                      <input
+                        ref={topTextInputRef}
+                        value={editingTopText.content}
+                        aria-label="Top text content"
+                        onChange={(e) =>
+                          dispatch(
+                            setTopTextContentCommand(
+                              selected.id,
+                              e.target.value,
+                            ),
+                            { coalesce: true },
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Letter height</span>
+                      <span className="field-shell">
+                        <NumericField
+                          min={lengthBound(TOP_TEXT_SIZE_MIN_MM, lengthUnit)}
+                          max={lengthBound(TOP_TEXT_SIZE_MAX_MM, lengthUnit)}
+                          step={lengthStep(lengthUnit, 0.5)}
+                          value={mmToDisplay(
+                            editingTopText.sizeMm,
+                            lengthUnit,
+                          )}
+                          onCommit={(display) =>
+                            dispatch(
+                              setTopTextSizeCommand(
+                                selected.id,
+                                displayToMm(display, lengthUnit),
+                              ),
+                              { coalesce: true },
+                            )
+                          }
+                        />
+                        <span className="field-suffix">{unit}</span>
+                      </span>
+                    </label>
+                    <p className="field-hint">
+                      Minimum {TOP_TEXT_SIZE_MIN_MM} mm for clean 1 mm raised
+                      print.
+                    </p>
+                  </div>
+                ) : null}
                 {selected ? (
                   <div className="tool-actions-row">
                     {selected.builtinShape === "fingerNotch" ||
-                    isBuiltinPocketShape(selected) ? (
+                    isBuiltinPocketShape(selected) ||
+                    isTopText(selected) ? (
                       <button type="button" onClick={rotateSelected}>
                         Rotate 90°
                       </button>
