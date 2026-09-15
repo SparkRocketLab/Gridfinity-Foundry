@@ -53,12 +53,26 @@ export const GRIDFINITY = {
    * Forms a ~45° chamfer on the rib inner edge without thinning rib tops.
    */
   binLiteRibChamferMm: 1.2,
-  /** Label slot height along the front wall (mm). */
-  labelSlotHeightMm: 10,
-  /** How far a label slot cuts into the front wall (mm). */
-  labelSlotDepthMm: 0.9,
-  /** Side inset for the label slot from outer corners (mm). */
-  labelSlotSideInsetMm: 4,
+  /**
+   * How far a 12 mm tape label ledge protrudes into the cavity (mm).
+   * Along-wall length defaults to the full side; use labelLengthMm to override.
+   */
+  labelTape12DepthMm: 12.5,
+  /** Depth into the cavity for a printed label plate socket (mm). */
+  labelPrintedDepthMm: 11,
+  /** Flat top thickness of an interior label ledge (mm). */
+  labelLedgeThicknessMm: 1.2,
+  /** Clearance around a seated 3D-printed label plate (mm). */
+  labelPrintedSlotClearanceMm: 0.25,
+  /**
+   * Plan-view corner radius of the printed plate socket (mm).
+   * Matching label plates should use the same (or slightly smaller) radius.
+   */
+  labelPrintedSlotCornerRadiusMm: 1.2,
+  /** Minimum side clearance from compartment walls for a label ledge (mm). */
+  labelLedgeSideInsetMm: 0.8,
+  /** Minimum custom along-wall label length (mm). */
+  labelLengthMinMm: 8,
 
   /**
    * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
@@ -328,6 +342,32 @@ export function clampCompartmentCount(value: number, max = 12): number {
     return 1;
   }
   return Math.min(max, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Along-wall label length. `0` means span the full compartment side.
+ * Positive values are clamped to a printable minimum (upper bound applied later).
+ */
+export function clampLabelLengthMm(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return Math.max(GRIDFINITY.labelLengthMinMm, value);
+}
+
+/**
+ * Effective printed-slot corner radius for a pocket of the given size (mm).
+ * Clamps so short custom lengths still leave straight sides.
+ */
+export function labelPrintedSlotCornerRadiusMm(
+  alongMm: number,
+  depthMm: number,
+): number {
+  const halfMin = Math.min(alongMm, depthMm) / 2 - 0.05;
+  if (!Number.isFinite(halfMin) || halfMin <= 0) {
+    return 0;
+  }
+  return Math.min(GRIDFINITY.labelPrintedSlotCornerRadiusMm, halfMin);
 }
 
 /**

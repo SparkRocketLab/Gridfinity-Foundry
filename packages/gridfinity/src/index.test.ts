@@ -11,6 +11,7 @@ import {
   floorThicknessForBinStyle,
   footprintMm,
   heightMm,
+  labelPrintedSlotCornerRadiusMm,
   socketTaperWidthMm,
   socketVerticalMm,
   spacersFromBias,
@@ -38,6 +39,12 @@ describe("gridfinity math", () => {
   it("matches Gridfinity socket profile derived lengths", () => {
     expect(socketTaperWidthMm()).toBeCloseTo(3.2);
     expect(socketVerticalMm()).toBeCloseTo(1.8);
+  });
+
+  it("keeps printed label slot corners at 1.2 mm unless the pocket is small", () => {
+    expect(labelPrintedSlotCornerRadiusMm(36, 9.4)).toBe(1.2);
+    expect(labelPrintedSlotCornerRadiusMm(8, 4)).toBe(1.2);
+    expect(labelPrintedSlotCornerRadiusMm(2, 2)).toBeCloseTo(0.95);
   });
 
   it("scales with custom grid pitch", () => {
@@ -135,6 +142,8 @@ describe("feature builders", () => {
       lipDesign: "default",
       screws: false,
       labelSlot: false,
+      labelStyle: "tape12",
+      labelLengthMm: 0,
       frontSide: "south",
       binStyle: "normal",
       interiorWallThicknessMm: 0.8,

@@ -1,5 +1,6 @@
 import type {
   BinFrontSide,
+  BinLabelStyle,
   BinStyle,
   Feature,
   LipDesign,
@@ -9,6 +10,7 @@ import { clampBuildPlateMm } from "./split.js";
 import {
   clampCompartmentCount,
   clampInteriorWallThicknessMm,
+  clampLabelLengthMm,
   clampSpacerMm,
   clampUnitCount,
   clampWallThicknessMm,
@@ -44,6 +46,9 @@ export type BinShellOptions = {
   magnets?: boolean;
   screws?: boolean;
   labelSlot?: boolean;
+  labelStyle?: BinLabelStyle;
+  /** 0 = full side; positive = custom centered length (mm). */
+  labelLengthMm?: number;
   frontSide?: BinFrontSide;
   pocketOffsetMm?: number;
   customGrid?: boolean;
@@ -68,6 +73,10 @@ function normalizeFrontSide(value: unknown): BinFrontSide {
 
 function normalizeBinStyle(value: unknown): BinStyle {
   return value === "lightweight" ? "lightweight" : "normal";
+}
+
+function normalizeLabelStyle(value: unknown): BinLabelStyle {
+  return value === "printed" ? "printed" : "tape12";
 }
 
 export function buildBinShellFeature(options: BinShellOptions): Feature {
@@ -112,6 +121,8 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
     magnets,
     screws: options.screws ?? false,
     labelSlot: options.labelSlot ?? false,
+    labelStyle: normalizeLabelStyle(options.labelStyle),
+    labelLengthMm: clampLabelLengthMm(options.labelLengthMm ?? 0),
     frontSide: normalizeFrontSide(options.frontSide),
     pocketOffsetMm,
     customGrid: options.customGrid === true,
@@ -162,6 +173,14 @@ export function normalizeBinShellFeature(feature: Feature): Feature {
       "labelSlot" in feature && typeof feature.labelSlot === "boolean"
         ? feature.labelSlot
         : false,
+    labelStyle:
+      "labelStyle" in feature
+        ? normalizeLabelStyle(feature.labelStyle)
+        : "tape12",
+    labelLengthMm:
+      "labelLengthMm" in feature && typeof feature.labelLengthMm === "number"
+        ? clampLabelLengthMm(feature.labelLengthMm)
+        : 0,
     frontSide:
       "frontSide" in feature ? normalizeFrontSide(feature.frontSide) : "south",
     pocketOffsetMm: feature.pocketOffsetMm,
