@@ -32,9 +32,11 @@ import {
 import { lipProfileRing } from "./stackingLip.js";
 import {
   binFloorStack,
+  fingerScoopSpecs,
   labelLedgeSpecs,
   lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
+  type FingerScoopSpec,
   type LabelLedgeSpec,
 } from "./openBinCavity.js";
 import { ensureTopTextFont } from "./topTextFont.js";
@@ -606,6 +608,70 @@ function labelLedgeSolid(ledge: LabelLedgeSpec): Shape3D {
   );
 }
 
+function fingerScoopFillet(scoop: FingerScoopSpec): Shape3D {
+  const R = Math.max(0.6, scoop.radiusMm);
+  const length = Math.max(0.4, scoop.along1 - scoop.along0);
+  // Slight overlap into the existing floor/wall so the fuse boolean lands cleanly.
+  const eps = 0.08;
+  const yWall = scoop.wallPos;
+  const zFloor = scoop.floorZ;
+  const into = scoop.intoSign;
+  const arcFloor = yWall + into * R;
+  const arcWallZ = zFloor + R;
+  const arcMidY = yWall + into * R * (1 - Math.SQRT1_2);
+  const arcMidZ = zFloor + R * (1 - Math.SQRT1_2);
+  const ySolid = yWall - into * eps;
+
+  if (scoop.side === "south" || scoop.side === "north") {
+    // Extrude the corner fillet fill along the wall (same pattern as label ledges).
+    const pen = draw([ySolid, zFloor - eps]);
+    pen.lineTo([arcFloor, zFloor - eps]);
+    pen.lineTo([arcFloor, zFloor]);
+    pen.threePointsArcTo([yWall, arcWallZ], [arcMidY, arcMidZ]);
+    pen.lineTo([ySolid, arcWallZ]);
+    return asSolid(
+      pen
+        .close()
+        .sketchOnPlane("YZ", [scoop.along0, 0, 0])
+        .extrude(length),
+    );
+  }
+
+  const xWall = scoop.wallPos;
+  const arcFloorX = xWall + into * R;
+  const arcMidX = xWall + into * R * (1 - Math.SQRT1_2);
+  const xSolid = xWall - into * eps;
+  const pen = draw([zFloor - eps, xSolid]);
+  pen.lineTo([zFloor - eps, arcFloorX]);
+  pen.lineTo([zFloor, arcFloorX]);
+  pen.threePointsArcTo([arcWallZ, xWall], [arcMidZ, arcMidX]);
+  pen.lineTo([arcWallZ, xSolid]);
+  return asSolid(
+    pen
+      .close()
+      .sketchOnPlane("ZX", [0, scoop.along0, 0])
+      .extrude(length),
+  );
+}
+
+function fuseFingerScoops(
+  body: Shape3D,
+  params: InsertMeshParams,
+  stack: ReturnType<typeof binFloorStack>,
+  diagnostics: InsertSolidResult["diagnostics"],
+): Shape3D {
+  let next = body;
+  for (const [index, scoop] of fingerScoopSpecs(params, stack).entries()) {
+    next = fuseSafe(
+      next,
+      fingerScoopFillet(scoop),
+      diagnostics,
+      `finger scoop ${index + 1}`,
+    );
+  }
+  return next;
+}
+
 function fuseLabelLedges(
   body: Shape3D,
   params: InsertMeshParams,
@@ -850,6 +916,10 @@ export async function buildInsertSolid(
         severity: "warning",
       });
     }
+  }
+
+  if (params.fingerScoop === true) {
+    body = fuseFingerScoops(body, params, stack, diagnostics);
   }
 
   if (params.labelSlot === true) {

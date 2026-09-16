@@ -1,4 +1,4 @@
-import type { GridfinityProfile } from "@gridfinity-studio/document";
+import type { BinFrontSide, GridfinityProfile } from "@gridfinity-studio/document";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 
 /** Zack Freedman's Gridfinity reference constants (mm). */
@@ -69,10 +69,20 @@ export const GRIDFINITY = {
    * Matching label plates should use the same (or slightly smaller) radius.
    */
   labelPrintedSlotCornerRadiusMm: 1.2,
-  /** Minimum side clearance from compartment walls for a label ledge (mm). */
+  /** @deprecated Full-side ledges span wall-to-wall; kept for legacy labelSlotBox. */
   labelLedgeSideInsetMm: 0.8,
   /** Minimum custom along-wall label length (mm). */
   labelLengthMinMm: 8,
+  /** Default floor–wall finger scoop fillet radius (mm). */
+  fingerScoopRadiusMm: 12,
+  /** Minimum finger scoop radius (mm). */
+  fingerScoopRadiusMinMm: 6,
+  /** Maximum finger scoop radius (mm). */
+  fingerScoopRadiusMaxMm: 40,
+  /** Minimum custom along-wall scoop length (mm). */
+  fingerScoopLengthMinMm: 12,
+  /** Side inset from compartment walls for a scoop (mm). */
+  fingerScoopSideInsetMm: 0.8,
 
   /**
    * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
@@ -353,6 +363,76 @@ export function clampLabelLengthMm(value: number): number {
     return 0;
   }
   return Math.max(GRIDFINITY.labelLengthMinMm, value);
+}
+
+/** Opposite wall for scoop defaults (labels on front → scoop on back). */
+export function oppositeBinFrontSide(side: BinFrontSide): BinFrontSide {
+  switch (side) {
+    case "north":
+      return "south";
+    case "south":
+      return "north";
+    case "east":
+      return "west";
+    case "west":
+      return "east";
+  }
+}
+
+/**
+ * Default label wall: one of the two shortest compartment sides.
+ * South/north walls run along X (length ∝ unitsX / compartmentsX);
+ * east/west along Y (∝ unitsY / compartmentsY).
+ */
+export function defaultBinLabelSide(
+  unitsX: number,
+  unitsY: number,
+  compartmentsX = 1,
+  compartmentsY = 1,
+): BinFrontSide {
+  const cols = Math.max(1, compartmentsX);
+  const rows = Math.max(1, compartmentsY);
+  const cellX = Math.max(1, unitsX) / cols;
+  const cellY = Math.max(1, unitsY) / rows;
+  // Prefer east/west when those compartment walls are strictly shorter.
+  return cellY < cellX ? "east" : "south";
+}
+
+/** Default scoop wall: opposite the default label wall on the short axis. */
+export function defaultBinScoopSide(
+  unitsX: number,
+  unitsY: number,
+  compartmentsX = 1,
+  compartmentsY = 1,
+): BinFrontSide {
+  return oppositeBinFrontSide(
+    defaultBinLabelSide(unitsX, unitsY, compartmentsX, compartmentsY),
+  );
+}
+
+/** Custom scoop length; `0` means full compartment side. */
+export function clampFingerScoopLengthMm(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return Math.max(GRIDFINITY.fingerScoopLengthMinMm, value);
+}
+
+export function clampFingerScoopOffsetMm(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(-200, Math.min(200, value));
+}
+
+export function clampFingerScoopRadiusMm(value: number): number {
+  if (!Number.isFinite(value)) {
+    return GRIDFINITY.fingerScoopRadiusMm;
+  }
+  return Math.min(
+    GRIDFINITY.fingerScoopRadiusMaxMm,
+    Math.max(GRIDFINITY.fingerScoopRadiusMinMm, value),
+  );
 }
 
 /**

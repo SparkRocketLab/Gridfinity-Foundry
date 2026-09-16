@@ -407,6 +407,20 @@ export function evaluateDocumentMeshes(
             labelLengthMm:
               typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
             frontSide: raw.frontSide ?? "south",
+            fingerScoop: raw.fingerScoop === true,
+            fingerScoopSide: raw.fingerScoopSide ?? undefined,
+            fingerScoopLengthMm:
+              typeof raw.fingerScoopLengthMm === "number"
+                ? raw.fingerScoopLengthMm
+                : 0,
+            fingerScoopOffsetMm:
+              typeof raw.fingerScoopOffsetMm === "number"
+                ? raw.fingerScoopOffsetMm
+                : 0,
+            fingerScoopRadiusMm:
+              typeof raw.fingerScoopRadiusMm === "number"
+                ? raw.fingerScoopRadiusMm
+                : undefined,
             tray: true,
             wallThicknessMm: raw.wallThicknessMm,
             interiorWallThicknessMm: raw.interiorWallThicknessMm,
@@ -645,6 +659,20 @@ async function appendOpenCascadeInserts(
         labelLengthMm:
           typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
         frontSide: raw.frontSide ?? "south",
+        fingerScoop: raw.fingerScoop === true,
+        fingerScoopSide: raw.fingerScoopSide ?? undefined,
+        fingerScoopLengthMm:
+          typeof raw.fingerScoopLengthMm === "number"
+            ? raw.fingerScoopLengthMm
+            : 0,
+        fingerScoopOffsetMm:
+          typeof raw.fingerScoopOffsetMm === "number"
+            ? raw.fingerScoopOffsetMm
+            : 0,
+        fingerScoopRadiusMm:
+          typeof raw.fingerScoopRadiusMm === "number"
+            ? raw.fingerScoopRadiusMm
+            : undefined,
         tray: true as const,
         wallThicknessMm: raw.wallThicknessMm,
         interiorWallThicknessMm: raw.interiorWallThicknessMm,

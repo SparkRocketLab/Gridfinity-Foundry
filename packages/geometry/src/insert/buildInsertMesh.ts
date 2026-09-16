@@ -59,9 +59,11 @@ import {
 } from "./stackingLip.js";
 import {
   binFloorStack,
+  fingerScoopSpecs,
   labelLedgeSpecs,
   lightweightScoopSpecs,
   pocketsWithOpenBinCavity,
+  type FingerScoopSpec,
   type LabelLedgeSpec,
 } from "./openBinCavity.js";
 
@@ -102,6 +104,16 @@ export type InsertMeshParams = {
   labelLengthMm?: number;
   /** Which side receives the label ledge / is treated as front. */
   frontSide?: BinFrontSide;
+  /** Floor–wall finger scoop for easier part removal. */
+  fingerScoop?: boolean;
+  /** Wall that receives the scoop (defaults to opposite of frontSide). */
+  fingerScoopSide?: BinFrontSide;
+  /** 0 = full side; positive = custom along-wall length (mm). */
+  fingerScoopLengthMm?: number;
+  /** Along-wall offset from compartment center (mm). */
+  fingerScoopOffsetMm?: number;
+  /** Scoop fillet radius (mm). */
+  fingerScoopRadiusMm?: number;
   /** True = Gridfinity tray with male bases. False = drop-in slab. */
   tray: boolean;
   wallThicknessMm: number;
@@ -497,6 +509,57 @@ function addFingerNotchTrough(
   }
 }
 
+function addFingerScoopMesh(mb: MeshBuilder, scoop: FingerScoopSpec): void {
+  const R = Math.max(0.6, scoop.radiusMm);
+  const length = Math.max(0.4, scoop.along1 - scoop.along0);
+  const steps = 12;
+  const xSlices = Math.max(8, Math.round(length / 2));
+  const into = scoop.intoSign;
+  const yWall = scoop.wallPos;
+  const zFloor = scoop.floorZ;
+
+  // Extruded quarter-cylinder fillet surface (cavity-facing).
+  // θ=0 on the floor, θ=π/2 on the wall; center at (wall+into·R, floor+R).
+  const pointAt = (along: number, theta: number) => {
+    const intoPos = yWall + into * R * (1 - Math.sin(theta));
+    const z = zFloor + R * (1 - Math.cos(theta));
+    if (scoop.side === "south" || scoop.side === "north") {
+      return { x: along, y: intoPos, z };
+    }
+    return { x: intoPos, y: along, z };
+  };
+
+  for (let s = 0; s < xSlices; s += 1) {
+    const a0 = scoop.along0 + (s * length) / xSlices;
+    const a1 = scoop.along0 + ((s + 1) * length) / xSlices;
+    for (let i = 0; i < steps; i += 1) {
+      const t0 = (i * Math.PI) / 2 / steps;
+      const t1 = ((i + 1) * Math.PI) / 2 / steps;
+      // Inward-facing (toward cavity center).
+      mb.addQuad(pointAt(a0, t0), pointAt(a0, t1), pointAt(a1, t1), pointAt(a1, t0));
+    }
+  }
+
+  // End caps: pie between the sharp corner and the arc.
+  for (const along of [scoop.along0, scoop.along1]) {
+    const c =
+      scoop.side === "south" || scoop.side === "north"
+        ? { x: along, y: yWall, z: zFloor }
+        : { x: yWall, y: along, z: zFloor };
+    for (let i = 0; i < steps; i += 1) {
+      const t0 = (i * Math.PI) / 2 / steps;
+      const t1 = ((i + 1) * Math.PI) / 2 / steps;
+      const a = pointAt(along, t0);
+      const b = pointAt(along, t1);
+      if (along === scoop.along0) {
+        mb.addTriangle(c, b, a);
+      } else {
+        mb.addTriangle(c, a, b);
+      }
+    }
+  }
+}
+
 function addLabelLedgeMesh(mb: MeshBuilder, ledge: LabelLedgeSpec): void {
   const { along0, along1, wallPos, tipPos, zTop, zFlatBottom, zWedgeBottom } =
     ledge;
@@ -878,6 +941,9 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     addPolygonFace(mb, rim, baseZ, [], true);
   }
 
+  const scoops =
+    params.fingerScoop === true ? fingerScoopSpecs(params, stack) : [];
+
   if (params.labelSlot === true) {
     for (const ledge of labelLedgeSpecs(params, stack)) {
       addLabelLedgeMesh(mb, ledge);
@@ -902,6 +968,9 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     for (const scoop of liteScoops) {
       mb.addLoftClosed(scoop.bottomRing, scoop.topRing, true);
       addPolygonFace(mb, scoop.bottomPoints, scoop.scoopZ, [], true);
+    }
+    for (const scoop of scoops) {
+      addFingerScoopMesh(mb, scoop);
     }
     return mb.build();
   }

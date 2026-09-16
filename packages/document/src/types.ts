@@ -1,5 +1,5 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 8 as const;
+export const DOCUMENT_SCHEMA_VERSION = 9 as const;
 
 /** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
 export const LIP_DESIGNS = ["default", "none"] as const;
@@ -199,6 +199,19 @@ export type Feature =
        * Does not change the bin's footprint or height.
        */
       frontSide: BinFrontSide;
+      /** Floor-wall finger scoop for easier part removal. */
+      fingerScoop: boolean;
+      /** Wall that receives the scoop (defaults opposite label on the short axis). */
+      fingerScoopSide: BinFrontSide;
+      /**
+       * Along-wall scoop length (mm). `0` spans the full compartment side;
+       * a positive value is a custom length (reposition with offset).
+       */
+      fingerScoopLengthMm: number;
+      /** Along-wall offset from the compartment center (mm). */
+      fingerScoopOffsetMm: number;
+      /** Scoop fillet radius at the floor–wall corner (mm). */
+      fingerScoopRadiusMm: number;
       /** Solid floor between the pocket and the Gridfinity socket (mm). */
       pocketOffsetMm?: number;
       /** When true, unitsX/unitsY stay user-set instead of shrinking to tools. */

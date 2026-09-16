@@ -8,6 +8,8 @@ import {
   clampGridSizeMm,
   clampUnitCount,
   clampWallThicknessMm,
+  defaultBinLabelSide,
+  defaultBinScoopSide,
   floorThicknessForBinStyle,
   footprintMm,
   heightMm,
@@ -22,6 +24,21 @@ import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 describe("gridfinity math", () => {
   it("computes bin footprint with clearance", () => {
     expect(footprintMm(2, 1)).toEqual({ widthMm: 83.5, depthMm: 41.5 });
+  });
+
+  it("defaults labels and scoops to opposite short compartment sides", () => {
+    expect(defaultBinLabelSide(2, 1)).toBe("east");
+    expect(defaultBinScoopSide(2, 1)).toBe("west");
+    expect(defaultBinLabelSide(1, 2)).toBe("south");
+    expect(defaultBinScoopSide(1, 2)).toBe("north");
+    expect(defaultBinLabelSide(2, 2)).toBe("south");
+    expect(defaultBinScoopSide(2, 2)).toBe("north");
+    // 2×1 bin with 2 columns → ~1×1 cells → south/north
+    expect(defaultBinLabelSide(2, 1, 2, 1)).toBe("south");
+    expect(defaultBinScoopSide(2, 1, 2, 1)).toBe("north");
+    // 2×2 bin with 2 rows only → ~2×1 cells → east/west
+    expect(defaultBinLabelSide(2, 2, 1, 2)).toBe("east");
+    expect(defaultBinScoopSide(2, 2, 1, 2)).toBe("west");
   });
 
   it("computes baseplate size without bin clearance", () => {
@@ -145,11 +162,48 @@ describe("feature builders", () => {
       labelStyle: "tape12",
       labelLengthMm: 0,
       frontSide: "south",
+      fingerScoop: false,
+      fingerScoopSide: "north",
+      fingerScoopLengthMm: 0,
+      fingerScoopOffsetMm: 0,
+      fingerScoopRadiusMm: 12,
       binStyle: "normal",
       interiorWallThicknessMm: 0.8,
       compartmentsX: 1,
       compartmentsY: 1,
       wallThicknessMm: 1.2,
+    });
+  });
+
+  it("defaults label/scoop sides to the short compartment axis", () => {
+    const wide = buildBinShellFeature({
+      unitsX: 3,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    expect(wide).toMatchObject({
+      frontSide: "east",
+      fingerScoopSide: "west",
+    });
+    const deep = buildBinShellFeature({
+      unitsX: 1,
+      unitsY: 3,
+      heightUnits: 6,
+    });
+    expect(deep).toMatchObject({
+      frontSide: "south",
+      fingerScoopSide: "north",
+    });
+    const dividedWide = buildBinShellFeature({
+      unitsX: 3,
+      unitsY: 1,
+      heightUnits: 6,
+      compartmentsX: 3,
+      compartmentsY: 1,
+    });
+    expect(dividedWide).toMatchObject({
+      frontSide: "south",
+      fingerScoopSide: "north",
     });
   });
 });

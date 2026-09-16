@@ -198,6 +198,66 @@ export const migrations: Migration[] = [
       };
     },
   },
+  {
+    from: 8,
+    to: 9,
+    migrate: (doc) => {
+      const features = Array.isArray(doc.features) ? doc.features : [];
+      return {
+        ...doc,
+        features: features.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const feature = raw as Record<string, unknown>;
+          if (feature.kind !== "binShell") {
+            return feature;
+          }
+          const front =
+            feature.frontSide === "north" ||
+            feature.frontSide === "east" ||
+            feature.frontSide === "west" ||
+            feature.frontSide === "south"
+              ? feature.frontSide
+              : "south";
+          const opposite =
+            front === "south"
+              ? "north"
+              : front === "north"
+                ? "south"
+                : front === "east"
+                  ? "west"
+                  : "east";
+          const scoopSide =
+            feature.fingerScoopSide === "north" ||
+            feature.fingerScoopSide === "south" ||
+            feature.fingerScoopSide === "east" ||
+            feature.fingerScoopSide === "west"
+              ? feature.fingerScoopSide
+              : opposite;
+          return {
+            ...feature,
+            fingerScoop: feature.fingerScoop === true,
+            fingerScoopSide: scoopSide,
+            fingerScoopLengthMm:
+              typeof feature.fingerScoopLengthMm === "number" &&
+              feature.fingerScoopLengthMm > 0
+                ? feature.fingerScoopLengthMm
+                : 0,
+            fingerScoopOffsetMm:
+              typeof feature.fingerScoopOffsetMm === "number"
+                ? feature.fingerScoopOffsetMm
+                : 0,
+            fingerScoopRadiusMm:
+              typeof feature.fingerScoopRadiusMm === "number" &&
+              feature.fingerScoopRadiusMm > 0
+                ? feature.fingerScoopRadiusMm
+                : 12,
+          };
+        }),
+      };
+    },
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {

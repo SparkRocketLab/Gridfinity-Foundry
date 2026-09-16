@@ -20,10 +20,14 @@ import {
 import {
   DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
   DEFAULT_BIN_WALL_THICKNESS_MM,
+  GRIDFINITY,
   buildBinShellFeature,
   clampCompartmentCount,
+  defaultBinLabelSide,
+  defaultBinScoopSide,
   footprintMm,
   heightMm,
+  oppositeBinFrontSide,
 } from "@gridfinity-studio/gridfinity";
 import { binExportFilename } from "@gridfinity-studio/exporters";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
@@ -71,7 +75,6 @@ function createInitialSession(): DocumentSession {
         labelSlot: false,
         labelStyle: "tape12",
         labelLengthMm: 0,
-        frontSide: "south",
       }),
     ],
   });
@@ -111,6 +114,19 @@ export function BinWorkspace({
   const hasDividers = compartmentsX * compartmentsY > 1;
   const interiorWall =
     bin?.interiorWallThicknessMm ?? DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM;
+
+  const shortSidePair = (
+    unitsX: number,
+    unitsY: number,
+    cx = compartmentsX,
+    cy = compartmentsY,
+  ) => {
+    const labelSide = defaultBinLabelSide(unitsX, unitsY, cx, cy);
+    return {
+      frontSide: labelSide,
+      fingerScoopSide: oppositeBinFrontSide(labelSide),
+    };
+  };
 
   const previewMeshes = useMemo(
     () =>
@@ -207,9 +223,15 @@ export function BinWorkspace({
                     max={50}
                     step={1}
                     value={bin.unitsX}
-                    onCommit={(value) =>
-                      patchBin({ unitsX: value }, { coalesce: true })
-                    }
+                    onCommit={(value) => {
+                      patchBin(
+                        {
+                          unitsX: value,
+                          ...shortSidePair(value, bin.unitsY),
+                        },
+                        { coalesce: true },
+                      );
+                    }}
                   />
                 </label>
                 <label className="field">
@@ -219,9 +241,15 @@ export function BinWorkspace({
                     max={50}
                     step={1}
                     value={bin.unitsY}
-                    onCommit={(value) =>
-                      patchBin({ unitsY: value }, { coalesce: true })
-                    }
+                    onCommit={(value) => {
+                      patchBin(
+                        {
+                          unitsY: value,
+                          ...shortSidePair(bin.unitsX, value),
+                        },
+                        { coalesce: true },
+                      );
+                    }}
                   />
                 </label>
                 <label className="field">
@@ -297,9 +325,20 @@ export function BinWorkspace({
                     <input
                       type="checkbox"
                       checked={bin.labelSlot}
-                      onChange={(e) =>
-                        patchBin({ labelSlot: e.target.checked })
-                      }
+                      onChange={(e) => {
+                        if (!e.target.checked) {
+                          patchBin({ labelSlot: false });
+                          return;
+                        }
+                        const sides = shortSidePair(bin.unitsX, bin.unitsY);
+                        patchBin({
+                          labelSlot: true,
+                          frontSide: sides.frontSide,
+                          ...(bin.fingerScoop
+                            ? { fingerScoopSide: sides.fingerScoopSide }
+                            : {}),
+                        });
+                      }}
                     />
                     <span className="toggle-track" aria-hidden="true" />
                   </span>
@@ -312,11 +351,18 @@ export function BinWorkspace({
                       <span className="field-shell">
                         <select
                           value={bin.frontSide}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const frontSide = e.target.value as BinFrontSide;
                             patchBin({
-                              frontSide: e.target.value as BinFrontSide,
-                            })
-                          }
+                              frontSide,
+                              ...(bin.fingerScoop
+                                ? {
+                                    fingerScoopSide:
+                                      oppositeBinFrontSide(frontSide),
+                                  }
+                                : {}),
+                            });
+                          }}
                         >
                           {BIN_FRONT_SIDES.map((side) => (
                             <option key={side} value={side}>
@@ -390,16 +436,104 @@ export function BinWorkspace({
                   <span className="toggle-control">
                     <input
                       type="checkbox"
-                      checked={hasDividers}
+                      checked={bin.fingerScoop === true}
                       onChange={(e) => {
                         if (e.target.checked) {
                           patchBin({
-                            compartmentsX: Math.max(2, compartmentsX),
-                            compartmentsY: compartmentsY,
+                            fingerScoop: true,
+                            fingerScoopSide: bin.labelSlot
+                              ? oppositeBinFrontSide(bin.frontSide)
+                              : defaultBinScoopSide(
+                                  bin.unitsX,
+                                  bin.unitsY,
+                                  compartmentsX,
+                                  compartmentsY,
+                                ),
+                            fingerScoopRadiusMm:
+                              GRIDFINITY.fingerScoopRadiusMm,
                           });
                           return;
                         }
-                        patchBin({ compartmentsX: 1, compartmentsY: 1 });
+                        patchBin({ fingerScoop: false });
+                      }}
+                    />
+                    <span className="toggle-track" aria-hidden="true" />
+                  </span>
+                  <span>Scoop</span>
+                </label>
+                {bin.fingerScoop ? (
+                  <>
+                    <label className="field">
+                      <span>Scoop edge</span>
+                      <span className="field-shell">
+                        <select
+                          value={
+                            bin.fingerScoopSide ??
+                            (bin.labelSlot
+                              ? oppositeBinFrontSide(bin.frontSide)
+                              : defaultBinScoopSide(
+                                  bin.unitsX,
+                                  bin.unitsY,
+                                  compartmentsX,
+                                  compartmentsY,
+                                ))
+                          }
+                          onChange={(e) =>
+                            patchBin({
+                              fingerScoopSide: e.target
+                                .value as BinFrontSide,
+                            })
+                          }
+                        >
+                          {BIN_FRONT_SIDES.map((side) => (
+                            <option key={side} value={side}>
+                              {side.charAt(0).toUpperCase() + side.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span>Radius</span>
+                      <LengthField
+                        valueMm={
+                          bin.fingerScoopRadiusMm ??
+                          GRIDFINITY.fingerScoopRadiusMm
+                        }
+                        minMm={GRIDFINITY.fingerScoopRadiusMinMm}
+                        maxMm={GRIDFINITY.fingerScoopRadiusMaxMm}
+                        stepMm={1}
+                        unit={lengthUnit}
+                        onCommitMm={(mm) =>
+                          patchBin(
+                            { fingerScoopRadiusMm: mm },
+                            { coalesce: true },
+                          )
+                        }
+                      />
+                    </label>
+                  </>
+                ) : null}
+                <label className="field toggle">
+                  <span className="toggle-control">
+                    <input
+                      type="checkbox"
+                      checked={hasDividers}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const cx = Math.max(2, compartmentsX);
+                          patchBin({
+                            compartmentsX: cx,
+                            compartmentsY,
+                            ...shortSidePair(bin.unitsX, bin.unitsY, cx, compartmentsY),
+                          });
+                          return;
+                        }
+                        patchBin({
+                          compartmentsX: 1,
+                          compartmentsY: 1,
+                          ...shortSidePair(bin.unitsX, bin.unitsY, 1, 1),
+                        });
                       }}
                     />
                     <span className="toggle-track" aria-hidden="true" />
@@ -417,7 +551,15 @@ export function BinWorkspace({
                         value={compartmentsX}
                         onCommit={(value) =>
                           patchBin(
-                            { compartmentsX: value },
+                            {
+                              compartmentsX: value,
+                              ...shortSidePair(
+                                bin.unitsX,
+                                bin.unitsY,
+                                value,
+                                compartmentsY,
+                              ),
+                            },
                             { coalesce: true },
                           )
                         }
@@ -432,7 +574,15 @@ export function BinWorkspace({
                         value={compartmentsY}
                         onCommit={(value) =>
                           patchBin(
-                            { compartmentsY: value },
+                            {
+                              compartmentsY: value,
+                              ...shortSidePair(
+                                bin.unitsX,
+                                bin.unitsY,
+                                compartmentsX,
+                                value,
+                              ),
+                            },
                             { coalesce: true },
                           )
                         }

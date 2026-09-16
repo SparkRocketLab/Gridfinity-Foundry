@@ -9,12 +9,18 @@ import { INSERT_POCKET_OFFSET_DEFAULT_MM } from "./insertHeight.js";
 import { clampBuildPlateMm } from "./split.js";
 import {
   clampCompartmentCount,
+  clampFingerScoopLengthMm,
+  clampFingerScoopOffsetMm,
+  clampFingerScoopRadiusMm,
   clampInteriorWallThicknessMm,
   clampLabelLengthMm,
   clampSpacerMm,
   clampUnitCount,
   clampWallThicknessMm,
+  defaultBinLabelSide,
   floorThicknessForBinStyle,
+  GRIDFINITY,
+  oppositeBinFrontSide,
 } from "./math.js";
 
 const createId = (): string => {
@@ -50,6 +56,12 @@ export type BinShellOptions = {
   /** 0 = full side; positive = custom centered length (mm). */
   labelLengthMm?: number;
   frontSide?: BinFrontSide;
+  fingerScoop?: boolean;
+  fingerScoopSide?: BinFrontSide;
+  /** 0 = full side; positive = custom length (mm). */
+  fingerScoopLengthMm?: number;
+  fingerScoopOffsetMm?: number;
+  fingerScoopRadiusMm?: number;
   pocketOffsetMm?: number;
   customGrid?: boolean;
   customGridSize?: boolean;
@@ -82,6 +94,14 @@ function normalizeLabelStyle(value: unknown): BinLabelStyle {
 export function buildBinShellFeature(options: BinShellOptions): Feature {
   const unitsX = clampUnitCount(options.unitsX);
   const unitsY = clampUnitCount(options.unitsY);
+  const compartmentsX = clampCompartmentCount(options.compartmentsX ?? 1);
+  const compartmentsY = clampCompartmentCount(options.compartmentsY ?? 1);
+  const defaultLabelSide = defaultBinLabelSide(
+    unitsX,
+    unitsY,
+    compartmentsX,
+    compartmentsY,
+  );
   const wallThicknessMm = clampWallThicknessMm(
     options.wallThicknessMm ?? DEFAULT_BIN_WALL_THICKNESS_MM,
     unitsX,
@@ -114,8 +134,8 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
       unitsY,
       wallThicknessMm,
     ),
-    compartmentsX: clampCompartmentCount(options.compartmentsX ?? 1),
-    compartmentsY: clampCompartmentCount(options.compartmentsY ?? 1),
+    compartmentsX,
+    compartmentsY,
     binStyle,
     lipDesign,
     magnets,
@@ -123,7 +143,28 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
     labelSlot: options.labelSlot ?? false,
     labelStyle: normalizeLabelStyle(options.labelStyle),
     labelLengthMm: clampLabelLengthMm(options.labelLengthMm ?? 0),
-    frontSide: normalizeFrontSide(options.frontSide),
+    frontSide:
+      options.frontSide !== undefined
+        ? normalizeFrontSide(options.frontSide)
+        : defaultLabelSide,
+    fingerScoop: options.fingerScoop === true,
+    fingerScoopSide: normalizeFrontSide(
+      options.fingerScoopSide ??
+        oppositeBinFrontSide(
+          options.frontSide !== undefined
+            ? normalizeFrontSide(options.frontSide)
+            : defaultLabelSide,
+        ),
+    ),
+    fingerScoopLengthMm: clampFingerScoopLengthMm(
+      options.fingerScoopLengthMm ?? 0,
+    ),
+    fingerScoopOffsetMm: clampFingerScoopOffsetMm(
+      options.fingerScoopOffsetMm ?? 0,
+    ),
+    fingerScoopRadiusMm: clampFingerScoopRadiusMm(
+      options.fingerScoopRadiusMm ?? GRIDFINITY.fingerScoopRadiusMm,
+    ),
     pocketOffsetMm,
     customGrid: options.customGrid === true,
     customGridSize: options.customGridSize === true,
@@ -142,6 +183,27 @@ export function normalizeBinShellFeature(feature: Feature): Feature {
   if (feature.kind !== "binShell") {
     return feature;
   }
+  const rawFront = (feature as { frontSide?: unknown }).frontSide;
+  const compartmentsX =
+    "compartmentsX" in feature && typeof feature.compartmentsX === "number"
+      ? feature.compartmentsX
+      : 1;
+  const compartmentsY =
+    "compartmentsY" in feature && typeof feature.compartmentsY === "number"
+      ? feature.compartmentsY
+      : 1;
+  const frontSide =
+    rawFront === "north" ||
+    rawFront === "south" ||
+    rawFront === "east" ||
+    rawFront === "west"
+      ? rawFront
+      : defaultBinLabelSide(
+          feature.unitsX,
+          feature.unitsY,
+          compartmentsX,
+          compartmentsY,
+        );
   return buildBinShellFeature({
     id: feature.id,
     unitsX: feature.unitsX,
@@ -153,14 +215,8 @@ export function normalizeBinShellFeature(feature: Feature): Feature {
       typeof feature.interiorWallThicknessMm === "number"
         ? feature.interiorWallThicknessMm
         : DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
-    compartmentsX:
-      "compartmentsX" in feature && typeof feature.compartmentsX === "number"
-        ? feature.compartmentsX
-        : 1,
-    compartmentsY:
-      "compartmentsY" in feature && typeof feature.compartmentsY === "number"
-        ? feature.compartmentsY
-        : 1,
+    compartmentsX,
+    compartmentsY,
     binStyle:
       "binStyle" in feature ? normalizeBinStyle(feature.binStyle) : "normal",
     lipDesign: feature.lipDesign,
@@ -181,8 +237,30 @@ export function normalizeBinShellFeature(feature: Feature): Feature {
       "labelLengthMm" in feature && typeof feature.labelLengthMm === "number"
         ? clampLabelLengthMm(feature.labelLengthMm)
         : 0,
-    frontSide:
-      "frontSide" in feature ? normalizeFrontSide(feature.frontSide) : "south",
+    frontSide,
+    fingerScoop:
+      "fingerScoop" in feature && typeof feature.fingerScoop === "boolean"
+        ? feature.fingerScoop
+        : false,
+    fingerScoopSide:
+      "fingerScoopSide" in feature
+        ? normalizeFrontSide(feature.fingerScoopSide)
+        : oppositeBinFrontSide(frontSide),
+    fingerScoopLengthMm:
+      "fingerScoopLengthMm" in feature &&
+      typeof feature.fingerScoopLengthMm === "number"
+        ? clampFingerScoopLengthMm(feature.fingerScoopLengthMm)
+        : 0,
+    fingerScoopOffsetMm:
+      "fingerScoopOffsetMm" in feature &&
+      typeof feature.fingerScoopOffsetMm === "number"
+        ? clampFingerScoopOffsetMm(feature.fingerScoopOffsetMm)
+        : 0,
+    fingerScoopRadiusMm:
+      "fingerScoopRadiusMm" in feature &&
+      typeof feature.fingerScoopRadiusMm === "number"
+        ? clampFingerScoopRadiusMm(feature.fingerScoopRadiusMm)
+        : GRIDFINITY.fingerScoopRadiusMm,
     pocketOffsetMm: feature.pocketOffsetMm,
     customGrid: feature.customGrid,
     customGridSize: feature.customGridSize,

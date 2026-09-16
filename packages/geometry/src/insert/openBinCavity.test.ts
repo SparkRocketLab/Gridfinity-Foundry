@@ -3,6 +3,7 @@ import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { GRIDFINITY } from "@gridfinity-studio/gridfinity";
 import {
   binFloorStack,
+  fingerScoopSpecs,
   labelLedgeSpecs,
   lightweightScoopSpecs,
 } from "./openBinCavity.js";
@@ -69,10 +70,7 @@ describe("labelLedgeSpecs", () => {
       const cellAlong = (stack.widthMm - 2 * stack.wallThicknessMm -
         (stack.compartmentsX - 1) * stack.interiorWallThicknessMm) /
         stack.compartmentsX;
-      expect(ledge.along1 - ledge.along0).toBeCloseTo(
-        cellAlong - 2 * GRIDFINITY.labelLedgeSideInsetMm,
-        5,
-      );
+      expect(ledge.along1 - ledge.along0).toBeCloseTo(cellAlong, 5);
       expect(ledge.tipPos - ledge.wallPos).toBeCloseTo(
         GRIDFINITY.labelTape12DepthMm,
         5,
@@ -177,5 +175,59 @@ describe("labelLedgeSpecs", () => {
       GRIDFINITY.labelPrintedSlotCornerRadiusMm,
     );
     expect(ledge!.tipPos).toBeLessThan(ledge!.wallPos);
+  });
+});
+
+describe("fingerScoopSpecs", () => {
+  it("defaults the scoop to the wall opposite the label and spans the full side", () => {
+    const params = {
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      frontSide: "south" as const,
+      fingerScoop: true,
+      lipDesign: "none" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const [scoop] = fingerScoopSpecs(params, stack);
+    expect(scoop).toBeDefined();
+    expect(scoop!.side).toBe("north");
+    expect(scoop!.along0).toBeCloseTo(stack.wallThicknessMm, 5);
+    expect(scoop!.along1).toBeCloseTo(stack.widthMm - stack.wallThicknessMm, 5);
+    expect(scoop!.radiusMm).toBe(GRIDFINITY.fingerScoopRadiusMm);
+    expect(scoop!.intoSign).toBe(-1);
+  });
+
+  it("respects side and radius while always spanning wall to wall", () => {
+    const params = {
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      frontSide: "south" as const,
+      fingerScoop: true,
+      fingerScoopSide: "south" as const,
+      fingerScoopRadiusMm: 10,
+      lipDesign: "none" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const [scoop] = fingerScoopSpecs(params, stack);
+    expect(scoop).toBeDefined();
+    expect(scoop!.side).toBe("south");
+    expect(scoop!.along0).toBeCloseTo(stack.wallThicknessMm, 5);
+    expect(scoop!.along1).toBeCloseTo(stack.widthMm - stack.wallThicknessMm, 5);
+    expect(scoop!.radiusMm).toBe(10);
+    expect(scoop!.intoSign).toBe(1);
   });
 });

@@ -3,11 +3,14 @@ import {
   GRIDFINITY,
   cellCenterMm,
   clampCompartmentCount,
+  clampFingerScoopRadiusMm,
   clampInteriorWallThicknessMm,
   clampWallThicknessMm,
   footprintMm,
   heightMm,
   labelPrintedSlotCornerRadiusMm,
+  oppositeBinFrontSide,
+  defaultBinLabelSide,
 } from "@gridfinity-studio/gridfinity";
 import {
   rectRingWithCornerRadii,
@@ -490,12 +493,18 @@ export function labelLedgeSpecs(
   if (params.labelSlot !== true || !params.tray) {
     return [];
   }
-  const side = params.frontSide ?? "south";
+  const side =
+    params.frontSide ??
+    defaultBinLabelSide(
+      params.unitsX,
+      params.unitsY,
+      params.compartmentsX ?? 1,
+      params.compartmentsY ?? 1,
+    );
   const style = params.labelStyle === "printed" ? "printed" : "tape12";
   const depthMm = labelStyleDepthMm(style);
   const zTop = stack.cavityTopZ;
   const thickness = GRIDFINITY.labelLedgeThicknessMm;
-  const sideInset = GRIDFINITY.labelLedgeSideInsetMm;
   const customLength =
     typeof params.labelLengthMm === "number" && params.labelLengthMm > 0
       ? params.labelLengthMm
@@ -507,11 +516,13 @@ export function labelLedgeSpecs(
     const spanY = cell.y1 - cell.y0;
     const alongSpan = side === "east" || side === "west" ? spanY : spanX;
     const depthSpan = side === "east" || side === "west" ? spanX : spanY;
-    const maxAlong = Math.max(0, alongSpan - 2 * sideInset);
     const along =
       customLength > 0
-        ? Math.min(Math.max(GRIDFINITY.labelLengthMinMm, customLength), maxAlong)
-        : maxAlong;
+        ? Math.min(
+            Math.max(GRIDFINITY.labelLengthMinMm, customLength),
+            alongSpan,
+          )
+        : alongSpan;
     const depth = Math.min(depthMm, Math.max(2, depthSpan * 0.45));
     if (along < 4 || depth < 2) {
       continue;
@@ -519,12 +530,17 @@ export function labelLedgeSpecs(
 
     const zFlatBottom = zTop - thickness;
     const zWedgeBottom = zFlatBottom - depth;
-    const midAlong =
-      side === "east" || side === "west"
-        ? (cell.y0 + cell.y1) / 2
-        : (cell.x0 + cell.x1) / 2;
-    const along0 = midAlong - along / 2;
-    const along1 = midAlong + along / 2;
+    let along0: number;
+    let along1: number;
+    if (side === "east" || side === "west") {
+      const midAlong = (cell.y0 + cell.y1) / 2;
+      along0 = customLength > 0 ? midAlong - along / 2 : cell.y0;
+      along1 = customLength > 0 ? midAlong + along / 2 : cell.y1;
+    } else {
+      const midAlong = (cell.x0 + cell.x1) / 2;
+      along0 = customLength > 0 ? midAlong - along / 2 : cell.x0;
+      along1 = customLength > 0 ? midAlong + along / 2 : cell.x1;
+    }
 
     let wallPos: number;
     let tipPos: number;
@@ -578,6 +594,105 @@ export function labelLedgeSpecs(
     }
 
     specs.push(ledge);
+  }
+  return specs;
+}
+
+export type FingerScoopSpec = {
+  side: BinFrontSide;
+  /** Start of the scoop along the wall axis (mm). */
+  along0: number;
+  /** End of the scoop along the wall axis (mm). */
+  along1: number;
+  /** Inner wall face coordinate. */
+  wallPos: number;
+  /** +1 when the cavity is in the +axis direction from the wall. */
+  intoSign: 1 | -1;
+  floorZ: number;
+  radiusMm: number;
+};
+
+/**
+ * Floor–wall finger scoops: one fillet per compartment on `fingerScoopSide`
+ * (default: opposite of the label / front side). Always spans the full wall.
+ */
+export function fingerScoopSpecs(
+  params: InsertMeshParams,
+  stack: BinFloorStack,
+): FingerScoopSpec[] {
+  if (params.fingerScoop !== true || !params.tray) {
+    return [];
+  }
+  const front =
+    params.frontSide ??
+    defaultBinLabelSide(
+      params.unitsX,
+      params.unitsY,
+      params.compartmentsX ?? 1,
+      params.compartmentsY ?? 1,
+    );
+  const side = params.fingerScoopSide ?? oppositeBinFrontSide(front);
+  const floorZ =
+    stack.binStyle === "lightweight" ? stack.scoopFloorZ : stack.floorMin;
+  const cavityHeight = Math.max(1, stack.cavityTopZ - floorZ);
+  const requestedR = clampFingerScoopRadiusMm(
+    params.fingerScoopRadiusMm ?? GRIDFINITY.fingerScoopRadiusMm,
+  );
+  const specs: FingerScoopSpec[] = [];
+
+  for (const cell of compartmentBounds(stack)) {
+    const spanX = cell.x1 - cell.x0;
+    const spanY = cell.y1 - cell.y0;
+    const alongSpan = side === "east" || side === "west" ? spanY : spanX;
+    const intoSpan = side === "east" || side === "west" ? spanX : spanY;
+    if (alongSpan < 4) {
+      continue;
+    }
+    const maxR = Math.min(
+      requestedR,
+      intoSpan * 0.45,
+      cavityHeight * 0.55,
+    );
+    if (maxR < GRIDFINITY.fingerScoopRadiusMinMm - 1e-6) {
+      continue;
+    }
+    const radiusMm = Math.max(GRIDFINITY.fingerScoopRadiusMinMm, maxR);
+
+    let along0: number;
+    let along1: number;
+    let wallPos: number;
+    let intoSign: 1 | -1;
+    if (side === "south") {
+      along0 = cell.x0;
+      along1 = cell.x1;
+      wallPos = cell.y0;
+      intoSign = 1;
+    } else if (side === "north") {
+      along0 = cell.x0;
+      along1 = cell.x1;
+      wallPos = cell.y1;
+      intoSign = -1;
+    } else if (side === "west") {
+      along0 = cell.y0;
+      along1 = cell.y1;
+      wallPos = cell.x0;
+      intoSign = 1;
+    } else {
+      along0 = cell.y0;
+      along1 = cell.y1;
+      wallPos = cell.x1;
+      intoSign = -1;
+    }
+
+    specs.push({
+      side,
+      along0,
+      along1,
+      wallPos,
+      intoSign,
+      floorZ,
+      radiusMm,
+    });
   }
   return specs;
 }

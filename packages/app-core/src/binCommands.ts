@@ -37,6 +37,11 @@ export type ConfigureBinShellOptions = {
   labelStyle?: BinLabelStyle;
   labelLengthMm?: number;
   frontSide?: BinFrontSide;
+  fingerScoop?: boolean;
+  fingerScoopSide?: BinFrontSide;
+  fingerScoopLengthMm?: number;
+  fingerScoopOffsetMm?: number;
+  fingerScoopRadiusMm?: number;
   pocketOffsetMm?: number;
   customGrid?: boolean;
   customGridSize?: boolean;
@@ -65,6 +70,11 @@ export type ConfigureStandaloneBinOptions = {
   labelStyle?: BinLabelStyle;
   labelLengthMm?: number;
   frontSide?: BinFrontSide;
+  fingerScoop?: boolean;
+  fingerScoopSide?: BinFrontSide;
+  fingerScoopLengthMm?: number;
+  fingerScoopOffsetMm?: number;
+  fingerScoopRadiusMm?: number;
 };
 
 export function binShellFeature(doc: {
@@ -117,6 +127,15 @@ export function configureBinShellCommand(
         labelStyle: options.labelStyle ?? existingBin?.labelStyle,
         labelLengthMm: options.labelLengthMm ?? existingBin?.labelLengthMm,
         frontSide: options.frontSide ?? existingBin?.frontSide,
+        fingerScoop: options.fingerScoop ?? existingBin?.fingerScoop,
+        fingerScoopSide:
+          options.fingerScoopSide ?? existingBin?.fingerScoopSide,
+        fingerScoopLengthMm:
+          options.fingerScoopLengthMm ?? existingBin?.fingerScoopLengthMm,
+        fingerScoopOffsetMm:
+          options.fingerScoopOffsetMm ?? existingBin?.fingerScoopOffsetMm,
+        fingerScoopRadiusMm:
+          options.fingerScoopRadiusMm ?? existingBin?.fingerScoopRadiusMm,
         lipDesign: normalizeLipDesign(
           options.lipDesign ?? existingBin?.lipDesign,
         ),
@@ -225,6 +244,15 @@ export function configureStandaloneBinCommand(
         labelStyle: options.labelStyle ?? existing.labelStyle ?? "tape12",
         labelLengthMm: options.labelLengthMm ?? existing.labelLengthMm ?? 0,
         frontSide: options.frontSide ?? existing.frontSide,
+        fingerScoop: options.fingerScoop ?? existing.fingerScoop ?? false,
+        fingerScoopSide:
+          options.fingerScoopSide ?? existing.fingerScoopSide,
+        fingerScoopLengthMm:
+          options.fingerScoopLengthMm ?? existing.fingerScoopLengthMm ?? 0,
+        fingerScoopOffsetMm:
+          options.fingerScoopOffsetMm ?? existing.fingerScoopOffsetMm ?? 0,
+        fingerScoopRadiusMm:
+          options.fingerScoopRadiusMm ?? existing.fingerScoopRadiusMm,
       }).apply(doc);
     },
     invert: (doc) => doc,

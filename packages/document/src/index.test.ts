@@ -178,10 +178,15 @@ describe("migrateDocument", () => {
       ],
     });
     expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
-    expect(DOCUMENT_SCHEMA_VERSION).toBe(8);
+    expect(DOCUMENT_SCHEMA_VERSION).toBe(9);
     expect(migrated.features[0]).toMatchObject({
       labelStyle: "tape12",
       labelLengthMm: 0,
+      fingerScoop: false,
+      fingerScoopSide: "north",
+      fingerScoopLengthMm: 0,
+      fingerScoopOffsetMm: 0,
+      fingerScoopRadiusMm: 12,
     });
   });
 });
