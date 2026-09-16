@@ -24,6 +24,7 @@ Evaluation runs client-side in a Web Worker. Cloud is optional (AI, sync, commun
 
 ```
 apps/web
+apps/desktop
 packages/document
 packages/gridfinity
 packages/geometry
@@ -45,6 +46,17 @@ Open the baseplate generator: set grid size (default 42 mm), columns, and rows. 
 npm test
 npm run build
 ```
+
+### Desktop (macOS Apple Silicon)
+
+Requires [Rust](https://rustup.rs/) (`rustc` / `cargo`). Builds an unsigned `.app` / `.dmg` only for `aarch64-apple-darwin`.
+
+```bash
+npm run desktop:dev    # Vite + Tauri window
+npm run desktop:build  # packages under apps/desktop/src-tauri/target/...
+```
+
+First open of an unsigned build: right-click the app → **Open** (Gatekeeper).
 
 ## License
 
