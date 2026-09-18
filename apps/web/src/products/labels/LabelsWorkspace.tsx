@@ -9,8 +9,8 @@ import {
   defaultPitchForSize,
   labelExportFilename,
   labelIsReady,
-  pitchesForSize,
-  sizesForSeries,
+  pitchesForStandard,
+  sizesForStandard,
   standardById,
   type FastenerDraft,
   type ItemDraft,
@@ -39,6 +39,7 @@ function emptyFastener(
     id: newId(),
     kind: "fastener",
     system: "metric",
+    catalog: "din-iso",
     standardId: null,
     size: "",
     pitch: "",
@@ -197,11 +198,11 @@ export function LabelsWorkspace({
       : undefined;
   const sizes =
     draft.kind === "fastener" && standard
-      ? sizesForSeries(standard.series, draft.system)
+      ? sizesForStandard(standard, draft.system)
       : [];
   const pitches =
-    draft.kind === "fastener" && draft.size
-      ? pitchesForSize(draft.system, draft.size)
+    draft.kind === "fastener" && standard && draft.size
+      ? pitchesForStandard(standard, draft.system, draft.size)
       : [];
   const needsLength = standard?.needsLength ?? true;
   const lengthLabel = draft.kind === "fastener" && draft.system === "imperial"
@@ -408,13 +409,14 @@ export function LabelsWorkspace({
                 </button>
               </div>
               <label className="field">
-                <span>DIN/ISO standard</span>
+                <span>Standard</span>
                 <StandardPicker
                   value={draft.standardId}
                   onChange={(id) => {
                     const next = standardById(id);
                     updateDraft({
                       ...draft,
+                      catalog: next?.catalog ?? draft.catalog,
                       standardId: id,
                       size: "",
                       pitch: "",
@@ -428,7 +430,7 @@ export function LabelsWorkspace({
                 <input
                   value={draft.note}
                   autoComplete="off"
-                  placeholder="A2, A4, INOX, 8.8, 10.9..."
+                  placeholder="TX20, A2, 8.8..."
                   onChange={(event) =>
                     applyDraft({ ...draft, note: event.target.value }, false)
                   }
@@ -540,7 +542,7 @@ export function LabelsWorkspace({
           {draft.kind === "fastener" ? (
             <FieldToggle
               checked={settings.showStandard}
-              label="DIN/ISO standard"
+              label="Standard name"
               onChange={(checked) => patchSettings({ showStandard: checked })}
             />
           ) : null}

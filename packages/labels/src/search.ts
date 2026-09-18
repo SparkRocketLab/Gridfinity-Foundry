@@ -1,5 +1,5 @@
 import { FASTENER_STANDARDS } from "./catalog.js";
-import type { FastenerStandard } from "./types.js";
+import type { FastenerCatalog, FastenerStandard } from "./types.js";
 
 const SYNONYMS: Array<[RegExp, string[]]> = [
   [/\ballen\b/, ["socket", "hexagon socket"]],
@@ -11,6 +11,12 @@ const SYNONYMS: Array<[RegExp, string[]]> = [
   [/\bnyloc\b/, ["nylon", "non-metallic", "prevailing"]],
   [/\bgrub\b/, ["set screw"]],
   [/\bcirclip\b/, ["retaining ring"]],
+  [/\bdeck\b/, ["deck"]],
+  [/\bdrywall\b/, ["drywall"]],
+  [/\bconfirmat\b/, ["confirmat"]],
+  [/\bheat[\s-]*set\b/, ["heat-set", "insert"]],
+  [/\bt[\s-]?nut\b/, ["t-nut", "tee nut"]],
+  [/\btapcon\b/, ["concrete"]],
 ];
 
 function normalize(value: string): string {
@@ -83,13 +89,24 @@ function tokenMatch(hay: string, token: string): boolean {
   });
 }
 
-export function searchStandards(query: string): FastenerStandard[] {
+export function searchStandards(
+  query: string,
+  catalog?: FastenerCatalog,
+): FastenerStandard[] {
+  const pool = catalog
+    ? FASTENER_STANDARDS.filter((row) => row.catalog === catalog)
+    : FASTENER_STANDARDS;
   const expanded = expandQuery(query);
   if (!expanded) {
-    return FASTENER_STANDARDS;
+    if (catalog) {
+      return pool;
+    }
+    const common = pool.filter((row) => row.catalog === "common");
+    const dinIso = pool.filter((row) => row.catalog !== "common");
+    return [...common, ...dinIso];
   }
   const tokens = expanded.split(" ").filter(Boolean);
-  const scored = FASTENER_STANDARDS.map((row) => {
+  const scored = pool.map((row) => {
     const hay = haystack(row);
     let score = 0;
     for (const token of tokens) {

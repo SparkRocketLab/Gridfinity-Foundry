@@ -26,6 +26,9 @@ export type HardwareKind = (typeof HARDWARE_KINDS)[number];
 export const SIZE_SERIES = ["metric", "tapping", "wood", "pin"] as const;
 export type SizeSeries = (typeof SIZE_SERIES)[number];
 
+export const CATALOGS = ["din-iso", "common"] as const;
+export type FastenerCatalog = (typeof CATALOGS)[number];
+
 export const UNIT_SYSTEMS = ["metric", "imperial"] as const;
 export type UnitSystem = (typeof UNIT_SYSTEMS)[number];
 
@@ -42,8 +45,11 @@ export type FastenerStandard = {
   description: string;
   kind: HardwareKind;
   series: SizeSeries;
+  catalog: FastenerCatalog;
   needsLength: boolean;
   keywords: string[];
+  metricSizes?: string[];
+  imperialSizes?: string[];
 };
 
 export type LabelSettings = {
@@ -58,6 +64,7 @@ export type FastenerDraft = {
   id: string;
   kind: "fastener";
   system: UnitSystem;
+  catalog: FastenerCatalog;
   standardId: string | null;
   size: string;
   pitch: string;

@@ -1,4 +1,9 @@
-import type { FastenerStandard, HardwareKind, SizeSeries } from "./types.js";
+import type {
+  FastenerCatalog,
+  FastenerStandard,
+  HardwareKind,
+  SizeSeries,
+} from "./types.js";
 
 const LENGTHLESS = new Set<HardwareKind>([
   "nut",
@@ -47,22 +52,30 @@ function std(
   kind: HardwareKind,
   extra: {
     series?: SizeSeries;
+    catalog?: FastenerCatalog;
     needsLength?: boolean;
     aliases?: string[];
     keywords?: string[];
+    metricSizes?: string[];
+    imperialSizes?: string[];
   } = {},
 ): FastenerStandard {
   const aliases = extra.aliases ?? [];
+  const catalog = extra.catalog ?? "din-iso";
+  const common = catalog === "common";
   return {
     id,
-    designation: dinFirstDesignation(designation, aliases),
-    title: dinFirstTitle(designation, aliases),
+    designation: common ? designation : dinFirstDesignation(designation, aliases),
+    title: common ? designation : dinFirstTitle(designation, aliases),
     description,
     kind,
     series: extra.series ?? "metric",
+    catalog,
     needsLength: extra.needsLength ?? !LENGTHLESS.has(kind),
     aliases,
     keywords: extra.keywords ?? [],
+    metricSizes: extra.metricSizes,
+    imperialSizes: extra.imperialSizes,
   };
 }
 
@@ -240,6 +253,86 @@ export const FASTENER_STANDARDS: FastenerStandard[] = [
   std("din-70852", "DIN 70852", "DIN 70852", "Groove nuts", "nut"),
   std("din-80701", "DIN 80701", "DIN 80701", "Wing nuts", "wing", { needsLength: false }),
   std("din-80705", "DIN 80705", "DIN 80705", "Thin nuts with small widths across flats", "nut"),
+  std("common-deck-tx", "TX deck screw", "TX deck screw", "Torx deck and outdoor wood screws", "wood", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["3.5", "4", "4.2", "4.5", "4.8", "5", "6"],
+    imperialSizes: ["#6", "#8", "#10"],
+    keywords: ["deck", "torx", "tx", "outdoor", "bugle", "composite"],
+  }),
+  std("common-construction", "Construction screw", "Construction screw", "TX chipboard and construction screws", "wood", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["3.5", "4", "4.2", "4.5", "4.8", "5", "6"],
+    imperialSizes: ["#6", "#8", "#10"],
+    keywords: ["construction", "chipboard", "spax", "torx", "tx", "particle"],
+  }),
+  std("common-drywall", "Drywall screw", "Drywall screw", "Coarse-thread bugle-head drywall screws", "wood", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["3.5"],
+    imperialSizes: ["#6", "#8"],
+    keywords: ["drywall", "gypsum", "bugle", "coarse"],
+  }),
+  std("common-confirmat", "Confirmat screw", "Confirmat screw", "Furniture confirmat screws for particleboard and MDF", "wood", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["5", "6", "7"],
+    imperialSizes: [],
+    keywords: ["confirmat", "furniture", "mdf", "particleboard"],
+  }),
+  std("common-euro", "Euro screw", "Euro screw", "32 mm cabinet hinge and slide screws", "pan", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["5", "6.3"],
+    imperialSizes: [],
+    keywords: ["euro", "cabinet", "hinge", "32mm"],
+  }),
+  std("common-pocket-hole", "Pocket-hole screw", "Pocket-hole screw", "Washer-head pocket-hole screws", "pan", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["3.5", "4.5"],
+    imperialSizes: ["#6", "#8"],
+    keywords: ["pocket", "kreg", "pocket-hole", "washer head"],
+  }),
+  std("common-concrete", "Concrete screw", "Concrete screw", "Self-tapping masonry and concrete screws", "tapping", {
+    catalog: "common",
+    series: "tapping",
+    metricSizes: ["5", "6", "8", "10"],
+    imperialSizes: ["3/16", "1/4"],
+    keywords: ["concrete", "masonry", "tapcon", "anchor"],
+  }),
+  std("common-heat-set", "Heat-set insert", "Heat-set insert", "Brass heat-set threaded inserts for plastic", "other", {
+    catalog: "common",
+    metricSizes: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"],
+    imperialSizes: [],
+    keywords: ["heat-set", "heat set", "insert", "brass", "threaded insert"],
+  }),
+  std("common-t-nut", "Pronged T-nut", "Pronged T-nut", "Pronged T-nuts for wood", "nut", {
+    catalog: "common",
+    metricSizes: ["M3", "M4", "M5", "M6", "M8", "M10"],
+    imperialSizes: ["#8", "#10", "1/4", "5/16", "3/8"],
+    keywords: ["t-nut", "tee nut", "pronged", "wood insert"],
+  }),
+  std("common-extrusion-t-nut", "Extrusion T-nut", "Extrusion T-nut", "Drop-in and hammer T-nuts for aluminum extrusion", "nut", {
+    catalog: "common",
+    metricSizes: ["M3", "M4", "M5", "M6", "M8"],
+    imperialSizes: [],
+    keywords: ["t-nut", "extrusion", "2020", "4040", "drop-in", "hammer nut"],
+  }),
+  std("common-rivet-nut", "Rivet nut", "Rivet nut", "Rivet nuts and nutserts", "nut", {
+    catalog: "common",
+    metricSizes: ["M3", "M4", "M5", "M6", "M8", "M10"],
+    imperialSizes: ["#8", "#10", "1/4"],
+    keywords: ["rivet nut", "nutsert", "rivnut"],
+  }),
+  std("common-wall-plug", "Wall plug", "Wall plug", "Plastic wall plugs and masonry anchors", "other", {
+    catalog: "common",
+    series: "wood",
+    metricSizes: ["5", "6", "8", "10", "12"],
+    imperialSizes: ["#8", "#10", "1/4"],
+    keywords: ["wall plug", "anchor", "rawlplug", "fischer", "dowel"],
+  }),
 ];
 
 const byId = new Map(FASTENER_STANDARDS.map((row) => [row.id, row]));

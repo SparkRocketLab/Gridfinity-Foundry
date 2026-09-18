@@ -150,6 +150,18 @@ export const HARDWARE_IMAGE_BY_STANDARD: Record<string, string> = {
   "iso-8750": "din_7343.png",
   "iso-8752": "din_1481.png",
   "iso-8765": "din_960.png",
+  "common-deck-tx": "din_7997.png",
+  "common-construction": "din_7997.png",
+  "common-drywall": "din_7997.png",
+  "common-confirmat": "din_97.png",
+  "common-euro": "din_7985.png",
+  "common-pocket-hole": "din_7985.png",
+  "common-concrete": "din_7981.png",
+  "common-heat-set": "din_7965.png",
+  "common-t-nut": "din_1624.png",
+  "common-extrusion-t-nut": "din_508.png",
+  "common-rivet-nut": "iso_4032.png",
+  "common-wall-plug": "din_1479.png",
 };
 
 export const HARDWARE_IMAGE_BY_KIND: Record<HardwareKind, string> = {

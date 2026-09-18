@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  searchStandards,
-  standardById,
-} from "@gridfinity-studio/labels";
+import { searchStandards, standardById } from "@gridfinity-studio/labels";
 import { HardwareGlyph } from "./HardwareIcons";
 
 type StandardPickerProps = {
@@ -16,7 +13,7 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const selected = value ? (standardById(value) ?? null) : null;
-  const results = useMemo(() => searchStandards(query).slice(0, 80), [query]);
+  const results = useMemo(() => searchStandards(query).slice(0, 200), [query]);
 
   useEffect(() => {
     if (!open) {
@@ -53,7 +50,7 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
           setOpen((current) => !current);
         }}
       >
-        {selected ? selected.title : "Select standard..."}
+        {selected ? selected.title : "Select standard or type..."}
       </button>
       {open ? (
         <div className="label-picker-menu">
@@ -61,7 +58,7 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
             ref={inputRef}
             className="label-picker-search"
             value={query}
-            placeholder="Search standards..."
+            placeholder="Search DIN, ISO, or type..."
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -91,4 +88,3 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
     </div>
   );
 }
-

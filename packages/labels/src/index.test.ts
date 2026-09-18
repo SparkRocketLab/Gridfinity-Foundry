@@ -9,6 +9,7 @@ import {
   pitchesForSize,
   searchStandards,
   sizesForSeries,
+  sizesForStandard,
   standardById,
   composeLabelContent,
 } from "./index.js";
@@ -29,6 +30,7 @@ function fastenerDraft(
     id: "label-1",
     kind: "fastener",
     system: "metric",
+    catalog: "din-iso",
     standardId: "iso-4762",
     size: "M3",
     pitch: "0.5",
@@ -52,7 +54,18 @@ describe("catalog", () => {
     expect(standardById("iso-7089")?.kind).toBe("washer");
     expect(standardById("din-315")?.needsLength).toBe(false);
     expect(standardById("din-7997")?.series).toBe("wood");
+    expect(standardById("iso-4762")?.catalog).toBe("din-iso");
     expect(FASTENER_STANDARDS.length).toBeGreaterThan(120);
+  });
+
+  it("keeps common types out of DIN-first titles", () => {
+    const deck = standardById("common-deck-tx");
+    expect(deck?.catalog).toBe("common");
+    expect(deck?.designation).toBe("TX deck screw");
+    expect(deck?.title).toBe("TX deck screw");
+    expect(deck?.needsLength).toBe(true);
+    expect(standardById("common-t-nut")?.needsLength).toBe(false);
+    expect(standardById("common-heat-set")?.needsLength).toBe(true);
   });
 });
 
@@ -74,9 +87,19 @@ describe("searchStandards", () => {
 
     const torx = searchStandards("torx");
     expect(torx.some((row) => /hexalobular/i.test(row.description))).toBe(true);
+    expect(torx.some((row) => row.id === "common-deck-tx")).toBe(true);
 
     const typo = searchStandards("philips");
     expect(typo.some((row) => /cross/i.test(row.description))).toBe(true);
+  });
+
+  it("searches DIN/ISO and common types in one list", () => {
+    expect(searchStandards("deck").some((row) => row.id === "common-deck-tx")).toBe(true);
+    expect(searchStandards("tapcon").some((row) => row.id === "common-concrete")).toBe(true);
+    expect(searchStandards("912").some((row) => row.id === "iso-4762")).toBe(true);
+    const empty = searchStandards("");
+    expect(empty[0]?.catalog).toBe("common");
+    expect(empty.some((row) => row.catalog === "din-iso")).toBe(true);
   });
 });
 
@@ -97,6 +120,17 @@ describe("thread tables", () => {
   it("returns tapping and wood series sizes", () => {
     expect(sizesForSeries("tapping", "metric")).toContain("ST3.5");
     expect(sizesForSeries("wood", "imperial")).toContain("#10");
+    expect(sizesForSeries("wood", "metric")).toContain("4.8");
+  });
+
+  it("uses per-row size lists for common types", () => {
+    const deck = standardById("common-deck-tx");
+    expect(deck).toBeDefined();
+    expect(sizesForStandard(deck!, "metric")).toEqual(["3.5", "4", "4.2", "4.5", "4.8", "5", "6"]);
+    expect(sizesForStandard(deck!, "imperial")).toEqual(["#6", "#8", "#10"]);
+    const euro = standardById("common-euro");
+    expect(sizesForStandard(euro!, "metric")).toEqual(["5", "6.3"]);
+    expect(sizesForStandard(euro!, "imperial")).toEqual([]);
   });
 });
 
@@ -161,6 +195,59 @@ describe("labelIsReady / composeLabelContent", () => {
     expect(content?.subtitle).toBe("DIN 912");
     expect(content?.note).toBe("A2");
     expect(content?.icon).toBe("socket");
+  });
+
+  it("composes a common deck screw with the type name as subtitle", () => {
+    const content = composeLabelContent(
+      fastenerDraft({
+        catalog: "common",
+        standardId: "common-deck-tx",
+        size: "4.8",
+        pitch: "",
+        length: "75",
+        note: "TX20",
+      }),
+    );
+    expect(content?.title).toBe("4.8 × 75mm");
+    expect(content?.subtitle).toBe("TX deck screw");
+    expect(content?.note).toBe("TX20");
+    expect(content?.icon).toBe("wood");
+  });
+
+  it("requires length for heat-set inserts but not T-nuts", () => {
+    expect(
+      labelIsReady(
+        fastenerDraft({
+          catalog: "common",
+          standardId: "common-heat-set",
+          size: "M3",
+          pitch: "0.5",
+          length: "",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      labelIsReady(
+        fastenerDraft({
+          catalog: "common",
+          standardId: "common-heat-set",
+          size: "M3",
+          pitch: "0.5",
+          length: "5",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      labelIsReady(
+        fastenerDraft({
+          catalog: "common",
+          standardId: "common-t-nut",
+          size: "M6",
+          pitch: "1",
+          length: "",
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("does not require length for nuts and washers", () => {

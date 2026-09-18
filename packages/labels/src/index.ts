@@ -1,4 +1,5 @@
 export type {
+  FastenerCatalog,
   FastenerDraft,
   FastenerStandard,
   HardwareKind,
@@ -11,6 +12,7 @@ export type {
   UnitSystem,
 } from "./types.js";
 export {
+  CATALOGS,
   DEFAULT_LABEL_WIDTH_MM,
   HARDWARE_KINDS,
   LABEL_HEIGHTS_MM,
@@ -25,7 +27,9 @@ export {
   defaultPitchForSize,
   isCoarseMetricPitch,
   pitchesForSize,
+  pitchesForStandard,
   sizesForSeries,
+  sizesForStandard,
 } from "./threads.js";
 export { searchStandards } from "./search.js";
 export {

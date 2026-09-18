@@ -1,4 +1,4 @@
-import type { SizeSeries, UnitSystem } from "./types.js";
+import type { FastenerStandard, SizeSeries, UnitSystem } from "./types.js";
 
 const METRIC_PITCHES: Record<string, string[]> = {
   "M1.4": ["0.3"],
@@ -53,7 +53,7 @@ const TAPPING_METRIC = [
 
 const TAPPING_IMPERIAL = ["#4", "#6", "#8", "#10", "#12", "#14"];
 
-const WOOD_METRIC = ["2.5", "3", "3.5", "4", "4.5", "5", "6", "8"];
+const WOOD_METRIC = ["2.5", "3", "3.5", "4", "4.2", "4.5", "4.8", "5", "6", "8"];
 const WOOD_IMPERIAL = ["#4", "#6", "#8", "#10", "#12", "#14"];
 
 const PIN_METRIC = [
@@ -84,6 +84,30 @@ export function sizesForSeries(series: SizeSeries, system: UnitSystem): string[]
   return system === "imperial"
     ? Object.keys(IMPERIAL_PITCHES)
     : Object.keys(METRIC_PITCHES);
+}
+
+export function sizesForStandard(
+  standard: FastenerStandard,
+  system: UnitSystem,
+): string[] {
+  if (system === "imperial" && standard.imperialSizes !== undefined) {
+    return standard.imperialSizes;
+  }
+  if (system === "metric" && standard.metricSizes !== undefined) {
+    return standard.metricSizes;
+  }
+  return sizesForSeries(standard.series, system);
+}
+
+export function pitchesForStandard(
+  standard: FastenerStandard,
+  system: UnitSystem,
+  size: string,
+): string[] {
+  if (standard.series !== "metric") {
+    return [];
+  }
+  return pitchesForSize(system, size);
 }
 
 export function pitchesForSize(system: UnitSystem, size: string): string[] {
