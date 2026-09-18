@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @gridfinity-studio/web",
-    "build": "npm run build -w @gridfinity-studio/document && npm run build -w @gridfinity-studio/gridfinity && npm run build -w @gridfinity-studio/geometry && npm run build -w @gridfinity-studio/exporters && npm run build -w @gridfinity-studio/vision && npm run build -w @gridfinity-studio/app-core && npm run build -w @gridfinity-studio/web",
+    "build": "npm run build -w @gridfinity-studio/document && npm run build -w @gridfinity-studio/gridfinity && npm run build -w @gridfinity-studio/geometry && npm run build -w @gridfinity-studio/exporters && npm run build -w @gridfinity-studio/vision && npm run build -w @gridfinity-studio/app-core && npm run build -w @gridfinity-studio/labels && npm run build -w @gridfinity-studio/web",
     "desktop:dev": "npm run dev -w @gridfinity-studio/desktop",
     "desktop:build": "npm run build -w @gridfinity-studio/desktop",
     "test": "npm run test --workspaces --if-present",
