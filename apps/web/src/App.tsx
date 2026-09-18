@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useCallback, useMemo, useState, type ReactNode } from "react";
 import { BaseplateWorkspace } from "./products/baseplate/BaseplateWorkspace";
 import { BinWorkspace } from "./products/bin/BinWorkspace";
+import { LabelsWorkspace } from "./products/labels/LabelsWorkspace";
 import { HomeScreen } from "./studio/HomeScreen";
 import { StudioTopbar } from "./studio/Topbar";
 import type {
@@ -76,10 +77,17 @@ const EMPTY_INSERT_CHROME: WorkspaceChrome = {
   showHistory: false,
 };
 
+const EMPTY_LABEL_CHROME: WorkspaceChrome = {
+  ...EMPTY_CHROME,
+  showUnits: false,
+  exportFormats: ["png"],
+};
+
 const EMPTY_CHROME_BY_PRODUCT: Record<StudioProduct, WorkspaceChrome> = {
   baseplate: EMPTY_CHROME,
   inserts: EMPTY_INSERT_CHROME,
   box: EMPTY_CHROME,
+  labels: EMPTY_LABEL_CHROME,
   collection: EMPTY_CHROME,
 };
 
@@ -110,6 +118,7 @@ export function App() {
         setProductChrome("baseplate", chrome),
       inserts: (chrome: WorkspaceChrome) => setProductChrome("inserts", chrome),
       box: (chrome: WorkspaceChrome) => setProductChrome("box", chrome),
+      labels: (chrome: WorkspaceChrome) => setProductChrome("labels", chrome),
     }),
     [setProductChrome],
   );
@@ -140,6 +149,8 @@ export function App() {
         canExport={chrome.canExport}
         showExport={screen === "inserts" ? chrome.showExport === true : true}
         showHistory={screen === "inserts" ? chrome.showHistory !== false : true}
+        showUnits={chrome.showUnits !== false}
+        exportFormats={chrome.exportFormats}
         onExport={chrome.onExport}
         insertWorkflow={chrome.insertWorkflow}
       />
@@ -177,6 +188,18 @@ export function App() {
             lengthUnit={lengthUnit}
             onChromeChange={onChrome.box}
             active={screen === "box"}
+          />
+        </div>
+      ) : null}
+      {visited.labels ? (
+        <div
+          className={screen === "labels" ? "workspace-host" : "workspace-host is-hidden"}
+          hidden={screen !== "labels"}
+        >
+          <LabelsWorkspace
+            lengthUnit={lengthUnit}
+            onChromeChange={onChrome.labels}
+            active={screen === "labels"}
           />
         </div>
       ) : null}

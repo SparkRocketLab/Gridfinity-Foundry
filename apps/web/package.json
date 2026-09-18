@@ -16,6 +16,7 @@
     "@gridfinity-studio/exporters": "0.1.0",
     "@gridfinity-studio/geometry": "0.1.0",
     "@gridfinity-studio/gridfinity": "0.1.0",
+    "@gridfinity-studio/labels": "0.1.0",
     "@gridfinity-studio/vision": "0.1.0",
     "@react-three/fiber": "^9.1.2",
     "heic2any": "^0.0.4",
@@ -23,7 +24,8 @@
     "react-dom": "^19.0.0",
     "replicad": "^1.1.0",
     "replicad-opencascadejs": "^1.1.0",
-    "three": "^0.174.0"
+    "three": "^0.174.0",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@types/react": "^19.0.10",

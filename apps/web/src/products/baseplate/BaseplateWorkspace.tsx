@@ -281,6 +281,9 @@ export function BaseplateWorkspace({
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
+        if (format === "png") {
+          return;
+        }
         void pipeline.download(format);
       },
     });

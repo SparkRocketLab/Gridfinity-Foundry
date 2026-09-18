@@ -378,7 +378,12 @@ export function InsertWorkspace({
       showHistory: Boolean(photo.photoUrl),
       onUndo: undo,
       onRedo: redo,
-      onExport: download,
+      onExport: (format) => {
+        if (format === "png") {
+          return;
+        }
+        void download(format);
+      },
       insertWorkflow: photo.photoUrl
         ? {
             mode,

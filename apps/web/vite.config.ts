@@ -40,6 +40,7 @@ export default defineConfig({
       "@gridfinity-studio/geometry",
       "@gridfinity-studio/gridfinity",
       "@gridfinity-studio/vision",
+      "@gridfinity-studio/labels",
       "replicad",
       "replicad-opencascadejs",
     ],
