@@ -333,7 +333,7 @@ export function PhotoCanvas({
         );
         drawRing(
           pts,
-          issue ? "#c23b2a" : selected ? "#1f6feb" : "#c23b2a",
+          issue ? "#c23b2a" : selected ? "#1d4ed8" : "#c23b2a",
           selected || issue,
         );
         if (selected && action === "edit-points") {
@@ -343,7 +343,7 @@ export function PhotoCanvas({
               selectedVertex.outlineIndex === oi &&
               selectedVertex.pointIndex === pi;
             ctx.fillStyle = "#fff";
-            ctx.strokeStyle = isSel ? "#0f766e" : "#1f6feb";
+            ctx.strokeStyle = isSel ? "#1d4ed8" : "#64748b";
             ctx.lineWidth = line;
             ctx.beginPath();
             ctx.arc(p.x, p.y, dot * (isSel ? 1.05 : 0.75), 0, Math.PI * 2);
