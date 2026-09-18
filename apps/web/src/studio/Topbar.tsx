@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LengthUnit } from "../units";
-import type { StudioProduct, StudioScreen } from "./types";
+import type { StudioExportFormat, StudioProduct, StudioScreen } from "./types";
+import { BrandMark } from "./BrandMark";
 import { InsertWorkflowTabs } from "../products/inserts/InsertWorkflowTabs";
 import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
 
@@ -8,7 +9,14 @@ const PRODUCT_LABEL: Record<StudioProduct, string> = {
   baseplate: "Baseplate",
   inserts: "Cutout",
   box: "Bin",
+  labels: "Labels",
   collection: "Collection",
+};
+
+const EXPORT_FORMAT_LABEL: Record<StudioExportFormat, string> = {
+  stl: "STL",
+  step: "STEP",
+  png: "PNG",
 };
 
 function UndoIcon() {
@@ -99,8 +107,10 @@ type StudioTopbarProps = {
   canExport: boolean;
   showExport?: boolean;
   showHistory?: boolean;
-  onExport: (format: "stl" | "step") => void | Promise<void>;
+  onExport: (format: StudioExportFormat) => void | Promise<void>;
   insertWorkflow?: InsertWorkflowChrome;
+  showUnits?: boolean;
+  exportFormats?: StudioExportFormat[];
 };
 
 export function StudioTopbar({
@@ -117,6 +127,8 @@ export function StudioTopbar({
   showHistory = true,
   onExport,
   insertWorkflow,
+  showUnits = true,
+  exportFormats = ["stl", "step"],
 }: StudioTopbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
@@ -180,17 +192,26 @@ export function StudioTopbar({
     <header className={`topbar${isHome ? " is-home" : ""}`}>
       <div className="brand">
         {isHome ? (
-          <h1 className="brand-name">Gridfinity Studio</h1>
+          <div className="brand-lockup">
+            <BrandMark className="brand-mark" />
+            <h1 className="brand-name">Gridfinity Studio</h1>
+          </div>
         ) : (
           <button type="button" className="brand-home" onClick={onGoHome}>
-            <h1 className="brand-name">Gridfinity Studio</h1>
-            <p className="brand-product">{PRODUCT_LABEL[screen]}</p>
+            <span className="brand-lockup">
+              <BrandMark className="brand-mark" />
+              <span className="brand-copy">
+                <h1 className="brand-name">Gridfinity Studio</h1>
+                <p className="brand-product">{PRODUCT_LABEL[screen]}</p>
+              </span>
+            </span>
           </button>
         )}
       </div>
       {insertWorkflow ? <InsertWorkflowTabs {...insertWorkflow} /> : null}
       {isHome ? null : (
         <div className="topbar-actions">
+          {showUnits ? (
           <div className="unit-toggle" role="group" aria-label="Length units">
             <button
               type="button"
@@ -209,6 +230,7 @@ export function StudioTopbar({
               in
             </button>
           </div>
+          ) : null}
           {showHistory ? (
             <>
               <button
@@ -240,37 +262,40 @@ export function StudioTopbar({
             <button
               type="button"
               className="primary export-trigger"
-              aria-haspopup="menu"
-              aria-expanded={exportOpen}
+              aria-haspopup={exportFormats.length > 1 ? "menu" : undefined}
+              aria-expanded={exportFormats.length > 1 ? exportOpen : undefined}
               disabled={!canExport}
-              onClick={() => setExportOpen((open) => !open)}
+              onClick={() => {
+                if (exportFormats.length === 1) {
+                  void onExport(exportFormats[0]!);
+                  return;
+                }
+                setExportOpen((open) => !open);
+              }}
             >
               <ExportIcon />
-              Export
-              <span className="export-caret" aria-hidden="true" />
+              {exportFormats.length === 1 && exportFormats[0] === "png"
+                ? "Export PNG"
+                : "Export"}
+              {exportFormats.length > 1 ? (
+                <span className="export-caret" aria-hidden="true" />
+              ) : null}
             </button>
-            {exportOpen ? (
+            {exportOpen && exportFormats.length > 1 ? (
               <div className="export-dropdown" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setExportOpen(false);
-                    void onExport("stl");
-                  }}
-                >
-                  STL
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setExportOpen(false);
-                    void onExport("step");
-                  }}
-                >
-                  STEP
-                </button>
+                {exportFormats.map((format) => (
+                  <button
+                    key={format}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportOpen(false);
+                      void onExport(format);
+                    }}
+                  >
+                    {EXPORT_FORMAT_LABEL[format]}
+                  </button>
+                ))}
               </div>
             ) : null}
           </div>
