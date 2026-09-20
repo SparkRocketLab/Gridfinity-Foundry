@@ -33,6 +33,7 @@ import {
   type StandardLine,
   type UnitSystem,
 } from "@gridfinity-studio/labels";
+import { LABEL_PLATE_TEXT_MIN_MM } from "@gridfinity-studio/geometry";
 import { LengthField } from "../../studio/DraftNumericField";
 import { FieldToggle } from "../../studio/DockControls";
 import { triggerBrowserDownload } from "../../studio/ExportDialog";
@@ -827,7 +828,9 @@ export function LabelsWorkspace({
                 {settings.plateCompartmentsAlong > 1
                   ? ` · one of ${settings.plateCompartmentsAlong} compartments`
                   : ""}
-                {" · "}R{plateSize.cornerRadiusMm.toFixed(1)}
+                {" · "}R{plateSize.cornerRadiusMm.toFixed(1)}. Overpass letters ≥
+                {LABEL_PLATE_TEXT_MIN_MM} mm (same as cutout text) for a 0.4 mm
+                nozzle.
               </p>
             </>
           ) : (

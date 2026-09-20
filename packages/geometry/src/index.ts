@@ -26,10 +26,14 @@ export type { LipSides } from "./insert/lipSides.js";
 export { isOpenCascadeReady } from "./opencascade/runtime.js";
 export {
   LABEL_PLATE_EMBOSS_MM,
+  LABEL_PLATE_TEXT_MIN_MM,
   buildLabelPlateMesh,
   ensureLabelPlateFont,
+  layoutLabelPlateText,
 } from "./labels/buildLabelPlateMesh.js";
 export type {
   LabelPlateContent,
   LabelPlateQrMatrix,
+  LabelPlateTextLayout,
+  LabelPlateTextLine,
 } from "./labels/buildLabelPlateMesh.js";
