@@ -107,7 +107,7 @@ export function parseResistanceOhms(raw: string): number | null {
     return null;
   }
 
-  const euro = text.match(/^(\d*)([rkmMG])(\d+)$/);
+  const euro = text.match(/^(\d*)([rRkKmMG])(\d+)$/);
   if (euro) {
     const multiplier = prefixMultiplier(euro[2]);
     if (multiplier == null) {
@@ -121,7 +121,7 @@ export function parseResistanceOhms(raw: string): number | null {
     return value * multiplier;
   }
 
-  const standard = text.match(/^(\d+(?:\.\d+)?)([rkmMG])?$/);
+  const standard = text.match(/^(\d+(?:\.\d+)?)([rRkKmMG])?$/);
   if (!standard) {
     return null;
   }

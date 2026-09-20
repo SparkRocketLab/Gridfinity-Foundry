@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40">
+  <rect x="11.1" y="7.4" width="41.8" height="17.2" rx="1.5" fill="#111"/>
+  <rect x="19.5" y="8.5" width="25" height="15" fill="#fff"/>
+  <text x="32" y="36.5" text-anchor="middle" font-size="8" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif" fill="#111">2010</text>
+</svg>
