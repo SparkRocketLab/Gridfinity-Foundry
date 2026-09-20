@@ -2,11 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   FASTENER_STANDARDS,
   defaultPitchForSize,
+  defaultWattageForPackage,
   formatFastenerTitle,
   formatImperialLength,
+  formatResistance,
+  formatResistorSubtitle,
+  isResistorPackage,
   labelExportFilename,
   labelIsReady,
+  labelWidthForUnits,
+  labelWidthUnitsForMm,
+  packagesForMount,
+  parseResistanceOhms,
   pitchesForSize,
+  RESISTOR_PACKAGES,
   searchStandards,
   sizesForSeries,
   sizesForStandard,
@@ -16,7 +25,7 @@ import {
 import type { LabelDraft } from "./index.js";
 
 const settings = {
-  showStandard: true,
+  standardLine: "din" as const,
   showIcon: true,
   showQr: false,
   widthMm: 35,
@@ -55,6 +64,9 @@ describe("catalog", () => {
     expect(standardById("din-315")?.needsLength).toBe(false);
     expect(standardById("din-7997")?.series).toBe("wood");
     expect(standardById("iso-4762")?.catalog).toBe("din-iso");
+    expect(standardById("iso-4762")?.din).toBe("DIN 912");
+    expect(standardById("iso-4762")?.iso).toBe("ISO 4762");
+    expect(standardById("din-95")?.iso).toBeUndefined();
     expect(FASTENER_STANDARDS.length).toBeGreaterThan(120);
   });
 
@@ -197,6 +209,25 @@ describe("labelIsReady / composeLabelContent", () => {
     expect(content?.icon).toBe("socket");
   });
 
+  it("lets the subtitle be DIN, ISO, or the fastener name", () => {
+    expect(composeLabelContent(fastenerDraft())?.subtitle).toBe("DIN 912");
+    expect(
+      composeLabelContent(
+        fastenerDraft({ settings: { ...settings, standardLine: "iso" } }),
+      )?.subtitle,
+    ).toBe("ISO 4762");
+    expect(
+      composeLabelContent(
+        fastenerDraft({ settings: { ...settings, standardLine: "name" } }),
+      )?.subtitle,
+    ).toBe("Hexagon socket head cap screws");
+    expect(
+      composeLabelContent(
+        fastenerDraft({ settings: { ...settings, standardLine: "none" } }),
+      )?.subtitle,
+    ).toBeUndefined();
+  });
+
   it("composes a common deck screw with the type name as subtitle", () => {
     const content = composeLabelContent(
       fastenerDraft({
@@ -270,6 +301,9 @@ describe("labelIsReady / composeLabelContent", () => {
       title: "  ",
       note: "drawer",
       qr: "",
+      iconMode: "library",
+      libraryIcon: "package",
+      uploadIconDataUrl: "",
       settings,
     };
     expect(labelIsReady(empty)).toBe(false);
@@ -279,15 +313,184 @@ describe("labelIsReady / composeLabelContent", () => {
     expect(composeLabelContent(ready)?.icon).toBe("item");
   });
 
+  it("omits the item icon when showIcon is off", () => {
+    const content = composeLabelContent({
+      id: "item-2",
+      kind: "item",
+      title: "Resistors",
+      note: "",
+      qr: "",
+      iconMode: "library",
+      libraryIcon: "cpu",
+      uploadIconDataUrl: "",
+      settings: { ...settings, showIcon: false },
+    });
+    expect(content?.icon).toBeUndefined();
+  });
+
   it("hides standard and QR when those settings are off", () => {
     const content = composeLabelContent(
       fastenerDraft({
         qr: "https://example.com",
-        settings: { ...settings, showStandard: false, showQr: true },
+        settings: { ...settings, standardLine: "none", showQr: true },
       }),
     );
     expect(content?.subtitle).toBeUndefined();
     expect(content?.qr).toBe("https://example.com");
+  });
+});
+
+describe("label width grid units", () => {
+  it("maps 1–5 units onto ledge widths from the 35 mm baseline", () => {
+    expect(labelWidthForUnits(1)).toBe(35);
+    expect(labelWidthForUnits(2)).toBe(77);
+    expect(labelWidthForUnits(3)).toBe(119);
+    expect(labelWidthForUnits(4)).toBe(161);
+    expect(labelWidthForUnits(5)).toBe(203);
+  });
+
+  it("recognizes preset widths and rejects custom values", () => {
+    expect(labelWidthUnitsForMm(35)).toBe(1);
+    expect(labelWidthUnitsForMm(77)).toBe(2);
+    expect(labelWidthUnitsForMm(40)).toBeNull();
+  });
+});
+
+function resistorDraft(
+  patch: Partial<Extract<LabelDraft, { kind: "resistor" }>> = {},
+): LabelDraft {
+  return {
+    id: "resistor-1",
+    kind: "resistor",
+    mount: "smd",
+    package: "0603",
+    resistance: "10k",
+    tolerance: "1%",
+    wattage: "1/10W",
+    note: "",
+    qr: "",
+    settings,
+    ...patch,
+  };
+}
+
+describe("resistor catalog", () => {
+  it("lists through-hole and SMD packages without duplicates", () => {
+    expect(new Set(RESISTOR_PACKAGES).size).toBe(RESISTOR_PACKAGES.length);
+    expect(packagesForMount("through_hole")).toEqual(["axial"]);
+    expect(packagesForMount("smd")).toEqual([
+      "0201",
+      "0402",
+      "0603",
+      "0805",
+      "1206",
+      "1210",
+      "2010",
+      "2512",
+    ]);
+    expect(isResistorPackage("axial")).toBe(true);
+    expect(isResistorPackage("0603")).toBe(true);
+    expect(isResistorPackage("socket")).toBe(false);
+  });
+
+  it("suggests a typical wattage for each package", () => {
+    expect(defaultWattageForPackage("axial")).toBe("1/4W");
+    expect(defaultWattageForPackage("0603")).toBe("1/10W");
+    expect(defaultWattageForPackage("2512")).toBe("1W");
+  });
+});
+
+describe("parseResistanceOhms / formatResistance", () => {
+  it("parses common workshop notations into ohms", () => {
+    expect(parseResistanceOhms("10k")).toBe(10_000);
+    expect(parseResistanceOhms("4.7k")).toBe(4_700);
+    expect(parseResistanceOhms("4k7")).toBe(4_700);
+    expect(parseResistanceOhms("100R")).toBe(100);
+    expect(parseResistanceOhms("100")).toBe(100);
+    expect(parseResistanceOhms("1M")).toBe(1_000_000);
+    expect(parseResistanceOhms("2M2")).toBe(2_200_000);
+    expect(parseResistanceOhms("10Ω")).toBe(10);
+    expect(parseResistanceOhms("10 ohm")).toBe(10);
+    expect(parseResistanceOhms("0R1")).toBe(0.1);
+    expect(parseResistanceOhms("10m")).toBe(0.01);
+    expect(parseResistanceOhms("")).toBeNull();
+    expect(parseResistanceOhms("abc")).toBeNull();
+  });
+
+  it("formats resistance with SI prefixes", () => {
+    expect(formatResistance("10k")).toBe("10 kΩ");
+    expect(formatResistance("4k7")).toBe("4.7 kΩ");
+    expect(formatResistance("100")).toBe("100 Ω");
+    expect(formatResistance("1M")).toBe("1 MΩ");
+    expect(formatResistance("10m")).toBe("10 mΩ");
+    expect(formatResistance("")).toBe("");
+  });
+});
+
+describe("formatResistorSubtitle", () => {
+  it("joins package, wattage, and tolerance", () => {
+    expect(
+      formatResistorSubtitle({
+        package: "0603",
+        wattage: "1/10W",
+        tolerance: "1%",
+      }),
+    ).toBe("0603 · 1/10W · ±1%");
+    expect(
+      formatResistorSubtitle({
+        package: "axial",
+        wattage: "1/4W",
+        tolerance: "5%",
+      }),
+    ).toBe("Axial · 1/4W · ±5%");
+  });
+
+  it("omits blank wattage and tolerance", () => {
+    expect(
+      formatResistorSubtitle({
+        package: "0805",
+        wattage: "",
+        tolerance: "",
+      }),
+    ).toBe("0805");
+  });
+});
+
+describe("composeLabelContent for resistors", () => {
+  it("requires a parseable resistance", () => {
+    expect(labelIsReady(resistorDraft({ resistance: "" }))).toBe(false);
+    expect(labelIsReady(resistorDraft({ resistance: "nope" }))).toBe(false);
+    expect(labelIsReady(resistorDraft())).toBe(true);
+  });
+
+  it("uses resistance as the title and package details as the subtitle", () => {
+    const content = composeLabelContent(resistorDraft({ note: "MF" }));
+    expect(content?.title).toBe("10 kΩ");
+    expect(content?.subtitle).toBe("0603 · 1/10W · ±1%");
+    expect(content?.note).toBe("MF");
+    expect(content?.icon).toBe("0603");
+  });
+
+  it("uses the through-hole package icon for axial resistors", () => {
+    const content = composeLabelContent(
+      resistorDraft({
+        mount: "through_hole",
+        package: "axial",
+        resistance: "4.7k",
+        tolerance: "5%",
+        wattage: "1/4W",
+      }),
+    );
+    expect(content?.title).toBe("4.7 kΩ");
+    expect(content?.subtitle).toBe("Axial · 1/4W · ±5%");
+    expect(content?.icon).toBe("axial");
+  });
+
+  it("omits the resistor icon when showIcon is off", () => {
+    const content = composeLabelContent(
+      resistorDraft({ settings: { ...settings, showIcon: false } }),
+    );
+    expect(content?.icon).toBeUndefined();
   });
 });
 

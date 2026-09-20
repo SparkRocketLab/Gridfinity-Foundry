@@ -24,20 +24,27 @@ function cleanDinAlias(alias: string): string | undefined {
   return `DIN ${match[1]}`;
 }
 
-function dinFirstDesignation(designation: string, aliases: string[]): string {
+function extractDin(designation: string, aliases: string[]): string | undefined {
   if (/^DIN\s/i.test(designation)) {
     return designation;
   }
-  return aliases.map(cleanDinAlias).find((value): value is string => Boolean(value)) ?? designation;
+  return aliases.map(cleanDinAlias).find((value): value is string => Boolean(value));
+}
+
+function extractIso(designation: string, aliases: string[]): string | undefined {
+  if (/^ISO\s/i.test(designation)) {
+    return designation;
+  }
+  return aliases.find((alias) => /^ISO\s/i.test(alias));
+}
+
+function dinFirstDesignation(designation: string, aliases: string[]): string {
+  return extractDin(designation, aliases) ?? designation;
 }
 
 function dinFirstTitle(designation: string, aliases: string[]): string {
-  const din = /^DIN\s/i.test(designation)
-    ? designation
-    : aliases.map(cleanDinAlias).find((value): value is string => Boolean(value));
-  const iso = /^ISO\s/i.test(designation)
-    ? designation
-    : aliases.find((alias) => /^ISO\s/i.test(alias));
+  const din = extractDin(designation, aliases);
+  const iso = extractIso(designation, aliases);
   if (din && iso && din !== iso) {
     return `${din} / ${iso}`;
   }
@@ -67,6 +74,8 @@ function std(
     id,
     designation: common ? designation : dinFirstDesignation(designation, aliases),
     title: common ? designation : dinFirstTitle(designation, aliases),
+    din: common ? undefined : extractDin(designation, aliases),
+    iso: common ? undefined : extractIso(designation, aliases),
     description,
     kind,
     series: extra.series ?? "metric",
