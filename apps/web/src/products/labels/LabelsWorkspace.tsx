@@ -2,29 +2,42 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_LABEL_WIDTH_MM,
   LABEL_HEIGHTS_MM,
+  LABEL_WIDTH_UNITS,
   MAX_LABEL_WIDTH_MM,
   MIN_LABEL_WIDTH_MM,
   composeLabelContent,
+  coerceStandardLine,
+  defaultItemIconFields,
   defaultLabelSettings,
   defaultPitchForSize,
+  defaultResistorFields,
   labelExportFilename,
   labelIsReady,
+  labelWidthForUnits,
+  labelWidthUnitsForMm,
   pitchesForStandard,
   sizesForStandard,
   standardById,
   type FastenerDraft,
   type ItemDraft,
+  type LabelContent,
   type LabelDraft,
   type LabelHeightMm,
   type LabelSettings,
+  type LabelWidthUnits,
+  type ResistorDraft,
+  type StandardLine,
   type UnitSystem,
 } from "@gridfinity-studio/labels";
 import { LengthField } from "../../studio/DraftNumericField";
 import { FieldToggle } from "../../studio/DockControls";
 import { triggerBrowserDownload } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
+import { ItemIconPicker } from "./ItemIconPicker";
 import { LabelPreview } from "./LabelPreview";
+import { ResistorFields } from "./ResistorFields";
 import { StandardPicker } from "./StandardPicker";
+import { itemIconHref } from "./itemIcons";
 import { shouldAddLabelOnReturn } from "./labelsHotkeys";
 import { labelsToPngBlob } from "./labelRender";
 
@@ -57,8 +70,35 @@ function emptyItem(settings: LabelSettings = defaultLabelSettings()): ItemDraft 
     title: "",
     note: "",
     qr: "",
+    ...defaultItemIconFields(),
     settings,
   };
+}
+
+function emptyResistor(
+  settings: LabelSettings = defaultLabelSettings(),
+): ResistorDraft {
+  return {
+    id: newId(),
+    kind: "resistor",
+    ...defaultResistorFields("smd"),
+    note: "",
+    qr: "",
+    settings,
+  };
+}
+
+function blankDraft(
+  kind: LabelDraft["kind"],
+  settings: LabelSettings,
+): LabelDraft {
+  if (kind === "fastener") {
+    return emptyFastener(settings);
+  }
+  if (kind === "resistor") {
+    return emptyResistor(settings);
+  }
+  return emptyItem(settings);
 }
 
 function cloneDraft(draft: LabelDraft): LabelDraft {
@@ -66,6 +106,17 @@ function cloneDraft(draft: LabelDraft): LabelDraft {
     ...draft,
     id: newId(),
     settings: { ...draft.settings },
+  };
+}
+
+function composeViewContent(draft: LabelDraft): LabelContent | null {
+  const content = composeLabelContent(draft);
+  if (!content || draft.kind !== "item" || !content.icon) {
+    return content;
+  }
+  return {
+    ...content,
+    iconHref: itemIconHref(draft),
   };
 }
 
@@ -99,6 +150,7 @@ export function LabelsWorkspace({
   const [batch, setBatch] = useState<LabelDraft[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const editingExisting = Boolean(focusedId);
+  const [forceCustomWidth, setForceCustomWidth] = useState(false);
   const [past, setPast] = useState<Array<{ draft: LabelDraft; batch: LabelDraft[] }>>(
     [],
   );
@@ -130,12 +182,14 @@ export function LabelsWorkspace({
   const focusBatchItem = (entry: LabelDraft) => {
     setFocusedId(entry.id);
     setDraft(entry);
+    setForceCustomWidth(labelWidthUnitsForMm(entry.settings.widthMm) === null);
   };
 
   const startNewLabel = (from: LabelDraft = draft) => {
     snapshot();
     setFocusedId(null);
     setDraft(cloneDraft(from));
+    setForceCustomWidth(labelWidthUnitsForMm(from.settings.widthMm) === null);
   };
 
   const addToBatch = () => {
@@ -171,9 +225,9 @@ export function LabelsWorkspace({
     }
   };
 
-  const content = useMemo(() => composeLabelContent(draft), [draft]);
+  const content = useMemo(() => composeViewContent(draft), [draft]);
   const batchContents = useMemo(
-    () => batch.map(composeLabelContent).filter((row) => row !== null),
+    () => batch.map(composeViewContent).filter((row) => row !== null),
     [batch],
   );
   const ready = labelIsReady(draft);
@@ -282,16 +336,23 @@ export function LabelsWorkspace({
   ]);
 
   const settings = draft.settings;
+  const widthUnits = labelWidthUnitsForMm(settings.widthMm);
+  const customWidthSelected = forceCustomWidth || widthUnits === null;
 
   const patchSettings = (patch: Partial<LabelSettings>) => {
     updateDraft({ ...draft, settings: { ...settings, ...patch } });
   };
 
-  const switchKind = (kind: "fastener" | "item") => {
+  const setWidthUnits = (units: LabelWidthUnits) => {
+    setForceCustomWidth(false);
+    patchSettings({ widthMm: labelWidthForUnits(units) });
+  };
+
+  const switchKind = (kind: LabelDraft["kind"]) => {
     if (draft.kind === kind) {
       return;
     }
-    const blank = kind === "fastener" ? emptyFastener(settings) : emptyItem(settings);
+    const blank = blankDraft(kind, settings);
     updateDraft({ ...blank, id: draft.id });
   };
 
@@ -350,21 +411,19 @@ export function LabelsWorkspace({
 
         <section>
           <div className="label-section-head">
-            <h2>Product</h2>
+            <h2>Item</h2>
             <button
               type="button"
               className="toolbar-btn label-clear"
               onClick={() => {
-                const blank =
-                  draft.kind === "item" ? emptyItem(settings) : emptyFastener(settings);
-                updateDraft({ ...blank, id: draft.id });
+                updateDraft({ ...blankDraft(draft.kind, settings), id: draft.id });
               }}
             >
               Clear
             </button>
           </div>
-          <span className="field-label">Product type</span>
-          <div className="mode-switch" role="radiogroup" aria-label="Product type">
+          <span className="field-label">Item type</span>
+          <div className="mode-switch" role="radiogroup" aria-label="Item type">
             <button
               type="button"
               role="radio"
@@ -377,11 +436,20 @@ export function LabelsWorkspace({
             <button
               type="button"
               role="radio"
+              aria-checked={draft.kind === "resistor"}
+              className={draft.kind === "resistor" ? "active" : undefined}
+              onClick={() => switchKind("resistor")}
+            >
+              Resistor
+            </button>
+            <button
+              type="button"
+              role="radio"
               aria-checked={draft.kind === "item"}
               className={draft.kind === "item" ? "active" : undefined}
               onClick={() => switchKind("item")}
             >
-              General item
+              General
             </button>
           </div>
 
@@ -421,6 +489,15 @@ export function LabelsWorkspace({
                       size: "",
                       pitch: "",
                       length: next?.needsLength ? draft.length : "",
+                      settings: next
+                        ? {
+                            ...draft.settings,
+                            standardLine: coerceStandardLine(
+                              next,
+                              draft.settings.standardLine,
+                            ),
+                          }
+                        : draft.settings,
                     });
                   }}
                 />
@@ -497,6 +574,11 @@ export function LabelsWorkspace({
                 </label>
               ) : null}
             </>
+          ) : draft.kind === "resistor" ? (
+            <ResistorFields
+              draft={draft}
+              onChange={(next, record) => applyDraft(next, record)}
+            />
           ) : (
             <>
               <label className="field">
@@ -504,7 +586,7 @@ export function LabelsWorkspace({
                 <input
                   value={draft.title}
                   autoComplete="off"
-                  placeholder="Resistors, SD cards..."
+                  placeholder="SD cards, inserts..."
                   onChange={(event) =>
                     applyDraft({ ...draft, title: event.target.value }, false)
                   }
@@ -523,49 +605,117 @@ export function LabelsWorkspace({
               </label>
             </>
           )}
-          <label className="field">
-            <span>QR code</span>
-            <input
-              value={draft.qr}
-              autoComplete="off"
-              disabled={!settings.showQr}
-              placeholder="Text or URL for QR code"
-              onChange={(event) =>
-                applyDraft({ ...draft, qr: event.target.value }, false)
-              }
-            />
-          </label>
         </section>
 
         <section>
           <h2>Label settings</h2>
           {draft.kind === "fastener" ? (
-            <FieldToggle
-              checked={settings.showStandard}
-              label="Standard name"
-              onChange={(checked) => patchSettings({ showStandard: checked })}
-            />
+            <>
+              <span className="field-label">Standard on label</span>
+              <div className="mode-switch" role="radiogroup" aria-label="Standard on label">
+                {(
+                  [
+                    ["din", "DIN"],
+                    ["iso", "ISO"],
+                    ["name", "Name"],
+                    ["none", "Off"],
+                  ] as Array<[StandardLine, string]>
+                ).map(([line, label]) => {
+                  const available =
+                    line === "none" ||
+                    line === "name" ||
+                    !standard ||
+                    (line === "din" ? Boolean(standard.din) : Boolean(standard.iso));
+                  return (
+                    <button
+                      key={line}
+                      type="button"
+                      role="radio"
+                      aria-checked={settings.standardLine === line}
+                      disabled={!available}
+                      className={settings.standardLine === line ? "active" : undefined}
+                      onClick={() => patchSettings({ standardLine: line })}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           ) : null}
           <FieldToggle
             checked={settings.showIcon}
-            label={draft.kind === "fastener" ? "Hardware icon" : "Item icon"}
+            label={
+              draft.kind === "fastener"
+                ? "Hardware icon"
+                : draft.kind === "resistor"
+                  ? "Resistor icon"
+                  : "Item icon"
+            }
             onChange={(checked) => patchSettings({ showIcon: checked })}
           />
+          {draft.kind === "item" && settings.showIcon ? (
+            <ItemIconPicker
+              draft={draft}
+              onChange={(patch) => applyDraft({ ...draft, ...patch }, false)}
+            />
+          ) : null}
           <FieldToggle
             checked={settings.showQr}
             label="QR code"
             onChange={(checked) => patchSettings({ showQr: checked })}
           />
-          <label className="field">
-            <span>Label width</span>
-            <LengthField
-              valueMm={settings.widthMm}
-              minMm={MIN_LABEL_WIDTH_MM}
-              maxMm={MAX_LABEL_WIDTH_MM}
-              unit={lengthUnit}
-              onCommitMm={(widthMm) => patchSettings({ widthMm })}
-            />
-          </label>
+          {settings.showQr ? (
+            <label className="field">
+              <span>QR text</span>
+              <input
+                value={draft.qr}
+                autoComplete="off"
+                placeholder="Text or URL for QR code"
+                onChange={(event) =>
+                  applyDraft({ ...draft, qr: event.target.value }, false)
+                }
+              />
+            </label>
+          ) : null}
+          <span className="field-label">Label width</span>
+          <div className="mode-switch" role="radiogroup" aria-label="Label width">
+            {LABEL_WIDTH_UNITS.map((units) => (
+              <button
+                key={units}
+                type="button"
+                role="radio"
+                aria-checked={!customWidthSelected && widthUnits === units}
+                className={
+                  !customWidthSelected && widthUnits === units ? "active" : undefined
+                }
+                onClick={() => setWidthUnits(units)}
+              >
+                {units}u
+              </button>
+            ))}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={customWidthSelected}
+              className={customWidthSelected ? "active" : undefined}
+              onClick={() => setForceCustomWidth(true)}
+            >
+              Custom
+            </button>
+          </div>
+          {customWidthSelected ? (
+            <label className="field">
+              <span>Custom width</span>
+              <LengthField
+                valueMm={settings.widthMm}
+                minMm={MIN_LABEL_WIDTH_MM}
+                maxMm={MAX_LABEL_WIDTH_MM}
+                unit={lengthUnit}
+                onCommitMm={(widthMm) => patchSettings({ widthMm })}
+              />
+            </label>
+          ) : null}
           <span className="field-label">Label height</span>
           <div className="mode-switch" role="radiogroup" aria-label="Label height">
             {LABEL_HEIGHTS_MM.map((heightMm) => (
@@ -582,8 +732,9 @@ export function LabelsWorkspace({
             ))}
           </div>
           <p className="field-hint">
-            Default {DEFAULT_LABEL_WIDTH_MM}×12 mm fits a 1-unit Gridfinity label
-            ledge and 12 mm tape.
+            {customWidthSelected
+              ? `Enter ${MIN_LABEL_WIDTH_MM}–${MAX_LABEL_WIDTH_MM} mm. 1u is ${DEFAULT_LABEL_WIDTH_MM} mm on a Gridfinity label ledge.`
+              : `${widthUnits}u = ${settings.widthMm} mm (1u = ${DEFAULT_LABEL_WIDTH_MM} mm ledge). Height matches 9 mm or 12 mm tape.`}
           </p>
         </section>
       </aside>

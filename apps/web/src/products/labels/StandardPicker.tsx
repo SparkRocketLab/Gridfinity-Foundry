@@ -50,7 +50,11 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
           setOpen((current) => !current);
         }}
       >
-        {selected ? selected.title : "Select standard or type..."}
+        {selected
+          ? selected.catalog === "common"
+            ? selected.title
+            : selected.description
+          : "Select standard or type..."}
       </button>
       {open ? (
         <div className="label-picker-menu">
@@ -75,8 +79,12 @@ export function StandardPicker({ value, onChange }: StandardPickerProps) {
                   }}
                 >
                   <span className="label-picker-copy">
-                    <strong>{row.title}</strong>
-                    <em>{row.description}</em>
+                    <strong>
+                      {row.catalog === "common" ? row.title : row.description}
+                    </strong>
+                    <em>
+                      {row.catalog === "common" ? row.description : row.title}
+                    </em>
                   </span>
                   <HardwareGlyph kind={row.kind} standardId={row.id} />
                 </button>
