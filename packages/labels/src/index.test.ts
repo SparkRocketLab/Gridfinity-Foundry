@@ -105,6 +105,35 @@ describe("searchStandards", () => {
     expect(typo.some((row) => /cross/i.test(row.description))).toBe(true);
   });
 
+  it("ranks socket / button / flat head cap-screw acronyms and phrases", () => {
+    expect(searchStandards("SHCS")[0]?.id).toBe("iso-4762");
+    expect(searchStandards("Socket Head Cap Screw")[0]?.id).toBe("iso-4762");
+    expect(searchStandards("Allen bolt")[0]?.id).toBe("iso-4762");
+
+    expect(searchStandards("BHCS")[0]?.kind).toBe("button");
+    expect(searchStandards("button head")[0]?.kind).toBe("button");
+
+    const fhcs = searchStandards("FHCS")[0];
+    expect(fhcs?.id === "iso-10642" || fhcs?.id === "din-7991").toBe(true);
+
+    expect(searchStandards("LHCS")[0]?.id).toBe("din-7984");
+    expect(searchStandards("shoulder bolt")[0]?.id).toBe("iso-7379");
+  });
+
+  it("ranks hex-head, set-screw, and washer slang ahead of loose screw matches", () => {
+    const hhcs = searchStandards("HHCS")[0];
+    expect(hhcs?.kind === "hex_bolt" || hhcs?.kind === "hex_screw").toBe(true);
+
+    expect(searchStandards("set screw")[0]?.kind).toBe("set");
+    expect(searchStandards("grub screw")[0]?.kind).toBe("set");
+    expect(searchStandards("SSS")[0]?.kind).toBe("set");
+
+    expect(searchStandards("fender washer")[0]?.id).toMatch(/9021|iso-7093/);
+    expect(searchStandards("coach bolt")[0]?.kind).toBe("carriage");
+    expect(searchStandards("nylock")[0]?.id).toMatch(/7040|din-985|iso-7040/);
+    expect(searchStandards("rivnut")[0]?.id).toBe("common-rivet-nut");
+  });
+
   it("searches DIN/ISO and common types in one list", () => {
     expect(searchStandards("deck").some((row) => row.id === "common-deck-tx")).toBe(true);
     expect(searchStandards("tapcon").some((row) => row.id === "common-concrete")).toBe(true);
@@ -442,7 +471,7 @@ describe("formatResistorSubtitle", () => {
         wattage: "1/4W",
         tolerance: "5%",
       }),
-    ).toBe("Axial · 1/4W · ±5%");
+    ).toBe("1/4W · ±5%");
   });
 
   it("omits blank wattage and tolerance", () => {
@@ -482,7 +511,7 @@ describe("composeLabelContent for resistors", () => {
       }),
     );
     expect(content?.title).toBe("4.7 kΩ");
-    expect(content?.subtitle).toBe("Axial · 1/4W · ±5%");
+    expect(content?.subtitle).toBe("1/4W · ±5%");
     expect(content?.icon).toBe("axial");
   });
 
