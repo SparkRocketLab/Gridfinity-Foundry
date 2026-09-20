@@ -176,7 +176,7 @@ export function formatResistorSubtitle(input: {
   tolerance: string;
 }): string {
   const parts: string[] = [];
-  if (input.package) {
+  if (input.package && input.package !== "axial") {
     parts.push(resistorPackageLabel(input.package));
   }
   const wattage = input.wattage.trim();
