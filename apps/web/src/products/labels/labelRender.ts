@@ -25,6 +25,7 @@ export type LabelBoxes = {
   qr?: { x: number; y: number; size: number };
   title: { x: number; y: number; width: number; size: number };
   detail?: { x: number; y: number; width: number; size: number };
+  note?: { x: number; y: number; width: number; size: number };
 };
 
 /** Approximate Source Sans 3 advance width in millimetres. */
@@ -184,22 +185,44 @@ export function labelBoxes(content: LabelContent): LabelBoxes {
     ? { x: widthMm - pad - markSize, y: pad, size: markSize }
     : undefined;
   const textRight = qr ? qr.x - pad * 0.6 : widthMm - pad;
-  const hasDetail = Boolean(content.subtitle || content.note);
-  const preferredTitle = content.icon
-    ? heightMm * 0.36
-    : hasDetail
-      ? heightMm * 0.42
-      : heightMm * 0.5;
-  const maxTitle = content.icon
-    ? heightMm * 0.36
-    : hasDetail
-      ? heightMm * 0.5
-      : heightMm * 0.62;
-  const desiredDetail = heightMm * 0.2;
+  const subtitle = content.subtitle?.trim() ?? "";
+  const note = content.note?.trim() ?? "";
+  const extraCount = (subtitle ? 1 : 0) + (note ? 1 : 0);
+  const fillHeight = extraCount === 1;
+  const available = heightMm - pad * 2;
+  const lineGap = Math.max(0.55, heightMm * 0.07);
+  const cap = 0.75;
   const hardMinTitle = heightMm * 0.16;
-  const hardMinDetail = heightMm * 0.1;
-  const detail = hasDetail ? detailLine(content) : "";
+  const hardMinExtra = heightMm * 0.1;
   const safety = 0.15;
+
+  let maxTitle: number;
+  let maxExtra: number;
+  if (extraCount === 0) {
+    maxTitle = content.icon ? heightMm * 0.36 : heightMm * 0.62;
+    maxExtra = heightMm * 0.2;
+  } else if (fillHeight) {
+    const budget = Math.max(hardMinTitle + hardMinExtra, (available - lineGap) / cap);
+    maxTitle = budget * 0.62;
+    maxExtra = budget * 0.38;
+  } else {
+    const budget = Math.max(
+      hardMinTitle + hardMinExtra * 2,
+      (available - lineGap * 2) / cap,
+    );
+    maxTitle = budget * 0.46;
+    maxExtra = budget * 0.27;
+  }
+  const preferredTitle = extraCount === 0
+    ? content.icon
+      ? heightMm * 0.36
+      : heightMm * 0.5
+    : fillHeight
+      ? maxTitle * 0.92
+      : maxTitle * 0.9;
+  const desiredExtra = fillHeight
+    ? maxExtra
+    : Math.min(maxExtra, heightMm * 0.2);
 
   const iconCeil = content.icon
     ? content.icon === "item"
@@ -208,8 +231,8 @@ export function labelBoxes(content: LabelContent): LabelBoxes {
     : 0;
   const iconFloor = content.icon
     ? content.icon === "item"
-      ? markSize * 0.75
-      : Math.max(markSize * 1.0, widthMm * 0.3)
+      ? markSize * 0.4
+      : Math.max(3.2, markSize * 0.42)
     : 0;
 
   const columnFor = (iconWidth: number) => {
@@ -222,45 +245,67 @@ export function labelBoxes(content: LabelContent): LabelBoxes {
   const targetWidth = () => Math.max(2, column.width - safety);
 
   if (content.icon) {
-    const neededPreferred =
-      textWidthMm(content.title, preferredTitle, true) + safety;
-    const iconForPreferred = textRight - pad - iconGap - neededPreferred;
-    iconWidth = Math.min(iconCeil, Math.max(iconFloor, iconForPreferred));
+    const needed = Math.max(
+      textWidthMm(content.title, maxTitle, true) + safety,
+      subtitle ? textWidthMm(subtitle, desiredExtra, false) + safety : 0,
+      note ? textWidthMm(note, desiredExtra, false) + safety : 0,
+    );
+    const iconForText = textRight - pad - iconGap - needed;
+    iconWidth = Math.min(iconCeil, Math.max(iconFloor, iconForText));
     column = columnFor(iconWidth);
   }
 
-  let titleSize = fillFontSize(
-    content.title,
-    targetWidth(),
-    maxTitle,
-    hardMinTitle,
-    true,
-  );
-  if (content.icon && titleSize <= hardMinTitle + 0.01 && iconWidth > iconFloor) {
+  const sizeTitle = () =>
+    fillFontSize(content.title, targetWidth(), maxTitle, hardMinTitle, true);
+
+  let titleSize = sizeTitle();
+  if (content.icon && iconWidth > iconFloor) {
     const overflow = textWidthMm(content.title, titleSize, true) - targetWidth();
     if (overflow > 0.05) {
       iconWidth = Math.max(iconFloor, iconWidth - overflow);
       column = columnFor(iconWidth);
-      titleSize = fillFontSize(
-        content.title,
-        targetWidth(),
-        maxTitle,
-        hardMinTitle,
-        true,
-      );
+      titleSize = sizeTitle();
     }
   }
 
-  const detailSize = hasDetail
-    ? fitFontSize(detail, targetWidth(), desiredDetail, hardMinDetail, false)
-    : desiredDetail;
+  const extraSizeFor = (text: string) =>
+    text
+      ? fillHeight
+        ? fillFontSize(text, targetWidth(), maxExtra, hardMinExtra, false)
+        : fitFontSize(text, targetWidth(), desiredExtra, hardMinExtra, false)
+      : maxExtra;
 
-  const titleY = hasDetail
-    ? pad + titleSize * 0.95
-    : heightMm / 2 + titleSize * 0.35;
+  let detailSize = extraSizeFor(subtitle);
+  let noteSize = extraSizeFor(note);
+  if (content.icon && iconWidth > iconFloor) {
+    const extraOverflow = Math.max(
+      subtitle ? textWidthMm(subtitle, detailSize, false) - targetWidth() : 0,
+      note ? textWidthMm(note, noteSize, false) - targetWidth() : 0,
+    );
+    if (extraOverflow > 0.05) {
+      iconWidth = Math.max(iconFloor, iconWidth - extraOverflow);
+      column = columnFor(iconWidth);
+      titleSize = sizeTitle();
+      detailSize = extraSizeFor(subtitle);
+      noteSize = extraSizeFor(note);
+    }
+  }
+
+  const titleY =
+    extraCount === 0
+      ? heightMm / 2 + titleSize * 0.35
+      : pad + titleSize * cap;
+  const bottomY = (size: number) => heightMm - pad + size * 0.12;
   const icon = content.icon
     ? { x: pad, y: pad, width: iconWidth, height: markSize }
     : undefined;
+
+  const detailY = subtitle
+    ? note
+      ? (titleY + bottomY(noteSize)) / 2
+      : bottomY(detailSize)
+    : undefined;
+  const noteY = note ? bottomY(noteSize) : undefined;
 
   return {
     widthMm,
@@ -269,19 +314,31 @@ export function labelBoxes(content: LabelContent): LabelBoxes {
     icon,
     qr,
     title: { x: column.x, y: titleY, width: column.width, size: titleSize },
-    detail: hasDetail
+    detail: subtitle
       ? {
           x: column.x,
-          y: Math.min(titleY + detailSize * 1.25, heightMm - pad * 0.35),
+          y: detailY!,
           width: column.width,
           size: detailSize,
+        }
+      : undefined,
+    note: note
+      ? {
+          x: column.x,
+          y: noteY!,
+          width: column.width,
+          size: noteSize,
         }
       : undefined,
   };
 }
 
 export function detailLine(content: LabelContent): string {
-  return [content.subtitle, content.note].filter(Boolean).join("  ·  ");
+  return content.subtitle?.trim() ?? "";
+}
+
+export function noteLine(content: LabelContent): string {
+  return content.note?.trim() ?? "";
 }
 
 function fillTextFitted(
@@ -378,6 +435,17 @@ export async function rasterizeLabel(
       boxes.detail.x * scale,
       boxes.detail.y * scale,
       boxes.detail.width * scale,
+    );
+  }
+
+  if (boxes.note) {
+    ctx.font = `500 ${boxes.note.size * scale}px "Source Sans 3", "Segoe UI", sans-serif`;
+    ctx.fillStyle = "#222222";
+    ctx.fillText(
+      noteLine(content),
+      boxes.note.x * scale,
+      boxes.note.y * scale,
+      boxes.note.width * scale,
     );
   }
 

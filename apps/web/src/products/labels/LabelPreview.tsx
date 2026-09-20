@@ -1,7 +1,7 @@
 import { useId, useMemo } from "react";
 import type { LabelContent } from "@gridfinity-studio/labels";
 import { hardwareImageUrl } from "./HardwareIcons";
-import { detailLine, labelBoxes, qrMatrixFor } from "./labelRender";
+import { detailLine, labelBoxes, noteLine, qrMatrixFor } from "./labelRender";
 
 type LabelPreviewProps = {
   content: LabelContent | null;
@@ -26,7 +26,7 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
             viewBox={`0 0 ${content.widthMm} ${content.heightMm}`}
             overflow="hidden"
             role="img"
-            aria-label={`${content.title}${content.subtitle ? `, ${content.subtitle}` : ""}`}
+            aria-label={`${content.title}${content.subtitle ? `, ${content.subtitle}` : ""}${content.note ? `, ${content.note}` : ""}`}
           >
             <defs>
               <clipPath id={clipId}>
@@ -90,6 +90,18 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
                   fill="#333"
                 >
                   {detailLine(content)}
+                </text>
+              ) : null}
+              {boxes.note ? (
+                <text
+                  x={boxes.note.x}
+                  y={boxes.note.y}
+                  fontSize={boxes.note.size}
+                  fontWeight={500}
+                  fontFamily='Source Sans 3, "Segoe UI", sans-serif'
+                  fill="#333"
+                >
+                  {noteLine(content)}
                 </text>
               ) : null}
             </g>

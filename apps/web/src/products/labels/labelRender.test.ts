@@ -32,20 +32,18 @@ describe("labelBoxes", () => {
       boxes.title.width + 0.15,
     );
     expect(boxes.title.size).toBeGreaterThan(3.5);
-    expect(boxes.title.size).toBeLessThanOrEqual(12 * 0.38 + 0.05);
   });
 
   it("keeps a short socket title from crowding out the hardware icon", () => {
     const boxes = labelBoxes({
-      title: "M3 × 20mm",
+      title: "M3",
       subtitle: "DIN 912",
       icon: "socket",
       widthMm: 35,
       heightMm: 12,
     });
     expect(boxes.title.size).toBeGreaterThan(4);
-    expect(boxes.title.size).toBeLessThanOrEqual(12 * 0.38 + 0.05);
-    expect(boxes.icon!.width).toBeGreaterThanOrEqual(10);
+    expect(boxes.icon!.width).toBeGreaterThan(8);
   });
 
   it("uses leftover width so a tapping title still fills the label", () => {
@@ -60,5 +58,65 @@ describe("labelBoxes", () => {
     const usedRight = boxes.title.x + textWidthMm(title, boxes.title.size, true);
     expect(usedRight).toBeGreaterThan(35 - boxes.pad - 0.8);
     expect(usedRight).toBeLessThanOrEqual(35 - boxes.pad + 0.25);
+  });
+
+  it("puts the note on a line below the subtitle", () => {
+    const boxes = labelBoxes({
+      title: "4.7 kΩ",
+      subtitle: "1/4W · ±5%",
+      note: "Metal film",
+      icon: "axial",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    expect(boxes.detail).toBeDefined();
+    expect(boxes.note).toBeDefined();
+    expect(boxes.note!.y).toBeGreaterThan(boxes.detail!.y);
+    expect(boxes.note!.x).toBe(boxes.title.x);
+  });
+
+  it("enlarges title and subtitle to fill the label height when there is no note", () => {
+    const twoLine = labelBoxes({
+      title: "4.7 kΩ",
+      subtitle: "1/4W · ±5%",
+      icon: "axial",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    const threeLine = labelBoxes({
+      title: "4.7 kΩ",
+      subtitle: "1/4W · ±5%",
+      note: "Metal film",
+      icon: "axial",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    expect(twoLine.note).toBeUndefined();
+    expect(twoLine.title.size).toBeGreaterThan(threeLine.title.size);
+    expect(twoLine.detail!.size).toBeGreaterThan(threeLine.detail!.size);
+    expect(twoLine.detail!.y).toBeGreaterThan(twoLine.title.y);
+    expect(twoLine.detail!.y).toBeGreaterThan(12 * 0.7);
+  });
+
+  it("scales the icon back before shrinking type that overflows the column", () => {
+    const short = labelBoxes({
+      title: "10 kΩ",
+      subtitle: "1%",
+      icon: "0603",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    const long = labelBoxes({
+      title: "10 kΩ",
+      subtitle: "0603 · 1/10W · ±0.1%",
+      icon: "0603",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    expect(long.icon!.width).toBeLessThan(short.icon!.width);
+    expect(long.detail!.size).toBeGreaterThanOrEqual(short.detail!.size - 0.05);
+    expect(textWidthMm("0603 · 1/10W · ±0.1%", long.detail!.size)).toBeLessThanOrEqual(
+      long.detail!.width + 0.15,
+    );
   });
 });
