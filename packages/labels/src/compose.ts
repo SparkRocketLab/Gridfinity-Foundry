@@ -1,5 +1,6 @@
 import { standardById } from "./catalog.js";
 import { formatFastenerTitle } from "./format.js";
+import { labelFaceSizeMm } from "./plateSize.js";
 import { formatResistance, formatResistorSubtitle } from "./resistors.js";
 import type {
   FastenerStandard,
@@ -7,6 +8,20 @@ import type {
   LabelDraft,
   StandardLine,
 } from "./types.js";
+
+function faceFromDraft(draft: LabelDraft): Pick<
+  LabelContent,
+  "widthMm" | "heightMm" | "media" | "cornerRadiusMm" | "thicknessMm"
+> {
+  const face = labelFaceSizeMm(draft.settings);
+  return {
+    widthMm: face.widthMm,
+    heightMm: face.heightMm,
+    media: draft.settings.media,
+    cornerRadiusMm: face.cornerRadiusMm,
+    thicknessMm: face.thicknessMm,
+  };
+}
 
 export function labelIsReady(draft: LabelDraft): boolean {
   return composeLabelContent(draft) !== null;
@@ -49,13 +64,13 @@ export function composeLabelContent(draft: LabelDraft): LabelContent | null {
     }
     const note = draft.note.trim();
     const qr = draft.settings.showQr ? draft.qr.trim() : "";
+    const plate = draft.settings.media === "plate";
     return {
       title,
       note: note || undefined,
-      icon: draft.settings.showIcon ? "item" : undefined,
+      icon: !plate && draft.settings.showIcon ? "item" : undefined,
       qr: qr || undefined,
-      widthMm: draft.settings.widthMm,
-      heightMm: draft.settings.heightMm,
+      ...faceFromDraft(draft),
     };
   }
 
@@ -71,14 +86,14 @@ export function composeLabelContent(draft: LabelDraft): LabelContent | null {
       wattage: draft.wattage,
       tolerance: draft.tolerance,
     });
+    const plate = draft.settings.media === "plate";
     return {
       title,
       subtitle: subtitle || undefined,
       note: note || undefined,
-      icon: draft.settings.showIcon ? draft.package : undefined,
+      icon: !plate && draft.settings.showIcon ? draft.package : undefined,
       qr: qr || undefined,
-      widthMm: draft.settings.widthMm,
-      heightMm: draft.settings.heightMm,
+      ...faceFromDraft(draft),
     };
   }
 
@@ -104,14 +119,14 @@ export function composeLabelContent(draft: LabelDraft): LabelContent | null {
   }
   const note = draft.note.trim();
   const qr = draft.settings.showQr ? draft.qr.trim() : "";
+  const plate = draft.settings.media === "plate";
   return {
     title,
     subtitle: standardSubtitle(standard, draft.settings.standardLine),
     note: note || undefined,
-    icon: draft.settings.showIcon ? standard.kind : undefined,
+    icon: !plate && draft.settings.showIcon ? standard.kind : undefined,
     standardId: standard.id,
     qr: qr || undefined,
-    widthMm: draft.settings.widthMm,
-    heightMm: draft.settings.heightMm,
+    ...faceFromDraft(draft),
   };
 }

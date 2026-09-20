@@ -10,19 +10,29 @@ type LabelPreviewProps = {
 
 export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
   const clipId = `label-text-${useId().replace(/:/g, "")}`;
+  const isPlate = content?.media === "plate";
   const boxes = content ? labelBoxes(content) : null;
   const qr = useMemo(
     () => (content?.qr ? qrMatrixFor(content.qr) : null),
     [content?.qr],
   );
   const cell = boxes?.qr && qr ? boxes.qr.size / qr.size : 0;
+  const radius = content?.cornerRadiusMm ?? 0;
 
   return (
-    <div className={compact ? "label-stage is-compact" : "label-stage"}>
+    <div
+      className={
+        compact
+          ? `label-stage is-compact${isPlate ? " is-plate" : ""}`
+          : `label-stage${isPlate ? " is-plate" : ""}`
+      }
+    >
       {content && boxes ? (
         <div className="label-stage-card">
           <svg
-            className="label-preview-svg"
+            className={
+              isPlate ? "label-preview-svg is-plate" : "label-preview-svg"
+            }
             viewBox={`0 0 ${content.widthMm} ${content.heightMm}`}
             overflow="hidden"
             role="img"
@@ -43,18 +53,22 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
               y="0"
               width={content.widthMm}
               height={content.heightMm}
-              fill="#fff"
+              rx={radius}
+              ry={radius}
+              fill={isPlate ? "#e8edf3" : "#fff"}
             />
             <rect
-              x="0.11"
-              y="0.11"
-              width={content.widthMm - 0.22}
-              height={content.heightMm - 0.22}
+              x={isPlate ? 0.2 : 0.11}
+              y={isPlate ? 0.2 : 0.11}
+              width={content.widthMm - (isPlate ? 0.4 : 0.22)}
+              height={content.heightMm - (isPlate ? 0.4 : 0.22)}
+              rx={Math.max(0, radius - (isPlate ? 0.2 : 0))}
+              ry={Math.max(0, radius - (isPlate ? 0.2 : 0))}
               fill="none"
-              stroke="#475569"
-              strokeWidth="0.22"
+              stroke={isPlate ? "#64748b" : "#475569"}
+              strokeWidth={isPlate ? 0.35 : 0.22}
             />
-            {boxes.icon && content.icon ? (
+            {!isPlate && boxes.icon && content.icon ? (
               <image
                 href={
                   content.iconHref ??
@@ -74,7 +88,7 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
                 fontSize={boxes.title.size}
                 fontWeight={700}
                 fontFamily='Source Sans 3, "Segoe UI", sans-serif'
-                fill="#111"
+                fill={isPlate ? "#1e293b" : "#111"}
                 textLength={Math.max(1, boxes.title.width - 0.12)}
                 lengthAdjust="spacingAndGlyphs"
               >
@@ -87,7 +101,7 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
                   fontSize={boxes.detail.size}
                   fontWeight={500}
                   fontFamily='Source Sans 3, "Segoe UI", sans-serif'
-                  fill="#333"
+                  fill={isPlate ? "#334155" : "#333"}
                 >
                   {detailLine(content)}
                 </text>
@@ -99,7 +113,7 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
                   fontSize={boxes.note.size}
                   fontWeight={500}
                   fontFamily='Source Sans 3, "Segoe UI", sans-serif'
-                  fill="#333"
+                  fill={isPlate ? "#334155" : "#333"}
                 >
                   {noteLine(content)}
                 </text>
@@ -124,7 +138,9 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
           </svg>
           {compact ? null : (
             <p className="label-stage-meta">
-              Width: {content.widthMm}mm · Height: {content.heightMm}mm
+              {isPlate
+                ? `${content.widthMm.toFixed(1)} × ${content.heightMm.toFixed(1)} × ${(content.thicknessMm ?? 1.2).toFixed(1)} mm plate`
+                : `Width: ${content.widthMm}mm · Height: ${content.heightMm}mm`}
             </p>
           )}
         </div>

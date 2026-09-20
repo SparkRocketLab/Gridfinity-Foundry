@@ -26,6 +26,9 @@ export {
   oppositeBinFrontSide,
   defaultBinLabelSide,
   defaultBinScoopSide,
+  printedLabelCompartmentSpanMm,
+  printedLabelPlateSizeMm,
+  printedLabelSlotFromLedge,
   socketTaperWidthMm,
   socketVerticalMm,
   spacersFromBias,
@@ -33,7 +36,12 @@ export {
   stackingLipTaperWidthMm,
   unitsFromDrawerMm,
 } from "./math.js";
-export type { BaseplateSpacersMm, DrawerFitResult } from "./math.js";
+export type {
+  BaseplateSpacersMm,
+  DrawerFitResult,
+  PrintedLabelPlateSize,
+  PrintedLabelPlateSizeOptions,
+} from "./math.js";
 
 export {
   DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,

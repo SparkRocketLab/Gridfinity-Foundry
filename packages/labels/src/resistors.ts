@@ -47,6 +47,22 @@ export function defaultToleranceForMount(mount: ResistorMount): string {
   return mount === "through_hole" ? "5%" : "1%";
 }
 
+export function applyResistorPackage(
+  current: Pick<ResistorDraft, "mount" | "package" | "tolerance" | "wattage">,
+  pkg: ResistorPackage,
+): Pick<ResistorDraft, "mount" | "package" | "tolerance" | "wattage"> {
+  const mount = resistorPackageMount(pkg);
+  return {
+    mount,
+    package: pkg,
+    wattage: defaultWattageForPackage(pkg),
+    tolerance:
+      mount === current.mount
+        ? current.tolerance
+        : defaultToleranceForMount(mount),
+  };
+}
+
 export function defaultResistorFields(
   mount: ResistorMount = "smd",
 ): Pick<

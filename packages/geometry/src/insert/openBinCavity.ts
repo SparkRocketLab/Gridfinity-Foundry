@@ -8,9 +8,9 @@ import {
   clampWallThicknessMm,
   footprintMm,
   heightMm,
-  labelPrintedSlotCornerRadiusMm,
   oppositeBinFrontSide,
   defaultBinLabelSide,
+  printedLabelSlotFromLedge,
 } from "@gridfinity-studio/gridfinity";
 import {
   rectRingWithCornerRadii,
@@ -572,23 +572,22 @@ export function labelLedgeSpecs(
 
     if (style === "printed") {
       const slotClear = GRIDFINITY.labelPrintedSlotClearanceMm;
-      const slotAlongInset = 0.6;
-      const slotDepthInset = 0.8;
-      const slotAlong0 = along0 + slotAlongInset;
-      const slotAlong1 = along1 - slotAlongInset;
+      const alongInset = GRIDFINITY.labelPrintedSlotAlongInsetMm;
+      const depthInset = GRIDFINITY.labelPrintedSlotDepthInsetMm;
+      const slotAlong0 = along0 + alongInset;
+      const slotAlong1 = along1 - alongInset;
       const towardTip = tipPos > wallPos ? 1 : -1;
-      const slotWall = wallPos + towardTip * slotDepthInset;
-      const slotTip = tipPos - towardTip * slotDepthInset;
-      if (slotAlong1 - slotAlong0 > 4 && Math.abs(slotTip - slotWall) > 3) {
-        const slotAlong = slotAlong1 - slotAlong0;
-        const slotDepth = Math.abs(slotTip - slotWall);
+      const slotWall = wallPos + towardTip * depthInset;
+      const slotTip = tipPos - towardTip * depthInset;
+      const slot = printedLabelSlotFromLedge(along1 - along0, depth);
+      if (slot.alongMm > 4 && slot.depthMm > 3) {
         ledge.plateSlot = {
           along0: slotAlong0,
           along1: slotAlong1,
           wallPos: slotWall,
           tipPos: slotTip,
           zBottom: zTop - thickness - slotClear,
-          cornerRadiusMm: labelPrintedSlotCornerRadiusMm(slotAlong, slotDepth),
+          cornerRadiusMm: slot.cornerRadiusMm,
         };
       }
     }

@@ -1130,6 +1130,17 @@ button:disabled {
   color: var(--muted);
 }
 
+.field-callout {
+  margin: 0.1rem 0 0.65rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
 .tool-list {
   list-style: none;
   margin: 0.45rem 0 0;
@@ -1540,13 +1551,6 @@ button.danger:hover:not(:disabled) {
   color: inherit;
 }
 
-.label-new-copy {
-  margin: 0 0 0.7rem;
-  color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: 550;
-}
-
 .label-section-head {
   display: flex;
   align-items: center;
@@ -1755,13 +1759,6 @@ button.danger:hover:not(:disabled) {
   border-radius: 999px;
 }
 
-.label-editing-copy {
-  margin: 0 0 0.7rem;
-  color: var(--accent);
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
 button.label-new-btn {
   background: var(--success);
   border-color: var(--success);
@@ -1850,16 +1847,29 @@ button.label-new-btn:hover:not(:disabled) {
     0 6px 16px rgba(15, 23, 42, 0.14);
 }
 
-.label-batch .label-stage-batch-note {
-  text-align: center;
-  padding: 0 1.25rem 0.25rem;
+.label-preview-svg.is-plate {
+  border-radius: 6px;
+  background: #e8edf3;
+  max-width: 22rem;
+  margin-inline: auto;
 }
 
-.label-stage-meta,
-.label-stage-batch-note {
+.label-stage.is-plate {
+  width: min(28rem, calc(100% - 2.5rem));
+}
+
+.label-stage-meta {
   margin: 0.7rem 0 0;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.label-current > .field-callout {
+  margin: 0 0 0.7rem;
+}
+
+.label-batch > .field-callout {
+  margin: 0.7rem 1.25rem 0.25rem;
 }
 
 .label-stage-empty {
@@ -1950,45 +1960,17 @@ button.label-new-btn:hover:not(:disabled) {
   gap: 0.35rem;
 }
 
-.resistor-package-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.35rem;
-  margin: 0.15rem 0 0.65rem;
+.resistor-package-shell {
+  padding-left: 0.35rem;
+  gap: 0.15rem;
 }
 
-.resistor-package-grid button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.2rem;
-  margin: 0;
-  padding: 0.35rem 0.2rem 0.3rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  cursor: pointer;
-}
-
-.resistor-package-grid button:hover {
-  border-color: color-mix(in srgb, var(--line) 55%, var(--accent));
-}
-
-.resistor-package-grid button.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-.resistor-package-grid img {
-  width: 100%;
-  height: 1.7rem;
+.resistor-package-preview {
+  width: 1.7rem;
+  height: 1.15rem;
+  flex-shrink: 0;
   object-fit: contain;
-}
-
-.resistor-package-grid span {
-  font-size: 0.72rem;
-  font-weight: 650;
-  color: var(--ink);
+  pointer-events: none;
 }
 
 .field-error {

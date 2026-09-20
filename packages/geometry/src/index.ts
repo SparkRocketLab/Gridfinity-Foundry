@@ -24,3 +24,12 @@ export type { InsertMeshParams, PocketRegion, TopTextLabelRegion } from "./inser
 export { lipSidesForSegment } from "./insert/lipSides.js";
 export type { LipSides } from "./insert/lipSides.js";
 export { isOpenCascadeReady } from "./opencascade/runtime.js";
+export {
+  LABEL_PLATE_EMBOSS_MM,
+  buildLabelPlateMesh,
+  ensureLabelPlateFont,
+} from "./labels/buildLabelPlateMesh.js";
+export type {
+  LabelPlateContent,
+  LabelPlateQrMatrix,
+} from "./labels/buildLabelPlateMesh.js";

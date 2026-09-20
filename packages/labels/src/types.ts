@@ -57,12 +57,28 @@ export type FastenerStandard = {
 export const STANDARD_LINES = ["din", "iso", "name", "none"] as const;
 export type StandardLine = (typeof STANDARD_LINES)[number];
 
+export const LABEL_MEDIA = ["tape", "plate"] as const;
+export type LabelMedia = (typeof LABEL_MEDIA)[number];
+
+export const LABEL_PLATE_UNITS = [1, 2, 3, 4, 5] as const;
+export type LabelPlateUnits = (typeof LABEL_PLATE_UNITS)[number];
+
 export type LabelSettings = {
   standardLine: StandardLine;
   showIcon: boolean;
   showQr: boolean;
+  /** Tape strip vs drop-in printed plate socket. */
+  media: LabelMedia;
+  /** Tape label width (mm). Ignored when media is plate. */
   widthMm: number;
+  /** Tape height 9/12 mm. Ignored when media is plate. */
   heightMm: LabelHeightMm;
+  /** Bin units along the label wall when media is plate. */
+  plateUnitsAlong: LabelPlateUnits;
+  /** Compartment count along that wall (`1` = undivided). */
+  plateCompartmentsAlong: number;
+  /** `0` = full compartment; otherwise centered custom ledge length (mm). */
+  plateLabelLengthMm: number;
 };
 
 export type FastenerDraft = {
@@ -173,7 +189,11 @@ export type LabelContent = {
   standardId?: string;
   qr?: string;
   widthMm: number;
-  heightMm: LabelHeightMm;
+  heightMm: number;
+  /** Present when content targets a printed plate socket. */
+  media?: LabelMedia;
+  cornerRadiusMm?: number;
+  thicknessMm?: number;
 };
 
 export const DEFAULT_LABEL_WIDTH_MM = 35;
@@ -214,8 +234,12 @@ export const defaultLabelSettings = (): LabelSettings => ({
   standardLine: "din",
   showIcon: true,
   showQr: false,
+  media: "tape",
   widthMm: DEFAULT_LABEL_WIDTH_MM,
   heightMm: 12,
+  plateUnitsAlong: 1,
+  plateCompartmentsAlong: 1,
+  plateLabelLengthMm: 0,
 });
 
 export const defaultItemIconFields = (): Pick<

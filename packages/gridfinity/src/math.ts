@@ -64,6 +64,10 @@ export const GRIDFINITY = {
   labelLedgeThicknessMm: 1.2,
   /** Clearance around a seated 3D-printed label plate (mm). */
   labelPrintedSlotClearanceMm: 0.25,
+  /** Inset of the plate socket from each along-wall ledge end (mm). */
+  labelPrintedSlotAlongInsetMm: 0.6,
+  /** Inset of the plate socket from wall and tip faces (mm). */
+  labelPrintedSlotDepthInsetMm: 0.8,
   /**
    * Plan-view corner radius of the printed plate socket (mm).
    * Matching label plates should use the same (or slightly smaller) radius.
@@ -448,6 +452,117 @@ export function labelPrintedSlotCornerRadiusMm(
     return 0;
   }
   return Math.min(GRIDFINITY.labelPrintedSlotCornerRadiusMm, halfMin);
+}
+
+export type PrintedLabelPlateSize = {
+  /** Drop-in plate length along the label wall (mm). */
+  alongMm: number;
+  /** Drop-in plate depth into the cavity (mm). */
+  depthMm: number;
+  /** Plate blank thickness (mm). */
+  thicknessMm: number;
+  cornerRadiusMm: number;
+  /** Ledge length before socket insets (mm). */
+  ledgeAlongMm: number;
+  /** Ledge depth before socket insets (mm). */
+  ledgeDepthMm: number;
+  /** Open compartment span along the label wall (mm). */
+  compartmentSpanMm: number;
+};
+
+export type PrintedLabelPlateSizeOptions = {
+  /** Grid units of the bin along the label wall. */
+  unitsAlong: number;
+  /** Divider count along that wall (`1` = undivided). */
+  compartmentsAlong?: number;
+  /** `0` = full compartment span; otherwise centered custom ledge length. */
+  labelLengthMm?: number;
+  wallThicknessMm?: number;
+  interiorWallThicknessMm?: number;
+  profile?: GridfinityProfile;
+  clearanceMm?: number;
+};
+
+/**
+ * Along-wall open span of one compartment for a bin of the given size/dividers.
+ */
+export function printedLabelCompartmentSpanMm(
+  options: PrintedLabelPlateSizeOptions,
+): number {
+  const units = clampUnitCount(options.unitsAlong);
+  const compartments = clampCompartmentCount(options.compartmentsAlong ?? 1);
+  const profile = options.profile ?? DEFAULT_GRIDFINITY_PROFILE;
+  const clearance = options.clearanceMm ?? GRIDFINITY.binClearanceMm;
+  const wall = clampWallThicknessMm(
+    options.wallThicknessMm ?? 1.2,
+    units,
+    1,
+    profile,
+  );
+  const innerWall = clampInteriorWallThicknessMm(
+    options.interiorWallThicknessMm ?? 0.8,
+    units,
+    1,
+    wall,
+    profile,
+  );
+  const outerAlong = units * profile.gridSizeMm - clearance;
+  const innerAlong = Math.max(
+    GRIDFINITY.interiorClearanceMinMm,
+    outerAlong - 2 * wall,
+  );
+  return (innerAlong - (compartments - 1) * innerWall) / compartments;
+}
+
+/**
+ * Plate (and matching socket) size for a printed label ledge cell.
+ * Matches bin `labelLedgeSpecs` plateSlot math for the same inputs.
+ */
+export function printedLabelPlateSizeMm(
+  options: PrintedLabelPlateSizeOptions,
+): PrintedLabelPlateSize {
+  const compartmentSpanMm = printedLabelCompartmentSpanMm(options);
+  const custom = clampLabelLengthMm(options.labelLengthMm ?? 0);
+  const ledgeAlongMm =
+    custom > 0
+      ? Math.min(Math.max(GRIDFINITY.labelLengthMinMm, custom), compartmentSpanMm)
+      : compartmentSpanMm;
+  const ledgeDepthMm = GRIDFINITY.labelPrintedDepthMm;
+  const alongInset = GRIDFINITY.labelPrintedSlotAlongInsetMm;
+  const depthInset = GRIDFINITY.labelPrintedSlotDepthInsetMm;
+  const alongMm = Math.max(0, ledgeAlongMm - 2 * alongInset);
+  const depthMm = Math.max(0, ledgeDepthMm - 2 * depthInset);
+  return {
+    alongMm,
+    depthMm,
+    thicknessMm: GRIDFINITY.labelLedgeThicknessMm,
+    cornerRadiusMm: labelPrintedSlotCornerRadiusMm(alongMm, depthMm),
+    ledgeAlongMm,
+    ledgeDepthMm,
+    compartmentSpanMm,
+  };
+}
+
+/**
+ * Socket opening cut into a ledge of the given size (after insets).
+ */
+export function printedLabelSlotFromLedge(
+  ledgeAlongMm: number,
+  ledgeDepthMm: number,
+): { alongMm: number; depthMm: number; cornerRadiusMm: number } {
+  const alongMm = Math.max(
+    0,
+    ledgeAlongMm - 2 * GRIDFINITY.labelPrintedSlotAlongInsetMm,
+  );
+  const depthMm = Math.max(
+    0,
+    ledgeDepthMm - 2 * GRIDFINITY.labelPrintedSlotDepthInsetMm,
+  );
+  return {
+    alongMm,
+    depthMm,
+    cornerRadiusMm: labelPrintedSlotCornerRadiusMm(alongMm, depthMm),
+  };
 }
 
 /**

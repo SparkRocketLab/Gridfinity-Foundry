@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_LABEL_WIDTH_MM,
   LABEL_HEIGHTS_MM,
+  LABEL_PLATE_UNITS,
   LABEL_WIDTH_UNITS,
   MAX_LABEL_WIDTH_MM,
   MIN_LABEL_WIDTH_MM,
@@ -13,6 +14,7 @@ import {
   defaultResistorFields,
   labelExportFilename,
   labelIsReady,
+  labelPlateSizeFromSettings,
   labelWidthForUnits,
   labelWidthUnitsForMm,
   pitchesForStandard,
@@ -23,6 +25,8 @@ import {
   type LabelContent,
   type LabelDraft,
   type LabelHeightMm,
+  type LabelMedia,
+  type LabelPlateUnits,
   type LabelSettings,
   type LabelWidthUnits,
   type ResistorDraft,
@@ -39,6 +43,7 @@ import { ResistorFields } from "./ResistorFields";
 import { StandardPicker } from "./StandardPicker";
 import { itemIconHref } from "./itemIcons";
 import { shouldAddLabelOnReturn } from "./labelsHotkeys";
+import { labelsToStlExport } from "./labelPlateExport";
 import { labelsToPngBlob } from "./labelRender";
 
 function newId(): string {
@@ -120,11 +125,11 @@ function composeViewContent(draft: LabelDraft): LabelContent | null {
   };
 }
 
-function downloadBlob(blob: Blob, filename: string): void {
+function downloadBlob(blob: Blob, filename: string, mimeType = "image/png"): void {
   void blob.arrayBuffer().then((buffer) => {
     triggerBrowserDownload({
       bytes: new Uint8Array(buffer),
-      mimeType: "image/png",
+      mimeType,
       filename,
     });
   });
@@ -265,13 +270,27 @@ export function LabelsWorkspace({
 
   const exportContents =
     batchContents.length > 0 ? batchContents : content ? [content] : [];
+  const exportMedia: LabelMedia =
+    exportContents[0]?.media === "plate" ? "plate" : "tape";
 
-  const exportPng = async () => {
+  const exportLabels = async () => {
     if (exportContents.length === 0) {
       return;
     }
+    if (exportMedia === "plate") {
+      const result = await labelsToStlExport(exportContents);
+      triggerBrowserDownload({
+        bytes: result.bytes,
+        mimeType: result.mimeType,
+        filename: result.filename,
+      });
+      return;
+    }
     const blob = await labelsToPngBlob(exportContents);
-    const filename = labelExportFilename(exportContents[0]!, exportContents.length);
+    const filename = labelExportFilename(
+      exportContents[0]!,
+      exportContents.length,
+    );
     downloadBlob(blob, filename);
   };
 
@@ -285,7 +304,7 @@ export function LabelsWorkspace({
       canRedo: future.length > 0,
       canExport,
       showUnits: false,
-      exportFormats: ["png"],
+      exportFormats: [exportMedia === "plate" ? "stl" : "png"],
       onUndo: () => {
         setPast((current) => {
           const previous = current[current.length - 1];
@@ -321,13 +340,14 @@ export function LabelsWorkspace({
         });
       },
       onExport: () => {
-        void exportPng();
+        void exportLabels();
       },
     });
   }, [
     active,
     batch,
     exportContents.length,
+    exportMedia,
     draft,
     future.length,
     onChromeChange,
@@ -338,6 +358,8 @@ export function LabelsWorkspace({
   const settings = draft.settings;
   const widthUnits = labelWidthUnitsForMm(settings.widthMm);
   const customWidthSelected = forceCustomWidth || widthUnits === null;
+  const plateSize = labelPlateSizeFromSettings(settings);
+  const plateCustomLength = settings.plateLabelLengthMm > 0;
 
   const patchSettings = (patch: Partial<LabelSettings>) => {
     updateDraft({ ...draft, settings: { ...settings, ...patch } });
@@ -402,7 +424,7 @@ export function LabelsWorkspace({
           >
             Clear batch
           </button>
-          <p className="field-hint">
+          <p className="field-callout" role="note">
             {editingExisting
               ? "Editing a label in the batch. Add to batch copies it, then starts a new one."
               : "Add this label to the batch to include it in the export."}
@@ -643,18 +665,22 @@ export function LabelsWorkspace({
               </div>
             </>
           ) : null}
-          <FieldToggle
-            checked={settings.showIcon}
-            label={
-              draft.kind === "fastener"
-                ? "Hardware icon"
-                : draft.kind === "resistor"
-                  ? "Resistor icon"
-                  : "Item icon"
-            }
-            onChange={(checked) => patchSettings({ showIcon: checked })}
-          />
-          {draft.kind === "item" && settings.showIcon ? (
+          {settings.media === "tape" ? (
+            <FieldToggle
+              checked={settings.showIcon}
+              label={
+                draft.kind === "fastener"
+                  ? "Hardware icon"
+                  : draft.kind === "resistor"
+                    ? "Resistor icon"
+                    : "Item icon"
+              }
+              onChange={(checked) => patchSettings({ showIcon: checked })}
+            />
+          ) : null}
+          {draft.kind === "item" &&
+          settings.media === "tape" &&
+          settings.showIcon ? (
             <ItemIconPicker
               draft={draft}
               onChange={(patch) => applyDraft({ ...draft, ...patch }, false)}
@@ -678,64 +704,200 @@ export function LabelsWorkspace({
               />
             </label>
           ) : null}
-          <span className="field-label">Label width</span>
-          <div className="mode-switch" role="radiogroup" aria-label="Label width">
-            {LABEL_WIDTH_UNITS.map((units) => (
-              <button
-                key={units}
-                type="button"
-                role="radio"
-                aria-checked={!customWidthSelected && widthUnits === units}
-                className={
-                  !customWidthSelected && widthUnits === units ? "active" : undefined
-                }
-                onClick={() => setWidthUnits(units)}
-              >
-                {units}u
-              </button>
-            ))}
+          <span className="field-label">Media</span>
+          <div className="mode-switch" role="radiogroup" aria-label="Label media">
             <button
               type="button"
               role="radio"
-              aria-checked={customWidthSelected}
-              className={customWidthSelected ? "active" : undefined}
-              onClick={() => setForceCustomWidth(true)}
+              aria-checked={settings.media === "tape"}
+              className={settings.media === "tape" ? "active" : undefined}
+              onClick={() => patchSettings({ media: "tape" })}
             >
-              Custom
+              Tape PNG
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={settings.media === "plate"}
+              className={settings.media === "plate" ? "active" : undefined}
+              onClick={() => patchSettings({ media: "plate" })}
+            >
+              3D plate
             </button>
           </div>
-          {customWidthSelected ? (
-            <label className="field">
-              <span>Custom width</span>
-              <LengthField
-                valueMm={settings.widthMm}
-                minMm={MIN_LABEL_WIDTH_MM}
-                maxMm={MAX_LABEL_WIDTH_MM}
-                unit={lengthUnit}
-                onCommitMm={(widthMm) => patchSettings({ widthMm })}
-              />
-            </label>
-          ) : null}
-          <span className="field-label">Label height</span>
-          <div className="mode-switch" role="radiogroup" aria-label="Label height">
-            {LABEL_HEIGHTS_MM.map((heightMm) => (
-              <button
-                key={heightMm}
-                type="button"
-                role="radio"
-                aria-checked={settings.heightMm === heightMm}
-                className={settings.heightMm === heightMm ? "active" : undefined}
-                onClick={() => patchSettings({ heightMm: heightMm as LabelHeightMm })}
+          {settings.media === "plate" ? (
+            <>
+              <span className="field-label">Bin units along wall</span>
+              <div
+                className="mode-switch"
+                role="radiogroup"
+                aria-label="Bin units along label wall"
               >
-                {heightMm}mm
-              </button>
-            ))}
-          </div>
-          <p className="field-hint">
-            {customWidthSelected
-              ? `Enter ${MIN_LABEL_WIDTH_MM}–${MAX_LABEL_WIDTH_MM} mm. 1u is ${DEFAULT_LABEL_WIDTH_MM} mm on a Gridfinity label ledge.`
-              : `${widthUnits}u = ${settings.widthMm} mm (1u = ${DEFAULT_LABEL_WIDTH_MM} mm ledge). Height matches 9 mm or 12 mm tape.`}
-          </p>
+                {LABEL_PLATE_UNITS.map((units) => (
+                  <button
+                    key={units}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.plateUnitsAlong === units}
+                    className={
+                      settings.plateUnitsAlong === units ? "active" : undefined
+                    }
+                    onClick={() =>
+                      patchSettings({
+                        plateUnitsAlong: units as LabelPlateUnits,
+                      })
+                    }
+                  >
+                    {units}u
+                  </button>
+                ))}
+              </div>
+              <label className="field">
+                <span>Dividers along wall</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  step={1}
+                  value={settings.plateCompartmentsAlong}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (!Number.isFinite(value)) {
+                      return;
+                    }
+                    patchSettings({
+                      plateCompartmentsAlong: Math.max(
+                        1,
+                        Math.min(12, Math.round(value)),
+                      ),
+                    });
+                  }}
+                />
+              </label>
+              <span className="field-label">Plate length</span>
+              <div
+                className="mode-switch"
+                role="radiogroup"
+                aria-label="Plate length"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!plateCustomLength}
+                  className={!plateCustomLength ? "active" : undefined}
+                  onClick={() => patchSettings({ plateLabelLengthMm: 0 })}
+                >
+                  Full compartment
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={plateCustomLength}
+                  className={plateCustomLength ? "active" : undefined}
+                  onClick={() =>
+                    patchSettings({
+                      plateLabelLengthMm:
+                        settings.plateLabelLengthMm > 0
+                          ? settings.plateLabelLengthMm
+                          : Math.round(plateSize.compartmentSpanMm * 10) / 10,
+                    })
+                  }
+                >
+                  Custom
+                </button>
+              </div>
+              {plateCustomLength ? (
+                <label className="field">
+                  <span>Custom length</span>
+                  <LengthField
+                    valueMm={settings.plateLabelLengthMm}
+                    minMm={8}
+                    maxMm={plateSize.compartmentSpanMm}
+                    unit={lengthUnit}
+                    onCommitMm={(plateLabelLengthMm) =>
+                      patchSettings({ plateLabelLengthMm })
+                    }
+                  />
+                </label>
+              ) : null}
+              <p className="field-callout" role="note">
+                Plate{" "}
+                {plateSize.alongMm.toFixed(1)} × {plateSize.depthMm.toFixed(1)} ×{" "}
+                {plateSize.thicknessMm.toFixed(1)} mm
+                {settings.plateCompartmentsAlong > 1
+                  ? ` · one of ${settings.plateCompartmentsAlong} compartments`
+                  : ""}
+                {" · "}R{plateSize.cornerRadiusMm.toFixed(1)}
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="field-label">Label width</span>
+              <div className="mode-switch" role="radiogroup" aria-label="Label width">
+                {LABEL_WIDTH_UNITS.map((units) => (
+                  <button
+                    key={units}
+                    type="button"
+                    role="radio"
+                    aria-checked={!customWidthSelected && widthUnits === units}
+                    className={
+                      !customWidthSelected && widthUnits === units
+                        ? "active"
+                        : undefined
+                    }
+                    onClick={() => setWidthUnits(units)}
+                  >
+                    {units}u
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={customWidthSelected}
+                  className={customWidthSelected ? "active" : undefined}
+                  onClick={() => setForceCustomWidth(true)}
+                >
+                  Custom
+                </button>
+              </div>
+              {customWidthSelected ? (
+                <label className="field">
+                  <span>Custom width</span>
+                  <LengthField
+                    valueMm={settings.widthMm}
+                    minMm={MIN_LABEL_WIDTH_MM}
+                    maxMm={MAX_LABEL_WIDTH_MM}
+                    unit={lengthUnit}
+                    onCommitMm={(widthMm) => patchSettings({ widthMm })}
+                  />
+                </label>
+              ) : null}
+              <span className="field-label">Label height</span>
+              <div className="mode-switch" role="radiogroup" aria-label="Label height">
+                {LABEL_HEIGHTS_MM.map((heightMm) => (
+                  <button
+                    key={heightMm}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.heightMm === heightMm}
+                    className={
+                      settings.heightMm === heightMm ? "active" : undefined
+                    }
+                    onClick={() =>
+                      patchSettings({ heightMm: heightMm as LabelHeightMm })
+                    }
+                  >
+                    {heightMm}mm
+                  </button>
+                ))}
+              </div>
+              <p className="field-callout" role="note">
+                {customWidthSelected
+                  ? `Enter ${MIN_LABEL_WIDTH_MM}–${MAX_LABEL_WIDTH_MM} mm. 1u is ${DEFAULT_LABEL_WIDTH_MM} mm on a Gridfinity label ledge.`
+                  : `${widthUnits}u = ${settings.widthMm} mm (1u = ${DEFAULT_LABEL_WIDTH_MM} mm ledge). Height matches 9 mm or 12 mm tape.`}
+              </p>
+            </>
+          )}
         </section>
       </aside>
       <main className="stage label-stage-wrap">
@@ -757,11 +919,11 @@ export function LabelsWorkspace({
             ) : null}
           </div>
           {editingExisting ? (
-            <p className="label-editing-copy">
+            <p className="field-callout" role="note">
               Changes save to this label in the strip. Use New label when you are done.
             </p>
           ) : (
-            <p className="label-new-copy">
+            <p className="field-callout" role="note">
               Add this label to the batch to include it in the export.
             </p>
           )}
@@ -809,8 +971,10 @@ export function LabelsWorkspace({
               })}
             </div>
             {batchContents.length > 1 ? (
-              <p className="label-stage-batch-note">
-                Export will stitch {batchContents.length} labels into one strip.
+              <p className="field-callout" role="note">
+                {exportMedia === "plate"
+                  ? `Export will download ${batchContents.length} STL plates (zipped).`
+                  : `Export will stitch ${batchContents.length} labels into one strip.`}
               </p>
             ) : null}
           </section>

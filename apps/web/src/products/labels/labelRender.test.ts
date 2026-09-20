@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { labelBoxes, textWidthMm } from "./labelRender";
+import { fillFontSize, labelBoxes, textWidthMm } from "./labelRender";
 
 describe("labelBoxes", () => {
   it("reserves space for the icon and QR code", () => {
@@ -98,25 +98,62 @@ describe("labelBoxes", () => {
     expect(twoLine.detail!.y).toBeGreaterThan(12 * 0.7);
   });
 
-  it("scales the icon back before shrinking type that overflows the column", () => {
-    const short = labelBoxes({
-      title: "10 kΩ",
-      subtitle: "1%",
-      icon: "0603",
+  it("sizes the icon to one third of a 1u label when there is no QR", () => {
+    const boxes = labelBoxes({
+      title: "M3",
+      subtitle: "DIN 912",
+      icon: "socket",
       widthMm: 35,
       heightMm: 12,
     });
+    expect(boxes.icon!.width).toBeCloseTo(35 / 3, 1);
+  });
+
+  it("sizes the icon to a quarter of a 1u label when a QR is present", () => {
+    const boxes = labelBoxes({
+      title: "M3",
+      subtitle: "DIN 912",
+      icon: "socket",
+      qr: "https://example.com",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    expect(boxes.icon!.width).toBeCloseTo(35 * 0.25, 1);
+  });
+
+  it("grows the icon on a wider label while keeping the same share", () => {
+    const oneU = labelBoxes({
+      title: "M3",
+      subtitle: "DIN 912",
+      icon: "socket",
+      widthMm: 35,
+      heightMm: 12,
+    });
+    const twoU = labelBoxes({
+      title: "M3",
+      subtitle: "DIN 912",
+      icon: "socket",
+      widthMm: 77,
+      heightMm: 12,
+    });
+    expect(twoU.icon!.width).toBeGreaterThan(oneU.icon!.width);
+    expect(twoU.icon!.width).toBeLessThanOrEqual(77 / 3 + 0.05);
+  });
+
+  it("keeps the icon share and shrinks type when a long subtitle overflows", () => {
+    const subtitle = "0603 · 1/10W · ±0.1%";
     const long = labelBoxes({
       title: "10 kΩ",
-      subtitle: "0603 · 1/10W · ±0.1%",
+      subtitle,
       icon: "0603",
       widthMm: 35,
       heightMm: 12,
     });
-    expect(long.icon!.width).toBeLessThan(short.icon!.width);
-    expect(long.detail!.size).toBeGreaterThanOrEqual(short.detail!.size - 0.05);
-    expect(textWidthMm("0603 · 1/10W · ±0.1%", long.detail!.size)).toBeLessThanOrEqual(
+    expect(long.icon!.width).toBeCloseTo(35 / 3, 1);
+    expect(textWidthMm(subtitle, long.detail!.size)).toBeLessThanOrEqual(
       long.detail!.width + 0.15,
     );
+    const squeezed = fillFontSize(subtitle, long.detail!.width * 0.55, 12, 1.2);
+    expect(long.detail!.size).toBeGreaterThan(squeezed + 0.05);
   });
 });

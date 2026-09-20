@@ -213,27 +213,18 @@ export function labelBoxes(content: LabelContent): LabelBoxes {
     maxTitle = budget * 0.46;
     maxExtra = budget * 0.27;
   }
-  const preferredTitle = extraCount === 0
-    ? content.icon
-      ? heightMm * 0.36
-      : heightMm * 0.5
-    : fillHeight
-      ? maxTitle * 0.92
-      : maxTitle * 0.9;
   const desiredExtra = fillHeight
     ? maxExtra
     : Math.min(maxExtra, heightMm * 0.2);
 
+  const iconShare = content.qr ? 0.25 : 1 / 3;
+  const iconPreferred = widthMm * iconShare;
+  const minTextColumn = Math.max(8, widthMm * 0.22);
+  const iconMaxFit = textRight - pad - iconGap - minTextColumn;
   const iconCeil = content.icon
-    ? content.icon === "item"
-      ? markSize
-      : Math.min(widthMm * 0.52, markSize * 2.4)
+    ? Math.min(iconPreferred, markSize * 1.8, Math.max(0, iconMaxFit))
     : 0;
-  const iconFloor = content.icon
-    ? content.icon === "item"
-      ? markSize * 0.4
-      : Math.max(3.2, markSize * 0.42)
-    : 0;
+  const iconFloor = iconCeil;
 
   const columnFor = (iconWidth: number) => {
     const x = content.icon ? pad + iconWidth + iconGap : pad;

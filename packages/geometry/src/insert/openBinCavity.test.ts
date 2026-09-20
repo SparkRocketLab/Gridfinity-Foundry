@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
-import { GRIDFINITY } from "@gridfinity-studio/gridfinity";
+import { GRIDFINITY, printedLabelPlateSizeMm } from "@gridfinity-studio/gridfinity";
 import {
   binFloorStack,
   fingerScoopSpecs,
@@ -175,6 +175,55 @@ describe("labelLedgeSpecs", () => {
       GRIDFINITY.labelPrintedSlotCornerRadiusMm,
     );
     expect(ledge!.tipPos).toBeLessThan(ledge!.wallPos);
+    const slotAlong = ledge!.plateSlot!.along1 - ledge!.plateSlot!.along0;
+    const slotDepth = Math.abs(ledge!.plateSlot!.tipPos - ledge!.plateSlot!.wallPos);
+    const expected = printedLabelPlateSizeMm({
+      unitsAlong: 1,
+      wallThicknessMm: 1.2,
+      interiorWallThicknessMm: 0.8,
+    });
+    // East wall uses depth (unitsY=1) as the along span for a 1x1 bin.
+    expect(slotAlong).toBeCloseTo(expected.alongMm, 4);
+    expect(slotDepth).toBeCloseTo(expected.depthMm, 4);
+  });
+
+  it("matches the shared plate helper for divided south walls", () => {
+    const params = {
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true as const,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      compartmentsX: 2,
+      compartmentsY: 1,
+      labelSlot: true,
+      labelStyle: "printed" as const,
+      frontSide: "south" as const,
+      lipDesign: "none" as const,
+      pockets: [],
+    };
+    const stack = binFloorStack(params);
+    const ledges = labelLedgeSpecs(params, stack);
+    expect(ledges).toHaveLength(2);
+    const expected = printedLabelPlateSizeMm({
+      unitsAlong: 2,
+      compartmentsAlong: 2,
+      wallThicknessMm: 1.2,
+      interiorWallThicknessMm: stack.interiorWallThicknessMm,
+    });
+    for (const ledge of ledges) {
+      const slotAlong = ledge.plateSlot!.along1 - ledge.plateSlot!.along0;
+      const slotDepth = Math.abs(ledge.plateSlot!.tipPos - ledge.plateSlot!.wallPos);
+      expect(slotAlong).toBeCloseTo(expected.alongMm, 4);
+      expect(slotDepth).toBeCloseTo(expected.depthMm, 4);
+      expect(ledge.plateSlot!.cornerRadiusMm).toBeCloseTo(
+        expected.cornerRadiusMm,
+        5,
+      );
+    }
   });
 });
 

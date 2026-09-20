@@ -330,3 +330,49 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
 ];
 
 export { writeStep } from "./step.js";
+
+/** Binary STL for one or more meshes (e.g. label plates). */
+export function writeMeshesStl(meshes: MeshPreview[]): Uint8Array {
+  return writeBinaryStl(meshes);
+}
+
+/**
+ * Export one STL, or a zip of per-mesh STLs when there are multiple parts.
+ */
+export function exportMeshesStlBundle(
+  meshes: MeshPreview[],
+  options: { filename?: string } = {},
+): ExportResult {
+  if (meshes.length === 0) {
+    throw new Error("No mesh available to export");
+  }
+  if (meshes.length === 1) {
+    return {
+      format: "stl",
+      mimeType: "model/stl",
+      filename: options.filename ?? `${partNameForMesh(meshes[0]!, 0)}.stl`,
+      bytes: writeBinaryStl(meshes),
+    };
+  }
+  const files: Record<string, Uint8Array> = {};
+  const usedNames = new Set<string>();
+  for (const [index, mesh] of meshes.entries()) {
+    let base = partNameForMesh(mesh, index);
+    let filename = `${base}.stl`;
+    let suffix = 2;
+    while (usedNames.has(filename)) {
+      filename = `${base}-${suffix}.stl`;
+      suffix += 1;
+    }
+    usedNames.add(filename);
+    files[filename] = writeBinaryStl([localizeMeshXY(mesh)]);
+  }
+  const zipped = zipSync(files);
+  const baseName = options.filename ?? "labels.zip";
+  return {
+    format: "stl",
+    mimeType: "application/zip",
+    filename: baseName.endsWith(".zip") ? baseName : `${baseName}.zip`,
+    bytes: zipped,
+  };
+}

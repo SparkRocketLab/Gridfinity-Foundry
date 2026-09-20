@@ -85,14 +85,17 @@ export function slugifyFilename(value: string): string {
 }
 
 export function labelExportFilename(content: LabelContent, count = 1): string {
-  const parts = [content.subtitle, content.title, `${content.heightMm}mm`]
+  const sizeTag =
+    content.media === "plate" ? "plate" : `${content.heightMm}mm`;
+  const parts = [content.subtitle, content.title, sizeTag]
     .filter((part): part is string => Boolean(part && part.trim()))
     .map(slugifyFilename);
   const base = parts.join("-") || "label";
+  const ext = content.media === "plate" ? "stl" : "png";
   if (count > 1) {
-    return `${base}-batch-${count}.png`;
+    return `${base}-batch-${count}.${ext}`;
   }
-  return `${base}.png`;
+  return `${base}.${ext}`;
 }
 
 export function mmToPx(mm: number, dpi: number): number {

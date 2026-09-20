@@ -9,6 +9,8 @@ export type {
   LabelDraft,
   LabelHeightMm,
   LabelIconKind,
+  LabelMedia,
+  LabelPlateUnits,
   LabelSettings,
   LabelWidthUnits,
   ResistorDraft,
@@ -27,6 +29,8 @@ export {
   HARDWARE_KINDS,
   ITEM_ICON_MODES,
   LABEL_HEIGHTS_MM,
+  LABEL_MEDIA,
+  LABEL_PLATE_UNITS,
   LABEL_WIDTH_GRID_PITCH_MM,
   LABEL_WIDTH_INSET_MM,
   LABEL_WIDTH_UNITS,
@@ -44,6 +48,11 @@ export {
   labelWidthForUnits,
   labelWidthUnitsForMm,
 } from "./types.js";
+export {
+  labelFaceSizeMm,
+  labelPlateSizeFromSettings,
+} from "./plateSize.js";
+export type { LabelPlateSize } from "./plateSize.js";
 export { FASTENER_STANDARDS, standardById } from "./catalog.js";
 export {
   defaultPitchForSize,
@@ -62,6 +71,7 @@ export {
   slugifyFilename,
 } from "./format.js";
 export {
+  applyResistorPackage,
   defaultPackageForMount,
   defaultResistorFields,
   defaultToleranceForMount,

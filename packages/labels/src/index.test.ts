@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   FASTENER_STANDARDS,
   defaultPitchForSize,
+  applyResistorPackage,
   defaultWattageForPackage,
   formatFastenerTitle,
   formatImperialLength,
@@ -9,7 +10,9 @@ import {
   formatResistorSubtitle,
   isResistorPackage,
   labelExportFilename,
+  labelFaceSizeMm,
   labelIsReady,
+  labelPlateSizeFromSettings,
   labelWidthForUnits,
   labelWidthUnitsForMm,
   packagesForMount,
@@ -28,8 +31,12 @@ const settings = {
   standardLine: "din" as const,
   showIcon: true,
   showQr: false,
+  media: "tape" as const,
   widthMm: 35,
   heightMm: 12 as const,
+  plateUnitsAlong: 1 as const,
+  plateCompartmentsAlong: 1,
+  plateLabelLengthMm: 0,
 };
 
 function fastenerDraft(
@@ -427,6 +434,30 @@ describe("resistor catalog", () => {
     expect(defaultWattageForPackage("0603")).toBe("1/10W");
     expect(defaultWattageForPackage("2512")).toBe("1W");
   });
+
+  it("applies mount, wattage, and default tolerance from a single package choice", () => {
+    const smd = applyResistorPackage(
+      {
+        mount: "smd",
+        package: "0603",
+        tolerance: "0.1%",
+        wattage: "1/10W",
+      },
+      "0805",
+    );
+    expect(smd).toEqual({
+      mount: "smd",
+      package: "0805",
+      tolerance: "0.1%",
+      wattage: "1/8W",
+    });
+
+    const throughHole = applyResistorPackage(smd, "axial");
+    expect(throughHole.mount).toBe("through_hole");
+    expect(throughHole.package).toBe("axial");
+    expect(throughHole.tolerance).toBe("5%");
+    expect(throughHole.wattage).toBe("1/4W");
+  });
 });
 
 describe("parseResistanceOhms / formatResistance", () => {
@@ -535,5 +566,87 @@ describe("labelExportFilename", () => {
         heightMm: 9,
       }),
     ).toBe("Resistors-9mm.png");
+  });
+
+  it("uses a plate.stl suffix for printed media", () => {
+    const content = composeLabelContent(
+      fastenerDraft({
+        settings: {
+          ...settings,
+          media: "plate",
+          plateUnitsAlong: 1,
+        },
+      }),
+    );
+    expect(content).not.toBeNull();
+    expect(labelExportFilename(content!)).toBe("DIN-912-M3x20mm-plate.stl");
+  });
+});
+
+describe("label plate sizing", () => {
+  it("sizes undivided plates from bin units", () => {
+    const one = labelPlateSizeFromSettings({
+      plateUnitsAlong: 1,
+      plateCompartmentsAlong: 1,
+      plateLabelLengthMm: 0,
+    });
+    const two = labelPlateSizeFromSettings({
+      plateUnitsAlong: 2,
+      plateCompartmentsAlong: 1,
+      plateLabelLengthMm: 0,
+    });
+    expect(one.depthMm).toBeCloseTo(9.4, 5);
+    expect(one.thicknessMm).toBe(1.2);
+    expect(two.alongMm).toBeGreaterThan(one.alongMm);
+  });
+
+  it("shrinks along when dividers split the label wall", () => {
+    const undivided = labelPlateSizeFromSettings({
+      plateUnitsAlong: 2,
+      plateCompartmentsAlong: 1,
+      plateLabelLengthMm: 0,
+    });
+    const divided = labelPlateSizeFromSettings({
+      plateUnitsAlong: 2,
+      plateCompartmentsAlong: 2,
+      plateLabelLengthMm: 0,
+    });
+    expect(divided.alongMm).toBeLessThan(undivided.alongMm);
+    expect(divided.alongMm).toBeGreaterThan(15);
+  });
+
+  it("honors a custom length shorter than the compartment span", () => {
+    const custom = labelPlateSizeFromSettings({
+      plateUnitsAlong: 2,
+      plateCompartmentsAlong: 1,
+      plateLabelLengthMm: 20,
+    });
+    expect(custom.ledgeAlongMm).toBe(20);
+    expect(custom.alongMm).toBeCloseTo(18.8, 5);
+  });
+
+  it("compose uses plate face size for plate media", () => {
+    const content = composeLabelContent(
+      fastenerDraft({
+        settings: {
+          ...settings,
+          media: "plate",
+          plateUnitsAlong: 2,
+          plateCompartmentsAlong: 2,
+          showIcon: true,
+        },
+      }),
+    );
+    expect(content).not.toBeNull();
+    const face = labelFaceSizeMm({
+      ...settings,
+      media: "plate",
+      plateUnitsAlong: 2,
+      plateCompartmentsAlong: 2,
+    });
+    expect(content!.media).toBe("plate");
+    expect(content!.widthMm).toBeCloseTo(face.widthMm, 5);
+    expect(content!.heightMm).toBeCloseTo(face.heightMm, 5);
+    expect(content!.icon).toBeUndefined();
   });
 });

@@ -2,14 +2,12 @@ import {
   RESISTOR_MOUNTS,
   RESISTOR_TOLERANCES,
   RESISTOR_WATTAGES,
-  defaultPackageForMount,
-  defaultToleranceForMount,
-  defaultWattageForPackage,
+  applyResistorPackage,
+  isResistorPackage,
   packagesForMount,
   resistorPackageLabel,
   type ResistorDraft,
   type ResistorMount,
-  type ResistorPackage,
 } from "@gridfinity-studio/labels";
 import { resistorImageUrl } from "./HardwareIcons";
 
@@ -24,69 +22,40 @@ const MOUNT_LABELS: Record<ResistorMount, string> = {
 };
 
 export function ResistorFields({ draft, onChange }: ResistorFieldsProps) {
-  const packages = packagesForMount(draft.mount);
-
-  const setMount = (mount: ResistorMount) => {
-    if (draft.mount === mount) {
+  const setPackage = (raw: string) => {
+    if (!isResistorPackage(raw) || raw === draft.package) {
       return;
     }
-    const pkg = defaultPackageForMount(mount);
-    onChange({
-      ...draft,
-      mount,
-      package: pkg,
-      tolerance: defaultToleranceForMount(mount),
-      wattage: defaultWattageForPackage(pkg),
-    });
-  };
-
-  const setPackage = (pkg: ResistorPackage) => {
-    if (draft.package === pkg) {
-      return;
-    }
-    onChange({
-      ...draft,
-      package: pkg,
-      wattage: defaultWattageForPackage(pkg),
-    });
+    onChange({ ...draft, ...applyResistorPackage(draft, raw) });
   };
 
   return (
     <>
-      <span className="field-label">Mount</span>
-      <div className="mode-switch" role="radiogroup" aria-label="Resistor mount">
-        {RESISTOR_MOUNTS.map((mount) => (
-          <button
-            key={mount}
-            type="button"
-            role="radio"
-            aria-checked={draft.mount === mount}
-            className={draft.mount === mount ? "active" : undefined}
-            onClick={() => setMount(mount)}
+      <label className="field">
+        <span>Package</span>
+        <span className="field-shell resistor-package-shell">
+          <img
+            className="resistor-package-preview"
+            src={resistorImageUrl(draft.package)}
+            alt=""
+            draggable={false}
+          />
+          <select
+            value={draft.package}
+            onChange={(event) => setPackage(event.target.value)}
           >
-            {MOUNT_LABELS[mount]}
-          </button>
-        ))}
-      </div>
-      <span className="field-label">Package</span>
-      <div className="resistor-package-grid" role="listbox" aria-label="Resistor package">
-        {packages.map((pkg) => {
-          const selected = draft.package === pkg;
-          return (
-            <button
-              key={pkg}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              className={selected ? "is-selected" : undefined}
-              onClick={() => setPackage(pkg)}
-            >
-              <img src={resistorImageUrl(pkg)} alt="" draggable={false} />
-              <span>{resistorPackageLabel(pkg)}</span>
-            </button>
-          );
-        })}
-      </div>
+            {RESISTOR_MOUNTS.map((mount) => (
+              <optgroup key={mount} label={MOUNT_LABELS[mount]}>
+                {packagesForMount(mount).map((pkg) => (
+                  <option key={pkg} value={pkg}>
+                    {resistorPackageLabel(pkg)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </span>
+      </label>
       <label className="field">
         <span>Resistance</span>
         <input
@@ -98,7 +67,9 @@ export function ResistorFields({ draft, onChange }: ResistorFieldsProps) {
           }
         />
       </label>
-      <p className="field-hint">Use k/M prefixes or European values like 4k7.</p>
+      <p className="field-callout" role="note">
+        Use k/M prefixes or European values like 4k7.
+      </p>
       <label className="field">
         <span>Tolerance</span>
         <span className="field-shell">

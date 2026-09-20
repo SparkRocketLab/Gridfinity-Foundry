@@ -141,7 +141,9 @@ export function ItemIconPicker({ draft, onChange }: ItemIconPickerProps) {
               Clear upload
             </button>
           ) : null}
-          <p className="field-hint">SVG, PNG, JPEG, or WebP up to 1.5 MB.</p>
+          <p className="field-callout" role="note">
+            SVG, PNG, JPEG, or WebP up to 1.5 MB.
+          </p>
           {uploadError ? <p className="field-error">{uploadError}</p> : null}
         </div>
       )}

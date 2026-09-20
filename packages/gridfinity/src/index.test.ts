@@ -14,6 +14,7 @@ import {
   footprintMm,
   heightMm,
   labelPrintedSlotCornerRadiusMm,
+  printedLabelPlateSizeMm,
   socketTaperWidthMm,
   socketVerticalMm,
   spacersFromBias,
@@ -62,6 +63,31 @@ describe("gridfinity math", () => {
     expect(labelPrintedSlotCornerRadiusMm(36, 9.4)).toBe(1.2);
     expect(labelPrintedSlotCornerRadiusMm(8, 4)).toBe(1.2);
     expect(labelPrintedSlotCornerRadiusMm(2, 2)).toBeCloseTo(0.95);
+  });
+
+  it("sizes printed label plates from units, dividers, and custom length", () => {
+    const oneUnit = printedLabelPlateSizeMm({ unitsAlong: 1 });
+    expect(oneUnit.depthMm).toBeCloseTo(11 - 1.6, 5);
+    expect(oneUnit.alongMm).toBeCloseTo(oneUnit.ledgeAlongMm - 1.2, 5);
+    expect(oneUnit.thicknessMm).toBe(1.2);
+    expect(oneUnit.cornerRadiusMm).toBe(1.2);
+
+    const twoUnit = printedLabelPlateSizeMm({ unitsAlong: 2 });
+    expect(twoUnit.alongMm).toBeGreaterThan(oneUnit.alongMm);
+
+    const divided = printedLabelPlateSizeMm({
+      unitsAlong: 2,
+      compartmentsAlong: 2,
+    });
+    expect(divided.alongMm).toBeLessThan(twoUnit.alongMm);
+    expect(divided.alongMm).toBeGreaterThan(15);
+
+    const custom = printedLabelPlateSizeMm({
+      unitsAlong: 2,
+      labelLengthMm: 20,
+    });
+    expect(custom.ledgeAlongMm).toBe(20);
+    expect(custom.alongMm).toBeCloseTo(20 - 1.2, 5);
   });
 
   it("scales with custom grid pitch", () => {

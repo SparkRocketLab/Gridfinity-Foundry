@@ -276,7 +276,9 @@ export function StudioTopbar({
               <ExportIcon />
               {exportFormats.length === 1 && exportFormats[0] === "png"
                 ? "Export PNG"
-                : "Export"}
+                : exportFormats.length === 1 && exportFormats[0] === "stl"
+                  ? "Export STL"
+                  : "Export"}
               {exportFormats.length > 1 ? (
                 <span className="export-caret" aria-hidden="true" />
               ) : null}
