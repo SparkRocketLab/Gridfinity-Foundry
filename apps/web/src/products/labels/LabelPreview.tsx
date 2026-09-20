@@ -44,12 +44,22 @@ export function LabelPreview({ content, compact = false }: LabelPreviewProps) {
               width={content.widthMm}
               height={content.heightMm}
               fill="#fff"
-              stroke="#d0d5dd"
-              strokeWidth="0.08"
+            />
+            <rect
+              x="0.11"
+              y="0.11"
+              width={content.widthMm - 0.22}
+              height={content.heightMm - 0.22}
+              fill="none"
+              stroke="#475569"
+              strokeWidth="0.22"
             />
             {boxes.icon && content.icon ? (
               <image
-                href={hardwareImageUrl(content.icon, content.standardId)}
+                href={
+                  content.iconHref ??
+                  hardwareImageUrl(content.icon, content.standardId)
+                }
                 x={boxes.icon.x}
                 y={boxes.icon.y}
                 width={boxes.icon.width}

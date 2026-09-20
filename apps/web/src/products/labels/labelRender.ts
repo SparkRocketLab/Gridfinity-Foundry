@@ -1,6 +1,6 @@
 import { encode } from "uqr";
 import { mmToPx, type LabelContent } from "@gridfinity-studio/labels";
-import { hardwareImageUrl } from "./HardwareIcons";
+import { labelIconHref } from "./HardwareIcons";
 
 export const LABEL_EXPORT_DPI = 300;
 
@@ -341,23 +341,24 @@ export async function rasterizeLabel(
   ctx.textBaseline = "alphabetic";
 
   if (boxes.icon && content.icon) {
-    const icon = await loadUrlImage(
-      hardwareImageUrl(content.icon, content.standardId),
-    );
-    const boxX = boxes.icon.x * scale;
-    const boxY = boxes.icon.y * scale;
-    const boxW = boxes.icon.width * scale;
-    const boxH = boxes.icon.height * scale;
-    const fit = Math.min(boxW / icon.width, boxH / icon.height);
-    const drawW = icon.width * fit;
-    const drawH = icon.height * fit;
-    ctx.drawImage(
-      icon,
-      boxX + (boxW - drawW) / 2,
-      boxY + (boxH - drawH) / 2,
-      drawW,
-      drawH,
-    );
+    const href = labelIconHref(content);
+    if (href) {
+      const icon = await loadUrlImage(href);
+      const boxX = boxes.icon.x * scale;
+      const boxY = boxes.icon.y * scale;
+      const boxW = boxes.icon.width * scale;
+      const boxH = boxes.icon.height * scale;
+      const fit = Math.min(boxW / icon.width, boxH / icon.height);
+      const drawW = icon.width * fit;
+      const drawH = icon.height * fit;
+      ctx.drawImage(
+        icon,
+        boxX + (boxW - drawW) / 2,
+        boxY + (boxH - drawH) / 2,
+        drawW,
+        drawH,
+      );
+    }
   }
 
   ctx.font = `700 ${boxes.title.size * scale}px "Source Sans 3", "Segoe UI", sans-serif`;

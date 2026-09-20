@@ -18,6 +18,8 @@
     "@gridfinity-studio/gridfinity": "0.1.0",
     "@gridfinity-studio/labels": "0.1.0",
     "@gridfinity-studio/vision": "0.1.0",
+    "@iconify-json/lucide": "^1.2.134",
+    "@iconify/utils": "^3.1.7",
     "@react-three/fiber": "^9.1.2",
     "heic2any": "^0.0.4",
     "react": "^19.0.0",
