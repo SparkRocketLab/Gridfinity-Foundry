@@ -3,7 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1d4ed8" />
+    <meta name="theme-color" content="#eff1f5" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("gridfinity-studio-theme");
+          var theme =
+            stored === "latte" || stored === "mocha"
+              ? stored
+              : window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "mocha"
+                : "latte";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme =
+            theme === "mocha" ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="Gridfinity Studio — AI-assisted parametric Gridfinity design"

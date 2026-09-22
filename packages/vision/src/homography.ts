@@ -96,6 +96,48 @@ export function applyHomography(h: Homography, p: Vec2): Vec2 {
   };
 }
 
+/** Row-major 3×3 product `a * b`. */
+export function multiplyHomography(a: Homography, b: Homography): Homography {
+  const out: number[] = [];
+  for (let row = 0; row < 3; row += 1) {
+    for (let col = 0; col < 3; col += 1) {
+      out.push(
+        a[row * 3]! * b[col]! +
+          a[row * 3 + 1]! * b[3 + col]! +
+          a[row * 3 + 2]! * b[6 + col]!,
+      );
+    }
+  }
+  return out;
+}
+
+function segmentLength(a: Vec2, b: Vec2): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/**
+ * Uniform world-mm scale so image points `a` and `b` map to `lengthMm` apart.
+ * Applied about the world origin (paper bottom-left).
+ */
+export function homographyWithKnownLength(
+  imageToWorld: Homography,
+  a: Vec2,
+  b: Vec2,
+  lengthMm: number,
+): Homography {
+  if (!(lengthMm > 0) || !Number.isFinite(lengthMm)) {
+    return imageToWorld;
+  }
+  const worldA = applyHomography(imageToWorld, a);
+  const worldB = applyHomography(imageToWorld, b);
+  const current = segmentLength(worldA, worldB);
+  if (current < 1e-6) {
+    return imageToWorld;
+  }
+  const scale = lengthMm / current;
+  return multiplyHomography([scale, 0, 0, 0, scale, 0, 0, 0, 1], imageToWorld);
+}
+
 /** Similarity (scale + optional Y flip) from a known-length segment in image pixels. */
 export function similarityFromSegment(
   a: Vec2,

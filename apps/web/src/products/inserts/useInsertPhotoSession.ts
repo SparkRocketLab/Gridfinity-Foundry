@@ -14,6 +14,7 @@ import {
   insertPointOnNearestOutline,
   migratePhotoToolsToImageSpace,
   removeOutlinePoint,
+  type Calibration,
   type Polygon,
   type StudioDocument,
   type Tool,
@@ -25,6 +26,7 @@ import {
   detectToolsOnPaper,
   clampPointToImage,
   computeHomography,
+  homographyWithKnownLength,
   paperPreset,
   paperWorldCorners,
   type PaperPresetId,
@@ -35,7 +37,12 @@ import {
   rasterizeForVision,
   closePhotoSource,
 } from "./decodePhoto";
-import { photoEditPoint } from "./insertPhotoMath";
+import {
+  photoEditPoint,
+  nextSelectedVertices,
+  toolVertexImagePoint,
+  type TraceVertex,
+} from "./insertPhotoMath";
 import { configurePhotoFileInput, isLikelyPhotoFile } from "./pickPhotoFile";
 import type { PhotoAction } from "./PhotoCanvas";
 import type { InsertMode } from "./InsertWorkflowTabs";
@@ -45,11 +52,7 @@ export type InsertDispatch = (
   options?: { coalesce?: boolean },
 ) => StudioDocument;
 
-export type PhotoSelectedVertex = {
-  toolId: string;
-  outlineIndex: number;
-  pointIndex: number;
-};
+export type PhotoSelectedVertex = TraceVertex;
 
 export type UseInsertPhotoSessionArgs = {
   session: DocumentSession;
@@ -98,8 +101,37 @@ export function useInsertPhotoSession({
   const photoSourceRef = useRef<CanvasImageSource | null>(null);
   const detectGen = useRef(0);
   const pointDragRef = useRef(false);
-  const [selectedVertex, setSelectedVertex] =
-    useState<PhotoSelectedVertex | null>(null);
+  const [selectedVertices, setSelectedVertices] = useState<TraceVertex[]>([]);
+  const [measuringLength, setMeasuringLength] = useState(false);
+  const selectedVertex =
+    selectedVertices[selectedVertices.length - 1] ?? null;
+
+  const setSelectedVertex = (vertex: TraceVertex | null) => {
+    if (vertex === null) {
+      setSelectedVertices([]);
+      return;
+    }
+    setSelectedVertices([vertex]);
+  };
+
+  const onSelectVertex = (vertex: TraceVertex) => {
+    setSelectedVertices((prev) =>
+      nextSelectedVertices(prev, vertex, measuringLength),
+    );
+  };
+
+  const startMeasureLength = () => {
+    setMeasuringLength(true);
+    setSelectedVertices([]);
+    setAction("edit-points");
+    setTraceStatus("Click two outline points, then enter the real distance");
+  };
+
+  const cancelMeasureLength = () => {
+    setMeasuringLength(false);
+    setSelectedVertices([]);
+    setTraceStatus(null);
+  };
 
   const photo = doc.assets.find((a) => a.kind === "photo");
   const photoUrl = photo ? blobUrls.current.get(photo.uri) ?? null : null;
@@ -143,6 +175,7 @@ export function useInsertPhotoSession({
     assetId: string,
     presetId: PaperPresetId = paper,
     nextAction?: PhotoAction,
+    scaleSegment?: Calibration["scaleSegment"] | null,
   ) => {
     if (corners.length !== 4) {
       return;
@@ -152,11 +185,29 @@ export function useInsertPhotoSession({
     const h = asset?.heightPx ?? imageSize.h;
     const clamped = corners.map((p) => clampPointToImage(p, w, h));
     const preset = paperPreset(presetId);
-    const homography = computeHomography(clamped, paperWorldCorners(preset));
+    const paperHomography = computeHomography(
+      clamped,
+      paperWorldCorners(preset),
+    );
+    const existing = session.Document.calibrations.find(
+      (c) => c.assetId === assetId,
+    );
+    const segment =
+      scaleSegment === undefined
+        ? existing?.scaleSegment
+        : (scaleSegment ?? undefined);
+    const homography = segment
+      ? homographyWithKnownLength(
+          paperHomography,
+          segment.a,
+          segment.b,
+          segment.lengthMm,
+        )
+      : paperHomography;
     dispatch({
       id: `calibrate-paper-${assetId}`,
       type: "CalibratePaper",
-      label: "Calibrate paper",
+      label: scaleSegment ? "Set known length" : "Calibrate paper",
       apply: (doc) =>
         upsertCalibrationCommand({
           id: `cal-${assetId}`,
@@ -165,6 +216,7 @@ export function useInsertPhotoSession({
           referenceSegment: { a: clamped[0]!, b: clamped[1]! },
           homography,
           imageCorners: clamped,
+          scaleSegment: segment,
         }).apply(migratePhotoToolsToImageSpace(doc)),
       invert: (d) => d,
     });
@@ -256,6 +308,7 @@ export function useInsertPhotoSession({
     });
     setSelectedToolId(tools[0]!.id);
     setSelectedVertex(null);
+    setMeasuringLength(false);
     setAction("edit-points");
     setTraceStatus(
       found.length === 1
@@ -490,6 +543,7 @@ export function useInsertPhotoSession({
       });
       setSelectedToolId(tool.id);
       setSelectedVertex(null);
+      setMeasuringLength(false);
       setAction("edit-points");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Trace failed");
@@ -514,6 +568,9 @@ export function useInsertPhotoSession({
       return;
     }
     if (action === "edit-points" && selectedToolId) {
+      if (measuringLength) {
+        return;
+      }
       const tool = doc.tools.find((t) => t.id === selectedToolId);
       if (!tool) {
         return;
@@ -534,6 +591,8 @@ export function useInsertPhotoSession({
   };
 
   const focusPaperEdit = () => {
+    setMeasuringLength(false);
+    setSelectedVertices([]);
     if (paperImageCorners?.length !== 4) {
       setAction("calibrate-paper");
       setPendingPoints([]);
@@ -552,9 +611,15 @@ export function useInsertPhotoSession({
       return;
     }
     setSelectedToolId(id);
+    if (id !== selectedToolId) {
+      setSelectedVertices([]);
+      setMeasuringLength(false);
+    }
     setAction("edit-points");
     setTraceStatus(
-      "Drag a point to move it. Click a point, then press Delete to remove it.",
+      measuringLength && id === selectedToolId
+        ? "Click two outline points, then enter the real distance"
+        : "Drag points to move, or click an edge to add a point",
     );
   };
 
@@ -606,9 +671,14 @@ export function useInsertPhotoSession({
       if ((event.target as HTMLElement | null)?.tagName === "INPUT") {
         return;
       }
+      if (measuringLength && event.key === "Escape") {
+        event.preventDefault();
+        cancelMeasureLength();
+        return;
+      }
       if (event.key === "n" || event.key === "N" || event.key === "Enter") {
         event.preventDefault();
-        setAction("add-tool");
+        onAddTool();
         return;
       }
       if (
@@ -626,7 +696,7 @@ export function useInsertPhotoSession({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, mode, action, selectedVertex, doc]);
+  }, [active, mode, action, selectedVertex, measuringLength, doc]);
 
   const onPaperCornerDrag = (index: number, imagePt: Vec2) => {
     if (!paperImageCorners) {
@@ -670,7 +740,9 @@ export function useInsertPhotoSession({
       coalesce: pointDragRef.current,
     });
     pointDragRef.current = true;
-    setSelectedVertex({ toolId, outlineIndex, pointIndex });
+    if (!measuringLength) {
+      setSelectedVertices([{ toolId, outlineIndex, pointIndex }]);
+    }
   };
 
   const onPointDragEnd = () => {
@@ -685,8 +757,52 @@ export function useInsertPhotoSession({
   };
 
   const onAddTool = () => {
+    setMeasuringLength(false);
+    setSelectedVertices([]);
     setAction("add-tool");
     setTraceStatus("Click a tool to trace");
+  };
+
+  const setKnownLength = (lengthMm: number) => {
+    if (!photo || !paperImageCorners || paperImageCorners.length !== 4) {
+      return;
+    }
+    if (!(lengthMm > 0.5) || !Number.isFinite(lengthMm)) {
+      setTraceStatus("Enter a length greater than 0.5 mm");
+      return;
+    }
+    if (!measuringLength || selectedVertices.length !== 2) {
+      return;
+    }
+    const tool = doc.tools.find((t) => t.id === selectedVertices[0]!.toolId);
+    if (!tool) {
+      return;
+    }
+    const a = toolVertexImagePoint(tool, selectedVertices[0]!, calibration);
+    const b = toolVertexImagePoint(tool, selectedVertices[1]!, calibration);
+    if (!a || !b) {
+      return;
+    }
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-3) {
+      setTraceStatus("Pick two distinct points");
+      return;
+    }
+    applyPaperCalibration(paperImageCorners, photo.id, paper, undefined, {
+      a,
+      b,
+      lengthMm,
+    });
+    setTraceStatus(
+      "Scale updated from the known length. Other traces use the same calibration.",
+    );
+  };
+
+  const clearKnownLength = () => {
+    if (!photo || !paperImageCorners || paperImageCorners.length !== 4) {
+      return;
+    }
+    applyPaperCalibration(paperImageCorners, photo.id, paper, undefined, null);
+    setTraceStatus("Using paper size for scale");
   };
 
   return {
@@ -699,7 +815,14 @@ export function useInsertPhotoSession({
     traceStatus,
     setTraceStatus,
     selectedVertex,
+    selectedVertices,
+    measuringLength,
     setSelectedVertex,
+    onSelectVertex,
+    startMeasureLength,
+    cancelMeasureLength,
+    setKnownLength,
+    clearKnownLength,
     photo,
     photoUrl,
     calibration,

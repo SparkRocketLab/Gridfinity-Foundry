@@ -4,8 +4,8 @@
   "description": "AI-assisted parametric Gridfinity design studio",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6f8",
-  "theme_color": "#1d4ed8",
+  "background_color": "#e6e9ef",
+  "theme_color": "#eff1f5",
   "lang": "en",
   "icons": [
     {

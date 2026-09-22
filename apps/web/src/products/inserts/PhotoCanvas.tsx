@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useStudioTheme } from "../../studio/ThemeProvider";
+import { themeColor } from "../../studio/theme";
 import type {
   Calibration,
   Tool,
   Vec2,
 } from "@gridfinity-studio/document";
-import { applyTransform2D } from "@gridfinity-studio/document";
-import { applyHomography, invertHomography } from "@gridfinity-studio/vision";
 import {
   PHOTO_ZOOM_STEP,
   canvasToImage,
@@ -16,6 +16,11 @@ import {
   zoomPhotoViewAt,
   type PhotoView,
 } from "./photoView";
+import {
+  sameTraceVertex,
+  toolOutlinePointToImage,
+  type TraceVertex,
+} from "./insertPhotoMath";
 
 export type PhotoAction =
   | "select"
@@ -49,41 +54,13 @@ type PhotoCanvasProps = {
     outlineIndex: number,
     pointIndex: number,
   ) => void;
-  onPointSelect?: (vertex: {
-    toolId: string;
-    outlineIndex: number;
-    pointIndex: number;
-  }) => void;
-  selectedVertex?: {
-    toolId: string;
-    outlineIndex: number;
-    pointIndex: number;
-  } | null;
+  onPointSelect?: (vertex: TraceVertex) => void;
+  selectedVertices?: TraceVertex[];
+  measuringLength?: boolean;
+  dimensionLabel?: string | null;
   onPaperCornerDrag?: (index: number, imagePt: Vec2) => void;
   onPaperCornerDragEnd?: () => void;
 };
-
-function worldToImage(pt: Vec2, calibration?: Calibration): Vec2 {
-  if (!calibration?.homography || calibration.homography.length < 9) {
-    return pt;
-  }
-  try {
-    return applyHomography(invertHomography(calibration.homography), pt);
-  } catch {
-    return pt;
-  }
-}
-
-function toolOutlinePointToImage(
-  point: Vec2,
-  tool: Tool,
-  calibration?: Calibration,
-): Vec2 {
-  if (tool.outlineSpace === "image") {
-    return point;
-  }
-  return worldToImage(applyTransform2D(point, tool.transform), calibration);
-}
 
 function isPanPointer(event: React.PointerEvent): boolean {
   return event.button === 1 || event.button === 2 || event.altKey;
@@ -106,10 +83,13 @@ export function PhotoCanvas({
   onPointDragEnd,
   onPointDelete,
   onPointSelect,
-  selectedVertex,
+  selectedVertices = [],
+  measuringLength = false,
+  dimensionLabel = null,
   onPaperCornerDrag,
   onPaperCornerDragEnd,
 }: PhotoCanvasProps) {
+  const { theme } = useStudioTheme();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<CanvasImageSource | null>(null);
@@ -285,7 +265,13 @@ export function PhotoCanvas({
     canvas.width = Math.max(1, Math.round(viewSize.w * dpr));
     canvas.height = Math.max(1, Math.round(viewSize.h * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#d8dee6";
+    const accent = themeColor("--accent", "#1e66f5");
+    const danger = themeColor("--danger", "#d20f39");
+    const success = themeColor("--success", "#40a02b");
+    const peach = themeColor("--peach", "#fe640b");
+    const muted = themeColor("--muted", "#6c6f85");
+    const handle = themeColor("--handle", "#eff1f5");
+    ctx.fillStyle = themeColor("--stage", "#dce0e8");
     ctx.fillRect(0, 0, viewSize.w, viewSize.h);
     ctx.setTransform(
       dpr * view.scale,
@@ -333,17 +319,20 @@ export function PhotoCanvas({
         );
         drawRing(
           pts,
-          issue ? "#c23b2a" : selected ? "#1d4ed8" : "#c23b2a",
+          issue ? danger : selected ? accent : danger,
           selected || issue,
         );
         if (selected && action === "edit-points") {
           pts.forEach((p, pi) => {
-            const isSel =
-              selectedVertex?.toolId === tool.id &&
-              selectedVertex.outlineIndex === oi &&
-              selectedVertex.pointIndex === pi;
-            ctx.fillStyle = "#fff";
-            ctx.strokeStyle = isSel ? "#1d4ed8" : "#64748b";
+            const isSel = selectedVertices.some((vertex) =>
+              sameTraceVertex(vertex, {
+                toolId: tool.id,
+                outlineIndex: oi,
+                pointIndex: pi,
+              }),
+            );
+            ctx.fillStyle = handle;
+            ctx.strokeStyle = isSel ? accent : muted;
             ctx.lineWidth = line;
             ctx.beginPath();
             ctx.arc(p.x, p.y, dot * (isSel ? 1.05 : 0.75), 0, Math.PI * 2);
@@ -354,22 +343,57 @@ export function PhotoCanvas({
       });
     }
 
+    if (action === "edit-points" && measuringLength && selectedVertices.length === 2) {
+      const tool = tools.find((t) => t.id === selectedVertices[0]!.toolId);
+      if (tool) {
+        const a = selectedVertices[0]!;
+        const b = selectedVertices[1]!;
+        const pa = tool.outlines[a.outlineIndex]?.points[a.pointIndex];
+        const pb = tool.outlines[b.outlineIndex]?.points[b.pointIndex];
+        if (pa && pb) {
+          const ia = toolOutlinePointToImage(pa, tool, calibration);
+          const ib = toolOutlinePointToImage(pb, tool, calibration);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = line;
+          ctx.setLineDash([dot * 1.4, dot * 0.9]);
+          ctx.beginPath();
+          ctx.moveTo(ia.x, ia.y);
+          ctx.lineTo(ib.x, ib.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const label = dimensionLabel;
+          if (label) {
+            const mx = (ia.x + ib.x) / 2;
+            const my = (ia.y + ib.y) / 2;
+            ctx.font = `${Math.max(11 / view.scale, 14 / view.scale)}px 'Source Sans 3', sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.lineWidth = Math.max(3 / view.scale, 4 / view.scale);
+            ctx.strokeStyle = handle;
+            ctx.strokeText(label, mx, my - dot);
+            ctx.fillStyle = accent;
+            ctx.fillText(label, mx, my - dot);
+          }
+        }
+      }
+    }
+
     if (paperQuad && paperQuad.length === 4) {
-      drawRing(paperQuad, "#16a34a", true);
+      drawRing(paperQuad, success, true);
       const editingPaper = action === "edit-paper";
       for (const p of paperQuad) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, editingPaper ? dot * 1.15 : dot, 0, Math.PI * 2);
-        ctx.fillStyle = "#16a34a";
+        ctx.fillStyle = success;
         ctx.fill();
         if (editingPaper) {
-          ctx.strokeStyle = "#fff";
+          ctx.strokeStyle = handle;
           ctx.lineWidth = line;
           ctx.stroke();
         }
       }
     } else if (calibration) {
-      ctx.strokeStyle = "#16a34a";
+      ctx.strokeStyle = success;
       ctx.lineWidth = line;
       ctx.beginPath();
       ctx.moveTo(calibration.referenceSegment.a.x, calibration.referenceSegment.a.y);
@@ -378,7 +402,7 @@ export function PhotoCanvas({
     }
 
     if (pendingPoints.length > 0) {
-      ctx.strokeStyle = "#f59e0b";
+      ctx.strokeStyle = peach;
       ctx.lineWidth = line;
       ctx.beginPath();
       ctx.moveTo(pendingPoints[0]!.x, pendingPoints[0]!.y);
@@ -388,7 +412,7 @@ export function PhotoCanvas({
       ctx.stroke();
     }
 
-    ctx.fillStyle = "#f59e0b";
+    ctx.fillStyle = peach;
     for (const p of pendingPoints) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, dot, 0, Math.PI * 2);
@@ -409,7 +433,10 @@ export function PhotoCanvas({
     imageVersion,
     view,
     viewSize,
-    selectedVertex,
+    selectedVertices,
+    measuringLength,
+    dimensionLabel,
+    theme,
   ]);
 
   const hitSlop = 12 / Math.max(view.scale, 0.001);
@@ -543,9 +570,15 @@ export function PhotoCanvas({
       />
       {action === "edit-points" ? (
         <div className="photo-edit-hint" role="status">
-          {selectedVertex
-            ? "Point selected — press Delete to remove it"
-            : "Drag points to move. Click a point, then press Delete to remove it. Click an edge to add one."}
+          {measuringLength
+            ? selectedVertices.length === 2
+              ? "Enter the real distance between these points to refine the scale"
+              : selectedVertices.length === 1
+                ? "Click a second outline point"
+                : "Click two outline points to set a known length"
+            : selectedVertices.length === 1
+              ? "Drag to move this point, or press Delete to remove it"
+              : "Drag points to move. Click an edge to add a point."}
         </div>
       ) : null}
       <div className="photo-zoom" role="group" aria-label="Photo zoom">

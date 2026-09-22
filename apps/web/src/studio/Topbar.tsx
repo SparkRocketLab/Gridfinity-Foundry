@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { LengthUnit } from "../units";
 import type { StudioExportFormat, StudioProduct, StudioScreen } from "./types";
 import { BrandMark } from "./BrandMark";
+import { ThemeToggle } from "./ThemeToggle";
 import { InsertWorkflowTabs } from "../products/inserts/InsertWorkflowTabs";
 import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
 
@@ -209,8 +210,10 @@ export function StudioTopbar({
         )}
       </div>
       {insertWorkflow ? <InsertWorkflowTabs {...insertWorkflow} /> : null}
-      {isHome ? null : (
-        <div className="topbar-actions">
+      <div className="topbar-actions">
+        <ThemeToggle />
+        {isHome ? null : (
+          <>
           {showUnits ? (
           <div className="unit-toggle" role="group" aria-label="Length units">
             <button
@@ -302,8 +305,9 @@ export function StudioTopbar({
             ) : null}
           </div>
           ) : null}
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </header>
   );
 }

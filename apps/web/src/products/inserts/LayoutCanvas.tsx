@@ -1,27 +1,26 @@
-import { useEffect, useRef } from "react";
-import type { Tool, Transform2D, Vec2 } from "@gridfinity-studio/document";
+import { useEffect, useRef, useState } from "react";
+import { useStudioTheme } from "../../studio/ThemeProvider";
+import { themeColor } from "../../studio/theme";
+import type {
+  Calibration,
+  Tool,
+  Transform2D,
+  Vec2,
+} from "@gridfinity-studio/document";
 import { applyTransform2D, offsetPolygon } from "@gridfinity-studio/document";
 import { isFingerNotch, isTopText, topTextGlyphContours, TOP_TEXT_SIZE_DEFAULT_MM, clampTopTextSizeMm } from "@gridfinity-studio/gridfinity";
+import {
+  cutoutBitmapCanvas,
+  cutoutDrawTransform,
+  readImageBuffer,
+  shouldOverlayToolPhoto,
+  toolPhotoSignature,
+  warpToolCutout,
+} from "./layoutToolPhoto";
 
 const PAD = 28;
 const HANDLE_SIZE = 7;
 const HANDLE_HIT = 11;
-const BIN_FILL = "#c5c9cf";
-const BIN_STROKE = "#6b7280";
-const TOOL_FILL = "#ffffff";
-const TOOL_STROKE = "#1f2328";
-const TOOL_SELECTED_FILL = "#f7f9fb";
-const NOTCH_FILL = "#d8dbe0";
-const NOTCH_STROKE = "#d06a32";
-const TEXT_FILL = "rgba(32, 96, 72, 0.18)";
-const TEXT_STROKE = "#206048";
-const TEXT_SELECTED_FILL = "rgba(32, 96, 72, 0.32)";
-const ISSUE_FILL = "rgba(194,59,42,0.18)";
-const ISSUE_STROKE = "#c23b2a";
-const WARN_FILL = "rgba(212,160,24,0.22)";
-const WARN_STROKE = "#c49214";
-const SPLIT_STROKE = "#e8913a";
-const LIP_STROKE = "rgba(80,88,98,0.55)";
 
 type LayoutHandle = { id: string; point: Vec2 };
 
@@ -42,6 +41,14 @@ export type LayoutSplitTile = {
   };
 };
 
+type CachedToolCutout = {
+  signature: string;
+  canvas: HTMLCanvasElement;
+  originX: number;
+  originY: number;
+  mmPerPx: number;
+};
+
 type LayoutCanvasProps = {
   widthMm: number;
   depthMm: number;
@@ -58,6 +65,12 @@ type LayoutCanvasProps = {
   drawing?: boolean;
   previewOutline?: Vec2[] | null;
   handles?: LayoutHandle[];
+  photoAssetId?: string | null;
+  photoUrl?: string | null;
+  photoSource?: CanvasImageSource | null;
+  photoWidth?: number;
+  photoHeight?: number;
+  calibration?: Calibration;
   onSelect: (toolId: string | null) => void;
   onMove: (toolId: string, transform: Transform2D) => void;
   onMoveEnd?: () => void;
@@ -167,13 +180,28 @@ function toolCanvasRing(
   depthMm: number,
   canvasW: number,
   canvasH: number,
+  clearanceMm: number,
 ): Vec2[][] {
   return tool.outlines.map((outline) =>
     offsetPolygon(
       outline.points.map((p) => applyTransform2D(p, tool.transform)),
-      tool.clearanceMm ?? 0,
+      clearanceMm,
     ).map((p) => worldToCanvas(p, widthMm, depthMm, canvasW, canvasH, PAD)),
   );
+}
+
+function pathRings(ctx: CanvasRenderingContext2D, rings: Vec2[][]) {
+  ctx.beginPath();
+  for (const ring of rings) {
+    if (ring.length < 2) {
+      continue;
+    }
+    ctx.moveTo(ring[0]!.x, ring[0]!.y);
+    for (const p of ring.slice(1)) {
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+  }
 }
 
 function hitToolsInOrder(tools: Tool[]): Tool[] {
@@ -196,6 +224,12 @@ export function LayoutCanvas({
   drawing = false,
   previewOutline,
   handles = [],
+  photoAssetId = null,
+  photoUrl = null,
+  photoSource = null,
+  photoWidth = 0,
+  photoHeight = 0,
+  calibration,
   onSelect,
   onMove,
   onMoveEnd,
@@ -206,6 +240,7 @@ export function LayoutCanvas({
   onHandleMove,
   onHandleMoveEnd,
 }: LayoutCanvasProps) {
+  const { theme } = useStudioTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef({ w: 640, h: 480 });
   const dragRef = useRef<
@@ -214,6 +249,98 @@ export function LayoutCanvas({
     | { kind: "draw" }
     | null
   >(null);
+  const cutoutsRef = useRef(new Map<string, CachedToolCutout>());
+  const toolsRef = useRef(tools);
+  const calibrationRef = useRef(calibration);
+  toolsRef.current = tools;
+  calibrationRef.current = calibration;
+  const [photoBuffer, setPhotoBuffer] = useState<ReturnType<
+    typeof readImageBuffer
+  >>(null);
+  const [cutoutGen, setCutoutGen] = useState(0);
+  const overlaySignature = tools
+    .filter(shouldOverlayToolPhoto)
+    .map((tool) => toolPhotoSignature(tool))
+    .join("|");
+  const homographyKey = calibration?.homography?.join(",") ?? "";
+
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (source: CanvasImageSource) => {
+      const buffer = readImageBuffer(
+        source,
+        photoWidth || 1,
+        photoHeight || 1,
+      );
+      if (!cancelled) {
+        setPhotoBuffer(buffer);
+      }
+    };
+    if (photoSource) {
+      apply(photoSource);
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!photoUrl || photoWidth < 1 || photoHeight < 1) {
+      setPhotoBuffer(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => apply(img);
+    img.onerror = () => {
+      if (!cancelled) {
+        setPhotoBuffer(null);
+      }
+    };
+    img.src = photoUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [photoSource, photoUrl, photoWidth, photoHeight]);
+
+  useEffect(() => {
+    const next = new Map<string, CachedToolCutout>();
+    const currentTools = toolsRef.current;
+    const currentCalibration = calibrationRef.current;
+    if (photoBuffer && photoAssetId) {
+      for (const tool of currentTools) {
+        if (
+          !shouldOverlayToolPhoto(tool) ||
+          tool.sourceAssetId !== photoAssetId
+        ) {
+          continue;
+        }
+        const signature = `${toolPhotoSignature(tool)}|${homographyKey}`;
+        const prev = cutoutsRef.current.get(tool.id);
+        if (prev && prev.signature === signature) {
+          next.set(tool.id, prev);
+          continue;
+        }
+        const warped = warpToolCutout({
+          source: photoBuffer,
+          imageToWorld: currentCalibration?.homography,
+          outlines: tool.outlines,
+        });
+        if (!warped) {
+          continue;
+        }
+        const canvas = cutoutBitmapCanvas(warped);
+        if (!canvas) {
+          continue;
+        }
+        next.set(tool.id, {
+          signature,
+          canvas,
+          originX: warped.originX,
+          originY: warped.originY,
+          mmPerPx: warped.mmPerPx,
+        });
+      }
+    }
+    cutoutsRef.current = next;
+    setCutoutGen((n) => n + 1);
+  }, [photoBuffer, photoAssetId, overlaySignature, homographyKey]);
 
   useEffect(() => {
     if (!drawing && dragRef.current?.kind === "draw") {
@@ -241,8 +368,28 @@ export function LayoutCanvas({
     if (!ctx) {
       return;
     }
+    const BIN_FILL = themeColor("--bin-fill", "#bcc0cc");
+    const BIN_STROKE = themeColor("--bin-stroke", "#8c8fa1");
+    const TOOL_FILL = themeColor("--tool-fill", "#eff1f5");
+    const TOOL_STROKE = themeColor("--tool-stroke", "#4c4f69");
+    const TOOL_SELECTED_FILL = themeColor("--tool-selected", "#e4e9fb");
+    const NOTCH_FILL = themeColor("--notch-fill", "#ccd0da");
+    const NOTCH_STROKE = themeColor("--notch-stroke", "#fe640b");
+    const TEXT_FILL = themeColor("--glyph-fill", "rgba(64, 160, 43, 0.2)");
+    const TEXT_STROKE = themeColor("--glyph-stroke", "#40a02b");
+    const TEXT_SELECTED_FILL = themeColor("--glyph-selected", "rgba(64, 160, 43, 0.36)");
+    const ISSUE_FILL = themeColor("--issue-fill", "rgba(210, 15, 57, 0.16)");
+    const ISSUE_STROKE = themeColor("--issue-stroke", "#d20f39");
+    const WARN_FILL = themeColor("--warn-fill", "rgba(223, 142, 29, 0.22)");
+    const WARN_STROKE = themeColor("--warn-stroke", "#df8e1d");
+    const SPLIT_STROKE = themeColor("--split-stroke", "#fe640b");
+    const LIP_STROKE = themeColor("--lip-stroke", "rgba(108, 111, 133, 0.55)");
+    const STAGE = themeColor("--stage", "#dce0e8");
+    const GRID_LINE = themeColor("--grid-line", "rgba(108, 111, 133, 0.32)");
+    const LABEL_INK = themeColor("--label-ink", "#5c5f77");
+    const HANDLE = themeColor("--handle", "#eff1f5");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#e8eef4";
+    ctx.fillStyle = STAGE;
     ctx.fillRect(0, 0, w, h);
     const origin = worldToCanvas({ x: 0, y: 0 }, widthMm, depthMm, w, h, PAD);
     const far = worldToCanvas({ x: widthMm, y: depthMm }, widthMm, depthMm, w, h, PAD);
@@ -254,7 +401,7 @@ export function LayoutCanvas({
     ctx.strokeRect(origin.x, far.y, far.x - origin.x, origin.y - far.y);
     ctx.setLineDash([]);
 
-    ctx.strokeStyle = "rgba(80,88,98,0.28)";
+    ctx.strokeStyle = GRID_LINE;
     ctx.lineWidth = 1;
     for (let col = 1; col < unitsX; col += 1) {
       const x = (col / unitsX) * widthMm;
@@ -436,7 +583,7 @@ export function LayoutCanvas({
       drawLipRect(0, 0, widthMm, depthMm);
     }
 
-    ctx.fillStyle = "#5b6472";
+    ctx.fillStyle = LABEL_INK;
     ctx.font = "12px 'Source Sans 3', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -519,8 +666,15 @@ export function LayoutCanvas({
         ctx.stroke();
         return;
       }
-      for (const ring of toolCanvasRing(tool, widthMm, depthMm, w, h)) {
-        if (notch) {
+      if (notch) {
+        for (const ring of toolCanvasRing(
+          tool,
+          widthMm,
+          depthMm,
+          w,
+          h,
+          tool.clearanceMm ?? 0,
+        )) {
           strokeRing(
             ctx,
             ring,
@@ -529,21 +683,72 @@ export function LayoutCanvas({
             selected || issue || warn ? 1.25 : 1,
             true,
           );
+        }
+        return;
+      }
+      const offsetRings = toolCanvasRing(
+        tool,
+        widthMm,
+        depthMm,
+        w,
+        h,
+        tool.clearanceMm ?? 0,
+      );
+      const fill = issue
+        ? ISSUE_FILL
+        : warn
+          ? WARN_FILL
+          : selected
+            ? TOOL_SELECTED_FILL
+            : TOOL_FILL;
+      const stroke = issue
+        ? ISSUE_STROKE
+        : warn
+          ? WARN_STROKE
+          : TOOL_STROKE;
+      const lineWidth = selected || issue || warn ? 1.25 : 1;
+      for (const ring of offsetRings) {
+        strokeRing(ctx, ring, fill, stroke, lineWidth);
+      }
+      const cutout = cutoutsRef.current.get(tool.id);
+      if (!cutout) {
+        return;
+      }
+      const innerRings = toolCanvasRing(tool, widthMm, depthMm, w, h, 0);
+      ctx.save();
+      pathRings(ctx, innerRings);
+      ctx.clip();
+      const mapped = cutoutDrawTransform(cutout, tool.transform, (p) =>
+        worldToCanvas(p, widthMm, depthMm, w, h, PAD),
+      );
+      ctx.setTransform(
+        mapped.a * dpr,
+        mapped.b * dpr,
+        mapped.c * dpr,
+        mapped.d * dpr,
+        mapped.e * dpr,
+        mapped.f * dpr,
+      );
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(cutout.canvas, 0, 0);
+      ctx.restore();
+      for (const ring of offsetRings) {
+        if (ring.length < 2) {
           continue;
         }
-        strokeRing(
-          ctx,
-          ring,
-          issue
-            ? ISSUE_FILL
-            : warn
-              ? WARN_FILL
-              : selected
-                ? TOOL_SELECTED_FILL
-                : TOOL_FILL,
-          issue ? ISSUE_STROKE : warn ? WARN_STROKE : TOOL_STROKE,
-          selected || issue || warn ? 1.25 : 1,
-        );
+        ctx.beginPath();
+        ctx.moveTo(ring[0]!.x, ring[0]!.y);
+        for (const p of ring.slice(1)) {
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lineWidth;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.setLineDash([]);
+        ctx.stroke();
       }
     };
 
@@ -562,7 +767,7 @@ export function LayoutCanvas({
 
     for (const handle of handles) {
       const p = worldToCanvas(handle.point, widthMm, depthMm, w, h, PAD);
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = HANDLE;
       ctx.strokeStyle = NOTCH_STROKE;
       ctx.lineWidth = 1;
       ctx.setLineDash([]);
@@ -592,6 +797,8 @@ export function LayoutCanvas({
     warnToolIds,
     previewOutline,
     handles,
+    cutoutGen,
+    theme,
   ]);
 
   const eventToCanvas = (event: React.PointerEvent<HTMLCanvasElement>): Vec2 => {

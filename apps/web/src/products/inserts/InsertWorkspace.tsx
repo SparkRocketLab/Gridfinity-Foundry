@@ -36,6 +36,7 @@ import { saveProject } from "../../persist/projectStore";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
+import { formatLength } from "../../units";
 import { InsertLayoutDock } from "./InsertLayoutDock";
 import { InsertPhotoDock } from "./InsertPhotoDock";
 import { InsertPreview } from "./InsertPreview";
@@ -55,6 +56,7 @@ import { PhotoUploadGate } from "./PhotoUploadGate";
 import type { InsertMode } from "./InsertWorkflowTabs";
 import { useInsertLayoutSession } from "./useInsertLayoutSession";
 import { useInsertPhotoSession } from "./useInsertPhotoSession";
+import { traceVerticesLengthMm } from "./insertPhotoMath";
 
 function createInitialInsertSession(): DocumentSession {
   const doc = createEmptyDocument({ title: "Insert" });
@@ -263,6 +265,17 @@ export function InsertWorkspace({
     active,
   });
   const selected = layout.selected;
+  const knownLengthMm = useMemo(() => {
+    if (!photo.measuringLength || photo.selectedVertices.length !== 2) {
+      return null;
+    }
+    const [a, b] = photo.selectedVertices;
+    const tool = photoTools.find((item) => item.id === a!.toolId);
+    if (!tool || !b) {
+      return null;
+    }
+    return traceVerticesLengthMm(tool, a!, b, photo.calibration);
+  }, [photo.selectedVertices, photo.calibration, photoTools, photo.measuringLength]);
 
   useEffect(() => {
     if (!active) {
@@ -431,6 +444,11 @@ export function InsertWorkspace({
                 selectedToolId={selectedToolId}
                 selected={selected}
                 selectedVertex={photo.selectedVertex}
+                selectedVertices={photo.selectedVertices}
+                measuringLength={photo.measuringLength}
+                knownLengthMm={knownLengthMm}
+                hasScaleSegment={Boolean(photo.calibration?.scaleSegment)}
+                lengthUnit={lengthUnit}
                 traceIssueIds={traceIssueIds}
                 traceIssues={traceIssues}
                 pendingPoints={photo.pendingPoints}
@@ -448,7 +466,12 @@ export function InsertWorkspace({
                   dispatch(deleteToolCommand(toolId));
                   setSelectedToolId(null);
                   photo.setSelectedVertex(null);
+                  photo.cancelMeasureLength();
                 }}
+                onSetKnownLength={photo.setKnownLength}
+                onClearKnownLength={photo.clearKnownLength}
+                onStartMeasureLength={photo.startMeasureLength}
+                onCancelMeasureLength={photo.cancelMeasureLength}
               />
             ) : null}
             {mode === "layout" && bin ? (
@@ -524,8 +547,14 @@ export function InsertWorkspace({
                     onPointDrag={photo.onPointDrag}
                     onPointDragEnd={photo.onPointDragEnd}
                     onPointDelete={photo.deleteToolPoint}
-                    onPointSelect={photo.setSelectedVertex}
-                    selectedVertex={photo.selectedVertex}
+                    onPointSelect={photo.onSelectVertex}
+                    selectedVertices={photo.selectedVertices}
+                    measuringLength={photo.measuringLength}
+                    dimensionLabel={
+                      knownLengthMm != null
+                        ? formatLength(knownLengthMm, lengthUnit)
+                        : null
+                    }
                     onPaperCornerDrag={photo.onPaperCornerDrag}
                     onPaperCornerDragEnd={photo.onPaperCornerDragEnd}
                   />
@@ -559,6 +588,12 @@ export function InsertWorkspace({
                   drawing={layout.drawingNotch}
                   previewOutline={layout.notchPreview}
                   handles={layout.notchHandles}
+                  photoAssetId={photo.photo?.id ?? null}
+                  photoUrl={photo.photoUrl}
+                  photoSource={photo.photoSource}
+                  photoWidth={photo.photo?.widthPx ?? photo.imageSize.w}
+                  photoHeight={photo.photo?.heightPx ?? photo.imageSize.h}
+                  calibration={photo.calibration}
                   onSelect={setSelectedToolId}
                   onMove={layout.onMove}
                   onMoveEnd={layout.onMoveEnd}

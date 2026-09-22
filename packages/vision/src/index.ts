@@ -24,8 +24,10 @@ export type { DetectPaperResult } from "./detectPaper.js";
 export {
   applyHomography,
   computeHomography,
+  homographyWithKnownLength,
   invertHomography,
   mmPerPixelFromSegment,
+  multiplyHomography,
   similarityFromSegment,
   warpImage,
 } from "./homography.js";

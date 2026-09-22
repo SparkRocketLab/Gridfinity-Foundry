@@ -15,9 +15,9 @@ const AXIS_SIZE = 108;
 const AXIS_CENTER = AXIS_SIZE / 2;
 const AXIS_RADIUS = 32;
 const AXIS_COLORS = {
-  x: "#ef4444",
-  y: "#22c55e",
-  z: "#3b82f6",
+  x: "var(--danger)",
+  y: "var(--success)",
+  z: "var(--accent)",
 } as const;
 const AXIS_LABELS = { x: "X", y: "Y", z: "Z" } as const;
 
@@ -54,7 +54,7 @@ function ViewCubeIcon({ viewId }: { viewId: ViewId }) {
           points={face.points}
           fill={face.fill}
           fillOpacity={face.opacity}
-          stroke="#2f3542"
+          stroke="var(--cube-stroke)"
           strokeWidth="1.25"
           strokeLinejoin="round"
         />

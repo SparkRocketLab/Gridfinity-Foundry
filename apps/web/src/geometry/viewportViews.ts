@@ -171,8 +171,8 @@ export type CubeIconFace = {
 };
 
 const ICON_FILL = {
-  cube: "#dfe4eb",
-  highlight: "#3b82f6",
+  cube: "var(--cube-face)",
+  highlight: "var(--accent)",
 };
 
 const CUBE_SIDES: { id: CubeFaceId; normal: THREE.Vector3 }[] = [

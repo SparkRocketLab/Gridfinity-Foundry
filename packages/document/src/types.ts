@@ -65,6 +65,11 @@ export type Calibration = {
   homography?: number[];
   /** Image-space paper corners when calibrated from a page. */
   imageCorners?: Vec2[];
+  /**
+   * Known real length between two image-space points. Applied as a uniform
+   * world-mm scale on the paper homography (further calibration).
+   */
+  scaleSegment?: { a: Vec2; b: Vec2; lengthMm: number };
 };
 
 export type Measurement = {

@@ -13,9 +13,11 @@ import {
   type ViewId,
 } from "./viewportViews";
 import { MM_PER_INCH } from "../units";
+import { useStudioTheme } from "../studio/ThemeProvider";
+import { themeColor } from "../studio/theme";
 import { DEFAULT_BASEPLATE_COLOR, darkenHex } from "./meshColors";
 
-function ViewportGrid() {
+function ViewportGrid({ color, opacity }: { color: string; opacity: number }) {
   const geometry = useMemo(() => {
     const extentIn = 48;
     const extent = extentIn * MM_PER_INCH;
@@ -35,9 +37,9 @@ function ViewportGrid() {
   return (
     <lineSegments geometry={geometry} frustumCulled={false} position={[0, 0, -0.15]}>
       <lineBasicMaterial
-        color="#3b82f6"
+        color={color}
         transparent
-        opacity={0.45}
+        opacity={opacity}
         depthWrite={false}
         toneMapped={false}
       />
@@ -45,8 +47,14 @@ function ViewportGrid() {
   );
 }
 
-function PreviewMesh({ mesh }: { mesh: MeshPreview }) {
-  const fillColor = mesh.color ?? DEFAULT_BASEPLATE_COLOR;
+function PreviewMesh({
+  mesh,
+  fallbackColor,
+}: {
+  mesh: MeshPreview;
+  fallbackColor: string;
+}) {
+  const fillColor = mesh.color ?? fallbackColor;
   const edgeColor = darkenHex(fillColor, 0.52);
 
   const geom = useMemo(() => {
@@ -360,6 +368,15 @@ export function BaseplateViewport({
   meshes: MeshPreview[];
   generating?: boolean;
 }) {
+  const { theme } = useStudioTheme();
+  const viewportBackground = themeColor("--viewport-bg", "#dce0e8");
+  const viewportSky = themeColor("--viewport-sky", "#eff1f5");
+  const viewportGround = themeColor("--viewport-ground", "#bcc0cc");
+  const viewportGrid = themeColor("--viewport-grid", "#1e66f5");
+  const viewportGridOpacity = Number(
+    themeColor("--viewport-grid-opacity", "0.28"),
+  );
+  const meshFallback = themeColor("--mesh", DEFAULT_BASEPLATE_COLOR);
   const [viewCommand, setViewCommand] = useState<ViewCommand | null>(null);
   const cameraStateRef = useRef<CameraOrientationState>({
     quaternion: new THREE.Quaternion(),
@@ -393,14 +410,21 @@ export function BaseplateViewport({
         }}
         gl={{ antialias: true }}
       >
-        <color attach="background" args={["#e8eef4"]} />
-        <ambientLight intensity={0.82} />
-        <hemisphereLight color="#f8fbff" groundColor="#c5ccd6" intensity={0.45} />
+        <color attach="background" args={[viewportBackground]} />
+        <ambientLight intensity={theme === "mocha" ? 0.62 : 0.82} />
+        <hemisphereLight
+          color={viewportSky}
+          groundColor={viewportGround}
+          intensity={theme === "mocha" ? 0.38 : 0.45}
+        />
         <directionalLight position={[60, -40, 120]} intensity={0.95} />
         <directionalLight position={[-50, 70, 40]} intensity={0.28} />
-        <ViewportGrid />
+        <ViewportGrid
+          color={viewportGrid}
+          opacity={Number.isFinite(viewportGridOpacity) ? viewportGridOpacity : 0.28}
+        />
         {meshes.map((mesh, index) => (
-          <PreviewMesh key={index} mesh={mesh} />
+          <PreviewMesh key={index} mesh={mesh} fallbackColor={meshFallback} />
         ))}
         <CameraRig
           meshes={meshes}

@@ -1,5 +1,5 @@
-/** Default baseplate preview fill (theme accent blue, soft). */
-export const DEFAULT_BASEPLATE_COLOR = "#dbe8fc";
+/** Default baseplate preview fill (Latte blue, softened toward Base). */
+export const DEFAULT_BASEPLATE_COLOR = "#c6d4f8";
 
 /** Darken a hex color toward black for CAD-style edge lines. */
 export function darkenHex(hex: string, factor = 0.55): string {

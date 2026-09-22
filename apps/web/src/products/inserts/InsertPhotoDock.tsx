@@ -1,10 +1,23 @@
+import { useEffect, useRef, useState } from "react";
 import type { Tool, ToolOutlineIssue } from "@gridfinity-studio/document";
 import type { PaperPresetId } from "@gridfinity-studio/vision";
+import { finalizeNumericValue } from "../../draftNumber";
+import {
+  displayToMm,
+  formatLength,
+  lengthBound,
+  lengthDigits,
+  lengthLabel,
+  lengthStep,
+  mmToDisplay,
+  type LengthUnit,
+} from "../../units";
 import type { PhotoAction } from "./PhotoCanvas";
 import {
   issuePrimaryToolId,
   outlineIssueMessage,
 } from "./insertIssues";
+import type { TraceVertex } from "./insertPhotoMath";
 
 export type InsertPhotoDockProps = {
   paper: PaperPresetId;
@@ -15,11 +28,12 @@ export type InsertPhotoDockProps = {
   photoTools: Tool[];
   selectedToolId: string | null;
   selected: Tool | undefined;
-  selectedVertex: {
-    toolId: string;
-    outlineIndex: number;
-    pointIndex: number;
-  } | null;
+  selectedVertex: TraceVertex | null;
+  selectedVertices: TraceVertex[];
+  measuringLength: boolean;
+  knownLengthMm: number | null;
+  hasScaleSegment: boolean;
+  lengthUnit: LengthUnit;
   traceIssueIds: Set<string>;
   traceIssues: ToolOutlineIssue[];
   pendingPoints: { x: number; y: number }[];
@@ -38,7 +52,66 @@ export type InsertPhotoDockProps = {
     pointIndex: number,
   ) => void;
   onDeleteTool: (toolId: string) => void;
+  onSetKnownLength: (lengthMm: number) => void;
+  onClearKnownLength: () => void;
+  onStartMeasureLength: () => void;
+  onCancelMeasureLength: () => void;
 };
+
+function KnownLengthField({
+  currentMm,
+  unit,
+  onCommitMm,
+}: {
+  currentMm: number;
+  unit: LengthUnit;
+  onCommitMm: (mm: number) => void;
+}) {
+  const min = lengthBound(0.5, unit);
+  const max = lengthBound(2000, unit);
+  const display = mmToDisplay(currentMm, unit);
+  const [draft, setDraft] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDraft(null);
+  }, [currentMm]);
+
+  const commit = () => {
+    const raw =
+      inputRef.current?.value ?? draft ?? display.toFixed(lengthDigits(unit));
+    const nextDisplay = finalizeNumericValue(raw, min, max, display);
+    setDraft(null);
+    onCommitMm(displayToMm(nextDisplay, unit));
+  };
+
+  return (
+    <div className="tool-actions-row">
+      <span className="field-shell">
+        <input
+          ref={inputRef}
+          type="number"
+          min={min}
+          max={max}
+          step={lengthStep(unit, 0.1)}
+          value={draft !== null ? draft : display.toFixed(lengthDigits(unit))}
+          aria-label="Known length between selected points"
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <span className="field-suffix">{lengthLabel(unit)}</span>
+      </span>
+      <button type="button" className="primary" onClick={commit}>
+        Apply
+      </button>
+    </div>
+  );
+}
 
 export function InsertPhotoDock({
   paper,
@@ -50,6 +123,11 @@ export function InsertPhotoDock({
   selectedToolId,
   selected,
   selectedVertex,
+  selectedVertices,
+  measuringLength,
+  knownLengthMm,
+  hasScaleSegment,
+  lengthUnit,
   traceIssueIds,
   traceIssues,
   pendingPoints,
@@ -64,6 +142,10 @@ export function InsertPhotoDock({
   onRenameTool,
   onDeleteToolPoint,
   onDeleteTool,
+  onSetKnownLength,
+  onClearKnownLength,
+  onStartMeasureLength,
+  onCancelMeasureLength,
 }: InsertPhotoDockProps) {
   return (
     <>
@@ -181,8 +263,47 @@ export function InsertPhotoDock({
           <div className="tool-actions">
             <button
               type="button"
+              className={measuringLength ? "primary" : undefined}
+              aria-pressed={measuringLength}
+              onClick={() =>
+                measuringLength
+                  ? onCancelMeasureLength()
+                  : onStartMeasureLength()
+              }
+            >
+              {measuringLength ? "Cancel measurement" : "Set known length"}
+            </button>
+            {measuringLength ? (
+              knownLengthMm != null && selectedVertices.length === 2 ? (
+                <label className="field">
+                  <span>Known length</span>
+                  <KnownLengthField
+                    currentMm={knownLengthMm}
+                    unit={lengthUnit}
+                    onCommitMm={onSetKnownLength}
+                  />
+                  <span className="field-note">
+                    Current {formatLength(knownLengthMm, lengthUnit)}. Applies to
+                    all traces.
+                  </span>
+                </label>
+              ) : (
+                <p className="hint">
+                  Click two outline points, then enter the real distance.
+                </p>
+              )
+            ) : null}
+            {hasScaleSegment ? (
+              <button type="button" onClick={onClearKnownLength}>
+                Use paper size
+              </button>
+            ) : null}
+            <button
+              type="button"
               className={
-                selectedVertex && selectedVertex.toolId === selected.id
+                !measuringLength &&
+                selectedVertex &&
+                selectedVertex.toolId === selected.id
                   ? "primary"
                   : undefined
               }

@@ -1,17 +1,62 @@
-:root {
+/*
+ * Catppuccin flavors: https://catppuccin.com/palette/
+ * Latte is the light theme. Mocha is the dark theme.
+ * Roles follow the style guide: Base/Mantle/Crust for surfaces,
+ * Text and Subtext for type, Blue for accent, Red/Green/Yellow/Peach for status.
+ */
+:root,
+:root[data-theme="latte"] {
   color-scheme: light;
-  --bg: #f4f6f8;
-  --surface: #ffffff;
-  --dock: #ffffff;
-  --stage: #eef1f5;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --accent: #1d4ed8;
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, white);
-  --danger: #c23b2a;
-  --success: #15803d;
-  --line: rgba(15, 23, 42, 0.08);
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --bg: #e6e9ef; /* Mantle */
+  --surface: #eff1f5; /* Base */
+  --stage: #dce0e8; /* Crust */
+  --overlay: #ccd0da; /* Surface 0 */
+  --ink: #4c4f69; /* Text */
+  --muted: #6c6f85; /* Subtext 0 */
+  --faint: #9ca0b0; /* Overlay 0 */
+  --accent: #1e66f5; /* Blue */
+  --on-fill: #eff1f5;
+  --emphasis-mix: #11111b;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --danger: #d20f39; /* Red */
+  --success: #40a02b; /* Green */
+  --warning: #df8e1d; /* Yellow */
+  --peach: #fe640b; /* Peach */
+  --callout-bg: color-mix(in srgb, var(--peach) 14%, var(--surface));
+  --callout-border: color-mix(in srgb, var(--peach) 48%, var(--surface));
+  --callout-ink: #e64553; /* Maroon */
+  --line: #ccd0da; /* Surface 0 */
+  --shadow: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent);
+  --shadow-lg: 0 10px 28px color-mix(in srgb, var(--ink) 14%, transparent);
+  /* Icon art is black linework, so the well stays light in both flavors. */
+  --paper: #eff1f5;
+  --handle: #eff1f5;
+  --viewport-bg: #dce0e8;
+  --viewport-sky: #eff1f5;
+  --viewport-ground: #bcc0cc;
+  --viewport-grid: #1e66f5;
+  --viewport-grid-opacity: 0.28;
+  --mesh: #c6d4f8;
+  --bin-fill: #bcc0cc;
+  --bin-stroke: #8c8fa1;
+  --grid-line: rgba(108, 111, 133, 0.32);
+  --tool-fill: #eff1f5;
+  --tool-stroke: #4c4f69;
+  --tool-selected: #e4e9fb;
+  --notch-fill: #ccd0da;
+  --notch-stroke: #fe640b;
+  --glyph-fill: rgba(64, 160, 43, 0.2);
+  --glyph-stroke: #40a02b;
+  --glyph-selected: rgba(64, 160, 43, 0.36);
+  --issue-fill: rgba(210, 15, 57, 0.16);
+  --issue-stroke: #d20f39;
+  --warn-fill: rgba(223, 142, 29, 0.22);
+  --warn-stroke: #df8e1d;
+  --split-stroke: #fe640b;
+  --lip-stroke: rgba(108, 111, 133, 0.55);
+  --label-ink: #5c5f77;
+  --cube-face: #ccd0da;
+  --cube-stroke: #4c4f69;
   --font-display: "Plus Jakarta Sans", "Source Sans 3", sans-serif;
   --font-body: "Source Sans 3", "Segoe UI", sans-serif;
   --radius-sm: 6px;
@@ -25,14 +70,73 @@
   --control-height: 32px;
   --dock-width: 280px;
   --topbar-height: 3.25rem;
-  /* Legacy aliases used by a few remaining rules */
-  --stone-0: #e8ecf0;
-  --stone-1: #dce1e8;
-  --stone-2: var(--bg);
+}
+
+:root[data-theme="mocha"] {
+  color-scheme: dark;
+  --bg: #1e1e2e; /* Base */
+  --surface: #313244; /* Surface 0 */
+  --stage: #11111b; /* Crust */
+  --overlay: #45475a; /* Surface 1 */
+  --ink: #cdd6f4; /* Text */
+  --muted: #a6adc8; /* Subtext 0 */
+  --faint: #6c7086; /* Overlay 0 */
+  --accent: #89b4fa; /* Blue */
+  --on-fill: #1e1e2e;
+  --emphasis-mix: #eff1f5;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  --danger: #f38ba8; /* Red */
+  --success: #a6e3a1; /* Green */
+  --warning: #f9e2af; /* Yellow */
+  --peach: #fab387; /* Peach */
+  --callout-bg: color-mix(in srgb, var(--peach) 16%, var(--surface));
+  --callout-border: color-mix(in srgb, var(--peach) 46%, var(--surface));
+  --callout-ink: #fab387;
+  --line: #45475a;
+  --shadow: 0 1px 2px color-mix(in srgb, #11111b 55%, transparent);
+  --shadow-lg: 0 12px 32px color-mix(in srgb, #11111b 62%, transparent);
+  --paper: #eff1f5;
+  --handle: #cdd6f4;
+  --viewport-bg: #11111b;
+  --viewport-sky: #313244;
+  --viewport-ground: #181825;
+  --viewport-grid: #89b4fa;
+  --viewport-grid-opacity: 0.2;
+  --mesh: #7f9ad4;
+  --bin-fill: #45475a;
+  --bin-stroke: #7f849c;
+  --grid-line: rgba(166, 173, 200, 0.28);
+  --tool-fill: #1e1e2e;
+  --tool-stroke: #cdd6f4;
+  --tool-selected: #3b4268;
+  --notch-fill: #313244;
+  --notch-stroke: #fab387;
+  --glyph-fill: rgba(166, 227, 161, 0.2);
+  --glyph-stroke: #a6e3a1;
+  --glyph-selected: rgba(166, 227, 161, 0.36);
+  --issue-fill: rgba(243, 139, 168, 0.2);
+  --issue-stroke: #f38ba8;
+  --warn-fill: rgba(249, 226, 175, 0.2);
+  --warn-stroke: #f9e2af;
+  --split-stroke: #fab387;
+  --lip-stroke: rgba(166, 173, 200, 0.48);
+  --label-ink: #bac2de;
+  --cube-face: #45475a;
+  --cube-stroke: #cdd6f4;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  accent-color: var(--accent);
+  scrollbar-color: var(--faint) transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--ink);
 }
 
 html,
@@ -147,7 +251,7 @@ html:has(.app.is-home) body {
 }
 
 .brand-home:hover .brand-mark {
-  color: color-mix(in srgb, var(--accent) 82%, black);
+  color: color-mix(in srgb, var(--accent) 82%, var(--emphasis-mix));
 }
 
 .topbar.is-home {
@@ -264,7 +368,7 @@ html:has(.app.is-home) body {
 
 .home-card-action:hover:not(:disabled) {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   border-color: var(--accent);
 }
 
@@ -358,7 +462,7 @@ html:has(.app.is-home) body {
 .topbar-tabs-sep {
   display: inline-flex;
   align-items: center;
-  color: color-mix(in srgb, var(--muted) 55%, white);
+  color: var(--faint);
   padding: 0 0.15rem;
   pointer-events: none;
 }
@@ -547,11 +651,11 @@ html:has(.app.is-home) body {
   pointer-events: auto;
   display: block;
   overflow: visible;
-  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.12));
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--ink) 22%, transparent));
 }
 
 .viewport-axes-well {
-  fill: color-mix(in srgb, #fff 86%, transparent);
+  fill: color-mix(in srgb, var(--surface) 88%, transparent);
   stroke: var(--line);
   stroke-width: 1;
 }
@@ -563,7 +667,7 @@ html:has(.app.is-home) body {
   text-anchor: middle;
   dominant-baseline: central;
   paint-order: stroke;
-  stroke: #0f172a;
+  stroke: var(--ink);
   stroke-width: 3px;
   pointer-events: none;
 }
@@ -574,7 +678,7 @@ html:has(.app.is-home) body {
 }
 
 .viewport-axes-hit:hover {
-  fill: color-mix(in srgb, #fff 16%, transparent);
+  fill: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
 .viewport-axes-hit:focus {
@@ -582,7 +686,7 @@ html:has(.app.is-home) body {
 }
 
 .viewport-axes-hit:focus-visible {
-  fill: color-mix(in srgb, #fff 16%, transparent);
+  fill: color-mix(in srgb, var(--ink) 12%, transparent);
   stroke: var(--accent);
   stroke-width: 2;
 }
@@ -647,10 +751,23 @@ html:has(.app.is-home) body {
 .field {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 0.25rem;
   margin-bottom: 0.45rem;
   color: var(--muted);
   font-size: 0.84rem;
+}
+
+.field-shell,
+.field > input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
+.field > select {
+  width: 100%;
+}
+
+.field-note {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .field input:not([type="checkbox"]):not([type="range"]) {
@@ -776,8 +893,8 @@ html:has(.app.is-home) body {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
-  width: 2.35rem;
-  height: 1.3rem;
+  width: 2.55rem;
+  height: 1.45rem;
 }
 
 .field.toggle .toggle-control input[type="checkbox"] {
@@ -804,7 +921,7 @@ html:has(.app.is-home) body {
   width: 100%;
   height: 100%;
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--overlay);
   border: 1px solid var(--line);
   transition: background 160ms ease, border-color 160ms ease;
   pointer-events: none;
@@ -814,14 +931,14 @@ html:has(.app.is-home) body {
   content: "";
   position: absolute;
   top: 50%;
-  left: 0.15rem;
-  width: 0.9rem;
-  height: 0.9rem;
+  left: 0.16rem;
+  width: 1.02rem;
+  height: 1.02rem;
   border-radius: calc(var(--radius-sm) - 1px);
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   transform: translateY(-50%);
-  transition: transform 160ms ease, border-color 160ms ease;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
   box-shadow: var(--shadow);
 }
 
@@ -834,8 +951,9 @@ html:has(.app.is-home) body {
   .toggle-control
   input[type="checkbox"]:checked
   + .toggle-track::after {
-  transform: translate(0.95rem, -50%);
-  border-color: #fff;
+  transform: translate(1.1rem, -50%);
+  background: var(--on-fill);
+  border-color: var(--on-fill);
 }
 
 .field.toggle
@@ -871,6 +989,65 @@ html:has(.app.is-home) body {
 .unit-toggle button.active {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.theme-toggle-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.theme-toggle-options {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  min-height: var(--control-height);
+}
+
+.theme-toggle-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  border-radius: 0;
+  min-height: var(--control-height);
+  padding: 0.3rem 0.55rem;
+  background: transparent;
+}
+
+.theme-toggle-options button + button {
+  border-left: 1px solid var(--line);
+}
+
+.theme-toggle-options button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.theme-swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  flex-shrink: 0;
+}
+
+.theme-swatch.is-latte {
+  background: linear-gradient(135deg, #eff1f5 52%, #1e66f5 52%);
+}
+
+.theme-swatch.is-mocha {
+  background: linear-gradient(135deg, #1e1e2e 52%, #89b4fa 52%);
 }
 
 .export-menu {
@@ -945,13 +1122,13 @@ button:hover:not(:disabled) {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, black);
-  border-color: color-mix(in srgb, var(--accent) 88%, black);
-  color: #fff;
+  background: color-mix(in srgb, var(--accent) 86%, var(--emphasis-mix));
+  border-color: color-mix(in srgb, var(--accent) 86%, var(--emphasis-mix));
+  color: var(--on-fill);
 }
 
 button:disabled {
@@ -1134,9 +1311,9 @@ button:disabled {
   margin: 0.1rem 0 0.65rem;
   padding: 0.5rem 0.65rem;
   border-radius: var(--radius-sm);
-  background: #fff7ed;
-  border: 1px solid #fdba74;
-  color: #9a3412;
+  background: var(--callout-bg);
+  border: 1px solid var(--callout-border);
+  color: var(--callout-ink);
   font-size: 0.78rem;
   line-height: 1.4;
 }
@@ -1196,16 +1373,16 @@ button:disabled {
 
 .tool-list li.has-issue.is-selected {
   border-color: var(--danger);
-  background: rgba(194, 59, 42, 0.08);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
 }
 
 .tool-list li.has-warn {
-  border-color: #c49214;
+  border-color: var(--warning);
 }
 
 .tool-list li.has-warn.is-selected {
-  border-color: #c49214;
-  background: rgba(212, 160, 24, 0.12);
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 16%, var(--surface));
 }
 
 .layout-issues {
@@ -1226,7 +1403,7 @@ button:disabled {
 
 .layout-issues li.is-warn,
 .layout-issues li.is-warn .issue-link {
-  color: #9a7010;
+  color: var(--warning);
 }
 
 .issue-link {
@@ -1273,11 +1450,22 @@ button:disabled {
   width: 100%;
 }
 
+.tool-actions-row > .field-shell {
+  flex: 1;
+  min-width: 0;
+}
+
 .tool-actions-row > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
+}
+
+.tool-actions-row > button.primary {
+  width: auto;
+  margin-bottom: 0;
+  flex: 0 0 auto;
 }
 
 .btn-icon {
@@ -1290,11 +1478,11 @@ button:disabled {
 button.danger {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
-  background: color-mix(in srgb, var(--danger) 8%, #fff);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
 }
 
 button.danger:hover:not(:disabled) {
-  color: #fff;
+  color: var(--on-fill);
   border-color: var(--danger);
   background: var(--danger);
 }
@@ -1546,8 +1734,8 @@ button.danger:hover:not(:disabled) {
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.2;
-  border: 1px solid color-mix(in srgb, #fff 42%, transparent);
-  background: color-mix(in srgb, #fff 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on-fill) 42%, transparent);
+  background: color-mix(in srgb, var(--on-fill) 16%, transparent);
   color: inherit;
 }
 
@@ -1574,7 +1762,7 @@ button.danger:hover:not(:disabled) {
 .label-picker-trigger {
   width: 100%;
   text-align: left;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   padding: 0.5rem 0.6rem;
   min-height: 2.4rem;
@@ -1586,10 +1774,10 @@ button.danger:hover:not(:disabled) {
   left: 0;
   right: 0;
   top: calc(100% + 0.25rem);
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 10px 28px rgba(28, 31, 38, 0.16);
+  box-shadow: var(--shadow-lg);
   max-height: 22rem;
   display: flex;
   flex-direction: column;
@@ -1652,7 +1840,7 @@ button.danger:hover:not(:disabled) {
   height: 2.4rem;
   object-fit: contain;
   flex-shrink: 0;
-  background: #fff;
+  background: var(--paper);
 }
 
 .dock .label-dock-btn {
@@ -1742,7 +1930,7 @@ button.danger:hover:not(:disabled) {
 
 .label-current.is-editing .label-pane.is-focused {
   border-width: 3px;
-  background: color-mix(in srgb, var(--accent) 10%, #fff);
+  background: var(--accent-soft);
 }
 
 .label-editing-badge {
@@ -1750,7 +1938,7 @@ button.danger:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   font-size: 0.72rem;
   font-weight: 750;
   letter-spacing: 0.05em;
@@ -1762,13 +1950,13 @@ button.danger:hover:not(:disabled) {
 button.label-new-btn {
   background: var(--success);
   border-color: var(--success);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 button.label-new-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--success) 86%, black);
-  border-color: color-mix(in srgb, var(--success) 86%, black);
-  color: #fff;
+  background: color-mix(in srgb, var(--success) 86%, var(--emphasis-mix));
+  border-color: color-mix(in srgb, var(--success) 86%, var(--emphasis-mix));
+  color: var(--on-fill);
 }
 
 .label-pane-editing {
@@ -1777,7 +1965,7 @@ button.label-new-btn:hover:not(:disabled) {
   left: 0.55rem;
   z-index: 1;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   font-size: 0.68rem;
   font-weight: 750;
   letter-spacing: 0.04em;
@@ -1799,11 +1987,11 @@ button.label-new-btn:hover:not(:disabled) {
   border-radius: 999px;
   color: var(--danger);
   border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
-  background: color-mix(in srgb, var(--danger) 12%, #fff);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
 }
 
 .label-pane-delete:hover:not(:disabled) {
-  color: #fff;
+  color: var(--on-fill);
   border-color: var(--danger);
   background: var(--danger);
 }
@@ -1828,11 +2016,11 @@ button.label-new-btn:hover:not(:disabled) {
 
 .label-stage-card,
 .label-stage-empty {
-  background: color-mix(in srgb, #fff 88%, transparent);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 1.25rem 1.4rem 1.1rem;
-  box-shadow: 0 10px 28px rgba(28, 31, 38, 0.08);
+  box-shadow: var(--shadow-lg);
 }
 
 .label-preview-svg {
@@ -1841,10 +2029,9 @@ button.label-new-btn:hover:not(:disabled) {
   display: block;
   border-radius: 2px;
   overflow: hidden;
+  /* The label itself is a white print, in both flavors. */
   background: #fff;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.08),
-    0 6px 16px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-lg);
 }
 
 .label-preview-svg.is-plate {
@@ -1907,7 +2094,7 @@ button.label-new-btn:hover:not(:disabled) {
   padding: 0.25rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--paper);
 }
 
 .item-icon-grid {
@@ -1930,7 +2117,7 @@ button.label-new-btn:hover:not(:disabled) {
   padding: 0.2rem;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--paper);
   cursor: pointer;
 }
 
@@ -1975,7 +2162,7 @@ button.label-new-btn:hover:not(:disabled) {
 
 .field-error {
   margin: 0;
-  color: #b42318;
+  color: var(--danger);
   font-size: 0.8rem;
   line-height: 1.35;
 }

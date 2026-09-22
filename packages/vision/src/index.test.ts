@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeHomography, applyHomography, invertHomography, similarityFromSegment } from "./homography.js";
+import { computeHomography, applyHomography, invertHomography, similarityFromSegment, homographyWithKnownLength } from "./homography.js";
 import { maskToPolygons } from "./maskToPolygons.js";
 import { floodFillTrace } from "./floodFill.js";
 import { paperPreset, paperWorldCorners } from "./paper.js";
@@ -37,6 +37,44 @@ describe("homography", () => {
     const p = applyHomography(h, { x: 100, y: 0 });
     expect(p.x).toBeCloseTo(50);
     expect(p.y).toBeCloseTo(0);
+  });
+
+  it("scales a homography so two image points match a known length", () => {
+    const paper = computeHomography(
+      [
+        { x: 0, y: 400 },
+        { x: 200, y: 400 },
+        { x: 200, y: 0 },
+        { x: 0, y: 0 },
+      ],
+      paperWorldCorners(paperPreset("letter")),
+    );
+    const a = { x: 20, y: 200 };
+    const b = { x: 180, y: 200 };
+    const before = applyHomography(paper, a);
+    const after = applyHomography(paper, b);
+    const current = Math.hypot(after.x - before.x, after.y - before.y);
+    expect(current).toBeGreaterThan(10);
+    const refined = homographyWithKnownLength(paper, a, b, 80);
+    const ra = applyHomography(refined, a);
+    const rb = applyHomography(refined, b);
+    expect(Math.hypot(rb.x - ra.x, rb.y - ra.y)).toBeCloseTo(80, 5);
+    expect(ra.x / before.x).toBeCloseTo(80 / current, 5);
+  });
+
+  it("scales an axis-aligned calibration about the origin", () => {
+    const h: number[] = [0.5, 0, 0, 0, 0.5, 0, 0, 0, 1];
+    const refined = homographyWithKnownLength(
+      h,
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      80,
+    );
+    const a = applyHomography(refined, { x: 0, y: 0 });
+    const b = applyHomography(refined, { x: 100, y: 0 });
+    expect(a.x).toBeCloseTo(0);
+    expect(a.y).toBeCloseTo(0);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(80);
   });
 });
 
