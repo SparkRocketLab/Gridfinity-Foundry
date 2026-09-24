@@ -156,6 +156,15 @@ export {
   isTopText,
   isLayoutAccessory,
   isBuiltinPocketShape,
+  isMeshTool,
+  MESH_EMBED_FRACTION,
+  meshBoundsForLayoutFace,
+  meshFacePreRotation,
+  meshFootprintPoints,
+  meshFootprintPolygon,
+  meshPocketDepthMm,
+  normalizeMeshCutoutMode,
+  normalizeMeshLayoutFace,
 } from "./shapes.js";
 export {
   ensureTopTextMetricsFont,
@@ -170,4 +179,4 @@ export {
   topTextGlyphRings,
 } from "./topTextMetrics.js";
 export type { TopTextGlyphContour, TopTextMetricsBox } from "./topTextMetrics.js";
-export type { FingerNotchEnd, PocketShapeKind } from "./shapes.js";
+export type { FingerNotchEnd, MeshCutoutMode, MeshLayoutFace, PocketShapeKind } from "./shapes.js";

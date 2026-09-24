@@ -1,6 +1,12 @@
 import type { DepthProfile, GridfinityProfile } from "@gridfinity-studio/document";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { heightMm } from "./math.js";
+import {
+  meshBoundsForLayoutFace,
+  meshPocketDepthMm,
+  type MeshCutoutMode,
+  type MeshLayoutFace,
+} from "./shapes.js";
 
 /** Stacking lip band in the insert height diagram (mm). */
 export const INSERT_LIP_MM = 5;
@@ -106,14 +112,30 @@ export function pocketDepthFromProfile(
 }
 
 export function maxPocketDepthMm(
-  tools: Array<{ depthProfile: DepthProfile }>,
+  tools: Array<{
+    depthProfile: DepthProfile;
+    meshBoundsMm?: { sizeX: number; sizeY: number; sizeZ: number };
+    meshLayoutFace?: MeshLayoutFace;
+    meshCutoutMode?: MeshCutoutMode;
+    clearanceMm?: number;
+  }>,
   fallbackMm: number,
 ): number {
   if (tools.length === 0) {
     return fallbackMm;
   }
-  return tools.reduce(
-    (max, tool) => Math.max(max, pocketDepthFromProfile(tool.depthProfile, fallbackMm)),
-    0,
-  );
+  return tools.reduce((max, tool) => {
+    if (tool.meshBoundsMm) {
+      const clear = Math.max(0, tool.clearanceMm ?? 0);
+      const remapped = meshBoundsForLayoutFace(
+        tool.meshBoundsMm,
+        tool.meshLayoutFace,
+      );
+      return Math.max(max, meshPocketDepthMm(remapped.sizeZ, clear));
+    }
+    return Math.max(
+      max,
+      pocketDepthFromProfile(tool.depthProfile, fallbackMm),
+    );
+  }, 0);
 }

@@ -357,6 +357,138 @@ export function isLayoutAccessory(tool: { builtinShape?: string }): boolean {
   return isFingerNotch(tool) || isTopText(tool);
 }
 
+/** True when the tool is an imported 3D mesh cutout (not a 2D outline). */
+export function isMeshTool(tool: {
+  meshBoundsMm?: { sizeX: number; sizeY: number; sizeZ: number };
+}): boolean {
+  return tool.meshBoundsMm != null;
+}
+
+/** Fraction of mesh height sunk below the cavity top (half-bury default). */
+export const MESH_EMBED_FRACTION = 0.5;
+
+export type MeshLayoutFace =
+  | "front"
+  | "back"
+  | "left"
+  | "right"
+  | "top"
+  | "bottom";
+
+/** Legacy face names from schema ≤11. */
+type LegacyMeshLayoutFace = MeshLayoutFace | "side";
+
+export type MeshCutoutMode = "2d" | "3d";
+
+export function normalizeMeshCutoutMode(
+  mode: MeshCutoutMode | undefined,
+): MeshCutoutMode {
+  return mode === "2d" ? "2d" : "3d";
+}
+
+export function normalizeMeshLayoutFace(
+  face: LegacyMeshLayoutFace | undefined,
+): MeshLayoutFace {
+  if (face === "side") {
+    return "left";
+  }
+  if (
+    face === "front" ||
+    face === "back" ||
+    face === "left" ||
+    face === "right" ||
+    face === "top" ||
+    face === "bottom"
+  ) {
+    return face;
+  }
+  return "bottom";
+}
+
+/**
+ * Remap imported AABB into layout footprint (sizeX/sizeY) and burial axis
+ * (sizeZ) for the chosen down-face.
+ */
+export function meshBoundsForLayoutFace(
+  bounds: { sizeX: number; sizeY: number; sizeZ: number },
+  face: LegacyMeshLayoutFace | undefined,
+): { sizeX: number; sizeY: number; sizeZ: number } {
+  const f = normalizeMeshLayoutFace(face);
+  if (f === "front" || f === "back") {
+    // Front/back down: footprint X×Z, burial along Y.
+    return { sizeX: bounds.sizeX, sizeY: bounds.sizeZ, sizeZ: bounds.sizeY };
+  }
+  if (f === "left" || f === "right") {
+    // Left/right down: footprint Y×Z, burial along X.
+    return { sizeX: bounds.sizeY, sizeY: bounds.sizeZ, sizeZ: bounds.sizeX };
+  }
+  // Top/bottom down: footprint X×Y, burial along Z.
+  return { sizeX: bounds.sizeX, sizeY: bounds.sizeY, sizeZ: bounds.sizeZ };
+}
+
+/** Pocket depth for a half-buried mesh (burial axis + clearance). */
+export function meshPocketDepthMm(
+  burialSizeZ: number,
+  clearanceMm = 0,
+  embedFraction = MESH_EMBED_FRACTION,
+): number {
+  const clear = Math.max(0, clearanceMm);
+  const frac = Math.min(1, Math.max(0.05, embedFraction));
+  return Math.max(0.5, burialSizeZ) * frac + clear;
+}
+
+/**
+ * Degrees to rotate the imported solid so the chosen face points down (−Z)
+ * before the 2D layout transform is applied.
+ */
+export function meshFacePreRotation(
+  face: LegacyMeshLayoutFace | undefined,
+): { angleDeg: number; axis: [number, number, number] } | null {
+  const f = normalizeMeshLayoutFace(face);
+  switch (f) {
+    case "front":
+      return { angleDeg: 90, axis: [1, 0, 0] };
+    case "back":
+      return { angleDeg: -90, axis: [1, 0, 0] };
+    case "left":
+      return { angleDeg: -90, axis: [0, 1, 0] };
+    case "right":
+      return { angleDeg: 90, axis: [0, 1, 0] };
+    case "top":
+      return { angleDeg: 180, axis: [1, 0, 0] };
+    case "bottom":
+    default:
+      return null;
+  }
+}
+
+/** Rectangle footprint for layout packing, grown by clearance on XY. */
+export function meshFootprintPoints(
+  bounds: { sizeX: number; sizeY: number },
+  clearanceMm = 0,
+): Array<{ x: number; y: number }> {
+  const clear = Math.max(0, clearanceMm);
+  const hx = Math.max(0.5, bounds.sizeX) / 2 + clear;
+  const hy = Math.max(0.5, bounds.sizeY) / 2 + clear;
+  return [
+    { x: -hx, y: -hy },
+    { x: hx, y: -hy },
+    { x: hx, y: hy },
+    { x: -hx, y: hy },
+  ];
+}
+
+export function meshFootprintPolygon(
+  id: string,
+  bounds: { sizeX: number; sizeY: number },
+  clearanceMm = 0,
+): Polygon {
+  return {
+    id,
+    points: meshFootprintPoints(bounds, clearanceMm),
+  };
+}
+
 export function clampTopTextSizeMm(sizeMm: number): number {
   if (!Number.isFinite(sizeMm)) {
     return TOP_TEXT_SIZE_DEFAULT_MM;
