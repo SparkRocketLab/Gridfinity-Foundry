@@ -7,7 +7,7 @@ import {
   normalizeMeshLayoutFace,
   type MeshLayoutFace,
 } from "@gridfinity-studio/gridfinity";
-import { importSTLAsMesh, MeshShape, type Shape3D } from "replicad";
+import { getManifold, importSTLAsMesh, MeshShape, type Shape3D } from "replicad";
 import type { BuiltMesh } from "../baseplate/meshBuilder.js";
 import { formatCadError } from "../opencascade/importCad.js";
 import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
@@ -40,7 +40,10 @@ function meshShapeBounds(shape: MeshShape): MeshBBox {
 }
 
 /**
- * Expand the cutter by clearance via per-axis scale about AABB center (O(1)).
+ * Expand the cutter by clearance (uniform offset).
+ *
+ * Prefers Manifold minkowski-sum with a clearance cube after simplifying the
+ * mesh (cheaper and more stable). Falls back to AABB scale about center.
  */
 export function expandMeshShape(
   shape: MeshShape,
@@ -50,17 +53,46 @@ export function expandMeshShape(
     return shape;
   }
   const bounds = meshShapeBounds(shape);
-  const cx = (bounds.min.x + bounds.max.x) / 2;
-  const cy = (bounds.min.y + bounds.max.y) / 2;
-  const cz = (bounds.min.z + bounds.max.z) / 2;
-  const fx = (bounds.sizeX + 2 * clearanceMm) / Math.max(0.01, bounds.sizeX);
-  const fy = (bounds.sizeY + 2 * clearanceMm) / Math.max(0.01, bounds.sizeY);
-  const fz = (bounds.sizeZ + 2 * clearanceMm) / Math.max(0.01, bounds.sizeZ);
-  const expanded = shape.wrapped
-    .translate([-cx, -cy, -cz])
-    .scale([fx, fy, fz])
-    .translate([cx, cy, cz]);
-  return new MeshShape(expanded);
+  const diag = Math.hypot(bounds.sizeX, bounds.sizeY, bounds.sizeZ);
+  const simplifyTol = Math.max(
+    0.15,
+    Math.min(clearanceMm * 0.4, Math.max(0.15, diag * 0.015)),
+  );
+  const working = trySimplify(shape, simplifyTol);
+
+  try {
+    const api = getManifold();
+    const kernel = api.Manifold.cube(
+      [2 * clearanceMm, 2 * clearanceMm, 2 * clearanceMm],
+      true,
+    );
+    try {
+      const expanded = working.wrapped.minkowskiSum(kernel);
+      if (typeof expanded.isEmpty === "function" && expanded.isEmpty()) {
+        throw new Error("Clearance minkowski produced an empty mesh");
+      }
+      return trySimplify(new MeshShape(expanded), simplifyTol);
+    } finally {
+      if (typeof kernel.delete === "function") {
+        kernel.delete();
+      }
+    }
+  } catch {
+    const cx = (bounds.min.x + bounds.max.x) / 2;
+    const cy = (bounds.min.y + bounds.max.y) / 2;
+    const cz = (bounds.min.z + bounds.max.z) / 2;
+    const fx =
+      (bounds.sizeX + 2 * clearanceMm) / Math.max(0.01, bounds.sizeX);
+    const fy =
+      (bounds.sizeY + 2 * clearanceMm) / Math.max(0.01, bounds.sizeY);
+    const fz =
+      (bounds.sizeZ + 2 * clearanceMm) / Math.max(0.01, bounds.sizeZ);
+    const expanded = working.wrapped
+      .translate([-cx, -cy, -cz])
+      .scale([fx, fy, fz])
+      .translate([cx, cy, cz]);
+    return new MeshShape(expanded);
+  }
 }
 
 export function placeMeshShapeCutter(
@@ -278,7 +310,10 @@ export async function cutBinWithStlMeshes(
     const placement =
       arrangement?.placements.find((p) => p.toolId === tool.id)?.transform ??
       tool.transform;
-    const clearance = Math.max(0, tool.clearanceMm ?? 0);
+    const clearance = Math.max(
+      0,
+      tool.clearanceMm ?? arrangement?.clearanceMm ?? 0,
+    );
     const face = normalizeMeshLayoutFace(tool.meshLayoutFace);
     const base = 0.35 + (toolIndex / Math.max(1, stlTools.length)) * 0.5;
 
@@ -295,7 +330,10 @@ export async function cutBinWithStlMeshes(
       let cutter = await importSTLAsMesh(blobFromBytes(bytes));
 
       if (clearance > 1e-6) {
-        report(`Applying clearance for “${tool.name}”…`, base + 0.08);
+        report(
+          `Offsetting STL by ${clearance.toFixed(2)} mm…`,
+          base + 0.08,
+        );
         cutter = expandMeshShape(cutter, clearance);
       }
 
@@ -323,8 +361,12 @@ export async function cutBinWithStlMeshes(
       bin = swept.bin;
 
       cutCount += 1;
+      const offsetNote =
+        clearance > 1e-6
+          ? `, ${clearance.toFixed(2)} mm offset`
+          : ", no offset";
       diagnostics.push({
-        message: `STL mesh cut + ${MESH_CUT_Z_SWEEP_STEP_MM}mm Z-sweep for “${tool.name}” (${swept.steps} cuts until cutter cleared cavity top).`,
+        message: `STL mesh cut + ${MESH_CUT_Z_SWEEP_STEP_MM}mm Z-sweep for “${tool.name}” (${swept.steps} cuts${offsetNote}).`,
         severity: "warning",
       });
     } catch (error) {

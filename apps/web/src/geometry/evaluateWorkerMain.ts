@@ -16,7 +16,7 @@ import {
 } from "@gridfinity-studio/geometry";
 
 /** Bump when mesh-cutout cutter pipeline changes so Vite reloads the worker. */
-void "mesh-cutout-six-face-2d-3d-v10";
+void "mesh-cutout-clearance-minkowski-v11";
 
 export type WorkerRequest =
   | {
