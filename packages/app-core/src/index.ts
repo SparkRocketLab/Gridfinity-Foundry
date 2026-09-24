@@ -238,4 +238,14 @@ export {
   upsertAssetCommand,
   upsertCalibrationCommand,
   upsertToolCommand,
+  addMeshToolCommand,
+  defaultMeshToolName,
+  prepareMeshCutoutLayoutCommand,
+  setMeshClearanceCommand,
+  setMeshCutoutModeCommand,
+  setMeshLayoutFaceCommand,
+} from "./insertCommands.js";
+export type {
+  AddMeshToolOptions,
+  SetMeshLayoutFaceOptions,
 } from "./insertCommands.js";

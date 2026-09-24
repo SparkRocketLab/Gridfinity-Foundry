@@ -36,3 +36,16 @@ export {
   setTraceOffsetCommand,
   syncCavitiesCommand,
 } from "./insert/layoutCommands.js";
+
+export {
+  addMeshToolCommand,
+  defaultMeshToolName,
+  prepareMeshCutoutLayoutCommand,
+  setMeshClearanceCommand,
+  setMeshCutoutModeCommand,
+  setMeshLayoutFaceCommand,
+} from "./meshCutoutCommands.js";
+export type {
+  AddMeshToolOptions,
+  SetMeshLayoutFaceOptions,
+} from "./meshCutoutCommands.js";
