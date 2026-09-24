@@ -1,5 +1,7 @@
 export type {
+  CadAssetBytes,
   EvaluationResult,
+  EvaluateOptions,
   ExportPartsOptions,
   ExportProgress,
   GeometryKernel,
@@ -19,11 +21,47 @@ export {
 
 export { WorkerGeometryKernel, isEvaluationCancelled } from "./baseplate/workerKernel.js";
 
-export { buildInsertMesh } from "./insert/buildInsertMesh.js";
+export { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument } from "./insert/buildInsertMesh.js";
 export type { InsertMeshParams, PocketRegion, TopTextLabelRegion } from "./insert/buildInsertMesh.js";
 export { lipSidesForSegment } from "./insert/lipSides.js";
 export type { LipSides } from "./insert/lipSides.js";
 export { isOpenCascadeReady } from "./opencascade/runtime.js";
+export { isManifoldReady } from "./opencascade/manifoldRuntime.js";
+export {
+  boxSolidFromBounds,
+  cadBoundsMm,
+  formatCadError,
+  importCadSolid,
+  measureCadBounds,
+  offsetSolid,
+} from "./opencascade/importCad.js";
+export type { CadBoundsMm, CadImportKind } from "./opencascade/importCad.js";
+export {
+  buildMeshCutters,
+  documentHasMeshTools,
+  placeMeshCutter,
+} from "./insert/meshCutters.js";
+export {
+  cutBinWithStlMeshes,
+  cutMeshWithZSweep,
+  documentHasStlMeshTools,
+  MESH_CUT_Z_SWEEP_STEP_MM,
+} from "./insert/meshBooleanCavity.js";
+export {
+  buildVoxelSolidFromMesh,
+  extractOuterShellMeshData,
+  floodFillSolidFromSurface,
+  isLikelyHollowMesh,
+  solidifyMeshShape,
+} from "./insert/solidifyMesh.js";
+export {
+  formatSolidifyError,
+  solidifyStlForPreview,
+} from "./insert/solidifyStlPreview.js";
+export type {
+  SolidifyStlBounds,
+  SolidifyStlResult,
+} from "./insert/solidifyStlPreview.js";
 export {
   LABEL_PLATE_EMBOSS_MM,
   LABEL_PLATE_TEXT_MIN_MM,

@@ -44,6 +44,8 @@ import { ensureTopTextFont } from "./topTextFont.js";
 export type InsertSolidResult = {
   mesh: BuiltMesh;
   step: Uint8Array;
+  /** B-rep body kept for optional Manifold mesh-boolean STL cavities. */
+  body: Shape3D;
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
 };
 
@@ -845,9 +847,12 @@ export async function buildInsertSolid(
 
   body = cutMagnetAndScrewHoles(body, params, diagnostics);
 
-  const pockets = pocketsWithOpenBinCavity(params).filter(
-    (p) => p.points.length >= 3,
-  );
+  // Mesh cutouts skip the default open tray, but still cut any explicit
+  // layout pockets (silhouette prisms from Orient/Layout).
+  const pockets =
+    params.suppressOpenBinCavity === true
+      ? (params.pockets ?? []).filter((p) => p.points.length >= 3)
+      : pocketsWithOpenBinCavity(params).filter((p) => p.points.length >= 3);
   const layoutPockets = pockets.filter((p) => p.role !== "fingerNotch");
   const notchPockets = pockets.filter((p) => p.role === "fingerNotch");
 
@@ -871,7 +876,11 @@ export async function buildInsertSolid(
     }
   }
 
-  for (const [index, scoop] of lightweightScoopSpecs(params, stack).entries()) {
+  for (const [index, scoop] of (
+    params.suppressOpenBinCavity === true
+      ? []
+      : lightweightScoopSpecs(params, stack)
+  ).entries()) {
     try {
       body = cutSafe(
         body,
@@ -918,6 +927,25 @@ export async function buildInsertSolid(
     }
   }
 
+  for (const [index, cutter] of (params.meshCutters ?? []).entries()) {
+    try {
+      body = cutSafe(
+        body,
+        cutter,
+        diagnostics,
+        `mesh cavity ${index + 1}`,
+      );
+    } catch (error) {
+      diagnostics.push({
+        message:
+          error instanceof Error
+            ? `Mesh cavity ${index + 1} failed: ${error.message}`
+            : `Mesh cavity ${index + 1} failed`,
+        severity: "error",
+      });
+    }
+  }
+
   if (params.fingerScoop === true) {
     body = fuseFingerScoops(body, params, stack, diagnostics);
   }
@@ -929,6 +957,7 @@ export async function buildInsertSolid(
   return {
     mesh: tessellateShape(body),
     step: await stepBytesFromShape(body),
+    body,
     diagnostics,
   };
 }

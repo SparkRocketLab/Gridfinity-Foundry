@@ -237,6 +237,72 @@ describe("buildInsertMesh", () => {
   });
 });
 
+describe("meshPocketsFromDocument", () => {
+  it("builds a world-space pocket from a mesh tool outline", async () => {
+    const { meshPocketsFromDocument } = await import("./buildInsertMesh.js");
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    if (bin.kind !== "binShell") {
+      throw new Error("expected bin shell");
+    }
+    const outline = [
+      { x: -10, y: -5 },
+      { x: 10, y: -5 },
+      { x: 8, y: 12 },
+      { x: -8, y: 10 },
+    ];
+    const document = {
+      ...doc,
+      features: [bin],
+      tools: [
+        {
+          id: "mesh1",
+          name: "Ghost",
+          outlines: [{ id: "o1", points: outline }],
+          transform: {
+            translation: { x: 21, y: 21 },
+            rotationDeg: 0,
+            scale: { x: 1, y: 1 },
+            mirrored: false,
+          },
+          depthProfile: { kind: "constant" as const, depthMm: 7.5 },
+          meshBoundsMm: { sizeX: 20, sizeY: 20, sizeZ: 12 },
+          meshSilhouetteMm: outline,
+          meshCutoutMode: "2d" as const,
+          clearanceMm: 1.5,
+        },
+      ],
+      arrangements: [
+        {
+          id: "a",
+          targetFeatureId: bin.id,
+          placements: [
+            {
+              toolId: "mesh1",
+              transform: {
+                translation: { x: 21, y: 21 },
+                rotationDeg: 0,
+                scale: { x: 1, y: 1 },
+                mirrored: false,
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const pockets = meshPocketsFromDocument(document, bin);
+    expect(pockets).toHaveLength(1);
+    expect(pockets[0]!.depthMm).toBe(7.5);
+    expect(pockets[0]!.points.length).toBe(4);
+    expect(pockets[0]!.points[0]).toEqual({ x: 11, y: 16 });
+  });
+});
+
 describe("pocketsFromDocument", () => {
   it("maps image-space traces through the current paper calibration", () => {
     const doc = createEmptyDocument();

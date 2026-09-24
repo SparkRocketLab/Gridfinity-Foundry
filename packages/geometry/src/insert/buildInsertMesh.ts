@@ -31,8 +31,10 @@ import {
   fingerNotchDiameterMm,
   fingerNotchLengthMm,
   hasTopTextContent,
+  isMeshTool,
   isTopText,
   magnetCentersInCell,
+  normalizeMeshCutoutMode,
   sanitizeTopTextContent,
   topTextBoundsPoints,
   topTextGlyphContours,
@@ -135,6 +137,16 @@ export type InsertMeshParams = {
   pockets: PocketRegion[];
   /** Raised rim labels fused onto the wall top. */
   topLabels?: TopTextLabelRegion[];
+  /**
+   * Imported 3D solids already offset and placed in bin space. Cut after
+   * layout pockets. When present, suppresses the open-bin cavity fallback.
+   */
+  meshCutters?: import("replicad").Shape3D[];
+  /**
+   * When true, skip the open-bin interior cavity even if there are no layout
+   * pockets (e.g. STL mesh tools that will be boolean-cut later).
+   */
+  suppressOpenBinCavity?: boolean;
 };
 
 function depthForOutline(tool: Tool, outlineIndex: number): number {
@@ -163,7 +175,7 @@ export function pocketsFromDocument(
   ) ?? document.arrangements[0];
 
   for (const tool of document.tools) {
-    if (isTopText(tool)) {
+    if (isTopText(tool) || isMeshTool(tool)) {
       continue;
     }
     const placement = arrangement?.placements.find((p) => p.toolId === tool.id);
@@ -190,6 +202,54 @@ export function pocketsFromDocument(
             }
           : undefined,
       });
+    });
+  }
+  return pockets;
+}
+
+/**
+ * Layout silhouette pockets for mesh cutout tools in 2D mode.
+ * Outlines already include clearance from addMeshToolCommand.
+ * 3D-mode tools are cut via Manifold (STL) or B-rep cutters (STEP).
+ */
+export function meshPocketsFromDocument(
+  document: StudioDocument,
+  bin: Extract<Feature, { kind: "binShell" }>,
+): PocketRegion[] {
+  const pockets: PocketRegion[] = [];
+  const arrangement =
+    document.arrangements.find((a) => a.targetFeatureId === bin.id) ??
+    document.arrangements[0];
+
+  for (const tool of document.tools) {
+    if (!isMeshTool(tool)) {
+      continue;
+    }
+    if (normalizeMeshCutoutMode(tool.meshCutoutMode) !== "2d") {
+      continue;
+    }
+    const placement =
+      arrangement?.placements.find((p) => p.toolId === tool.id)?.transform ??
+      tool.transform;
+    const outline = tool.outlines[0];
+    const points =
+      outline && outline.points.length >= 3
+        ? outline.points
+        : tool.meshSilhouetteMm && tool.meshSilhouetteMm.length >= 3
+          ? tool.meshSilhouetteMm
+          : null;
+    if (!points) {
+      continue;
+    }
+    const world = transformPolygon({ id: `mesh-${tool.id}`, points }, placement);
+    const depthMm =
+      tool.depthProfile?.kind === "constant"
+        ? Math.max(0.5, tool.depthProfile.depthMm)
+        : depthForOutline(tool, 0);
+    pockets.push({
+      points: world.points,
+      depthMm,
+      role: "pocket",
     });
   }
   return pockets;

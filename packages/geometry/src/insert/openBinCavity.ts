@@ -375,6 +375,14 @@ export function pocketsWithOpenBinCavity(
   params: InsertMeshParams,
 ): PocketRegion[] {
   const existing = params.pockets.filter((p) => p.points.length >= 3);
+  // Mesh cutouts must never invent an open tray — but keep explicit pockets
+  // (e.g. STL silhouette prisms from Orient/Layout).
+  if (
+    params.suppressOpenBinCavity === true ||
+    (params.meshCutters?.length ?? 0) > 0
+  ) {
+    return existing;
+  }
   if (existing.length > 0) {
     return existing;
   }

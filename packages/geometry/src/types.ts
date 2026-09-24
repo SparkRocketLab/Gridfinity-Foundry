@@ -39,6 +39,15 @@ export type ExportProgress = {
   fraction: number;
 };
 
+/** Optional CAD asset bytes keyed by asset uri (or asset id). */
+export type CadAssetBytes = Record<string, ArrayBuffer>;
+
+export type EvaluateOptions = {
+  assetBytes?: CadAssetBytes;
+  /** Fired during long mesh builds (e.g. STL solidify + boolean). */
+  onProgress?: (progress: ExportProgress) => void;
+};
+
 export type ExportPartsOptions = {
   /** Tessellate the OpenCascade solid for STL. Preview keeps the fast mesh. */
   mesh?: boolean;
@@ -46,13 +55,31 @@ export type ExportPartsOptions = {
   step?: boolean;
   /** Needed when {@link mesh} or {@link step} is true so the worker can rebuild. */
   document?: StudioDocument;
+  /** CAD blobs for mesh-cutout tools (same keys as evaluate). */
+  assetBytes?: CadAssetBytes;
   onProgress?: (progress: ExportProgress) => void;
 };
 
 export interface GeometryKernel {
-  evaluate(document: StudioDocument): Promise<EvaluationResult>;
+  evaluate(
+    document: StudioDocument,
+    options?: EvaluateOptions,
+  ): Promise<EvaluationResult>;
   /** Drop in-flight work. No-op for sync mesh kernels. */
   cancel?(): void;
+  /** Measure AABB of an STL/STEP blob (worker + OpenCascade). */
+  measureCad?(
+    bytes: ArrayBuffer,
+    kind: "stl" | "step",
+  ): Promise<{ sizeX: number; sizeY: number; sizeZ: number }>;
+  /**
+   * Fill a hollow STL and return a preview mesh + solidified binary STL
+   * for Orient confirmation before the cavity boolean.
+   */
+  solidifyStl?(
+    bytes: ArrayBuffer,
+    onProgress?: (progress: { label: string; fraction: number }) => void,
+  ): Promise<import("./insert/solidifyStlPreview.js").SolidifyStlResult>;
   /** Add peanut keys (and other export-only parts) just before download. */
   withExportParts(
     evaluation: EvaluationResult,

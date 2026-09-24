@@ -1,0 +1,376 @@
+import type { StudioDocument, Transform2D } from "@gridfinity-studio/document";
+import {
+  isMeshTool,
+  MESH_EMBED_FRACTION,
+  meshFacePreRotation,
+  normalizeMeshCutoutMode,
+  normalizeMeshLayoutFace,
+  type MeshLayoutFace,
+} from "@gridfinity-studio/gridfinity";
+import { importSTLAsMesh, MeshShape, type Shape3D } from "replicad";
+import type { BuiltMesh } from "../baseplate/meshBuilder.js";
+import { formatCadError } from "../opencascade/importCad.js";
+import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
+
+function blobFromBytes(bytes: ArrayBuffer | Uint8Array): Blob {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  return new Blob([copy.buffer], { type: "model/stl" });
+}
+
+type MeshBBox = {
+  sizeX: number;
+  sizeY: number;
+  sizeZ: number;
+  min: { x: number; y: number; z: number };
+  max: { x: number; y: number; z: number };
+};
+
+function meshShapeBounds(shape: MeshShape): MeshBBox {
+  const box = shape.boundingBox;
+  const [[minX, minY, minZ], [maxX, maxY, maxZ]] = box.bounds;
+  return {
+    sizeX: Math.max(0.01, maxX - minX),
+    sizeY: Math.max(0.01, maxY - minY),
+    sizeZ: Math.max(0.01, maxZ - minZ),
+    min: { x: minX, y: minY, z: minZ },
+    max: { x: maxX, y: maxY, z: maxZ },
+  };
+}
+
+/**
+ * Expand the cutter by clearance via per-axis scale about AABB center (O(1)).
+ */
+export function expandMeshShape(
+  shape: MeshShape,
+  clearanceMm: number,
+): MeshShape {
+  if (!Number.isFinite(clearanceMm) || clearanceMm < 1e-6) {
+    return shape;
+  }
+  const bounds = meshShapeBounds(shape);
+  const cx = (bounds.min.x + bounds.max.x) / 2;
+  const cy = (bounds.min.y + bounds.max.y) / 2;
+  const cz = (bounds.min.z + bounds.max.z) / 2;
+  const fx = (bounds.sizeX + 2 * clearanceMm) / Math.max(0.01, bounds.sizeX);
+  const fy = (bounds.sizeY + 2 * clearanceMm) / Math.max(0.01, bounds.sizeY);
+  const fz = (bounds.sizeZ + 2 * clearanceMm) / Math.max(0.01, bounds.sizeZ);
+  const expanded = shape.wrapped
+    .translate([-cx, -cy, -cz])
+    .scale([fx, fy, fz])
+    .translate([cx, cy, cz]);
+  return new MeshShape(expanded);
+}
+
+export function placeMeshShapeCutter(
+  shape: MeshShape,
+  transform: Transform2D,
+  cavityTopZ: number,
+  layoutFace?: MeshLayoutFace,
+  embedFraction = MESH_EMBED_FRACTION,
+): MeshShape {
+  const bounds = meshShapeBounds(shape);
+  let placed = shape.translate(-bounds.min.x, -bounds.min.y, -bounds.min.z);
+  placed = placed.translate(-bounds.sizeX / 2, -bounds.sizeY / 2, 0);
+  const pre = meshFacePreRotation(layoutFace);
+  if (pre) {
+    placed = placed.rotate(pre.angleDeg, [0, 0, 0], pre.axis);
+    const after = meshShapeBounds(placed);
+    placed = placed.translate(
+      -after.min.x - after.sizeX / 2,
+      -after.min.y - after.sizeY / 2,
+      -after.min.z,
+    );
+  }
+  if (transform.mirrored) {
+    placed = placed.mirror("YZ");
+  }
+  if (Math.abs(transform.rotationDeg) > 1e-6) {
+    placed = placed.rotate(transform.rotationDeg, [0, 0, 0], [0, 0, 1]);
+  }
+  const height = meshShapeBounds(placed).sizeZ;
+  const frac = Math.min(1, Math.max(0.05, embedFraction));
+  const zLift = cavityTopZ + 1 - height * frac;
+  return placed.translate(
+    transform.translation.x,
+    transform.translation.y,
+    zLift,
+  );
+}
+
+/** Fast preview mesh: reuse Manifold normals, else flat face normals. */
+function meshShapeToBuiltMesh(shape: MeshShape): BuiltMesh {
+  const mesh = shape.mesh();
+  const positions = new Float32Array(mesh.vertices);
+  const indices = Uint32Array.from(mesh.triangles);
+  if (mesh.normals.length === positions.length) {
+    return {
+      positions,
+      normals: new Float32Array(mesh.normals),
+      indices,
+    };
+  }
+  const normals = new Float32Array(positions.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const ia = indices[i]! * 3;
+    const ib = indices[i + 1]! * 3;
+    const ic = indices[i + 2]! * 3;
+    const ax = positions[ia]!;
+    const ay = positions[ia + 1]!;
+    const az = positions[ia + 2]!;
+    const bx = positions[ib]!;
+    const by = positions[ib + 1]!;
+    const bz = positions[ib + 2]!;
+    const cx = positions[ic]!;
+    const cy = positions[ic + 1]!;
+    const cz = positions[ic + 2]!;
+    let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    let ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    let nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    for (const base of [ia, ib, ic]) {
+      normals[base] = nx;
+      normals[base + 1] = ny;
+      normals[base + 2] = nz;
+    }
+  }
+  return { positions, normals, indices };
+}
+
+function trySimplify(shape: MeshShape, tolerance: number): MeshShape {
+  try {
+    return shape.simplify(tolerance);
+  } catch {
+    return shape;
+  }
+}
+
+export type MeshBooleanCutResult = {
+  mesh: BuiltMesh;
+  diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
+};
+
+export type MeshBooleanProgress = {
+  label: string;
+  fraction: number;
+};
+
+/** Vertical step when sweeping a hollow STL cutter clear of the pocket. */
+export const MESH_CUT_Z_SWEEP_STEP_MM = 0.5;
+
+/**
+ * Subtract `placed` from `bin`, then keep translating the cutter +Z by
+ * {@link MESH_CUT_Z_SWEEP_STEP_MM} and cutting until the cutter's bottom is
+ * above `stopAboveZ` (typically the cavity opening / top of the insert).
+ */
+export function cutMeshWithZSweep(
+  bin: MeshShape,
+  placed: MeshShape,
+  stopAboveZ: number,
+  stepMm = MESH_CUT_Z_SWEEP_STEP_MM,
+  onStep?: (stepIndex: number, cutterMinZ: number) => void,
+): { bin: MeshShape; steps: number } {
+  const step = Math.max(1e-3, stepMm);
+  let cutter = placed;
+  let current = bin;
+  let steps = 0;
+  const startMinZ = meshShapeBounds(cutter).min.z;
+  const maxSteps = Math.max(
+    1,
+    Math.ceil((stopAboveZ - startMinZ) / step) + 3,
+  );
+
+  // Initial direct cut at the placed (half-buried) pose.
+  current = trySimplify(current.cut(cutter), 0.2);
+  void current.numTri();
+  steps += 1;
+  onStep?.(steps, startMinZ);
+
+  while (meshShapeBounds(cutter).min.z <= stopAboveZ && steps < maxSteps) {
+    cutter = cutter.translate(0, 0, step);
+    const minZ = meshShapeBounds(cutter).min.z;
+    current = trySimplify(current.cut(cutter), 0.2);
+    void current.numTri();
+    steps += 1;
+    onStep?.(steps, minZ);
+  }
+
+  return { bin: current, steps };
+}
+
+/**
+ * Cut a solid OpenCascade bin with STL tools.
+ *
+ * Import the raw STL, place it (face + layout + half-bury), subtract it, then
+ * sweep the same cutter upward in 0.5mm steps until its bottom clears the
+ * cavity top — clearing hollow-shell walls without solidify/fill.
+ */
+export async function cutBinWithStlMeshes(
+  body: Shape3D,
+  document: StudioDocument,
+  cavityTopZ: number,
+  assetBytes: Record<string, ArrayBuffer> | undefined,
+  onProgress?: (progress: MeshBooleanProgress) => void,
+): Promise<MeshBooleanCutResult> {
+  const diagnostics: MeshBooleanCutResult["diagnostics"] = [];
+  const report = (label: string, fraction: number) => {
+    onProgress?.({ label, fraction });
+  };
+  if (!isManifoldReady()) {
+    return {
+      mesh: {
+        positions: new Float32Array(),
+        normals: new Float32Array(),
+        indices: new Uint32Array(),
+      },
+      diagnostics: [
+        {
+          message: "Manifold is required for STL-shaped cavities.",
+          severity: "error",
+        },
+      ],
+    };
+  }
+
+  report("Meshing the solid bin…", 0.28);
+  let bin: MeshShape;
+  try {
+    bin = body.meshShape({ tolerance: 0.35, angularTolerance: 0.7 });
+    bin = trySimplify(bin, 0.2);
+  } catch (error) {
+    return {
+      mesh: {
+        positions: new Float32Array(),
+        normals: new Float32Array(),
+        indices: new Uint32Array(),
+      },
+      diagnostics: [
+        {
+          message: `Could not mesh the bin for boolean cut (${formatCadError(error)}).`,
+          severity: "error",
+        },
+      ],
+    };
+  }
+
+  const arrangement = document.arrangements[0];
+  let cutCount = 0;
+  const stlTools = document.tools.filter(
+    (tool) =>
+      isMeshTool(tool) &&
+      normalizeMeshCutoutMode(tool.meshCutoutMode) === "3d" &&
+      tool.sourceAssetId &&
+      document.assets.find((a) => a.id === tool.sourceAssetId)?.kind === "stl",
+  );
+
+  for (let toolIndex = 0; toolIndex < stlTools.length; toolIndex += 1) {
+    const tool = stlTools[toolIndex]!;
+    const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
+    if (!asset || asset.kind !== "stl" || !tool.sourceAssetId) {
+      continue;
+    }
+    const key = asset.uri ?? tool.sourceAssetId;
+    const bytes = assetBytes?.[key] ?? assetBytes?.[tool.sourceAssetId];
+    const placement =
+      arrangement?.placements.find((p) => p.toolId === tool.id)?.transform ??
+      tool.transform;
+    const clearance = Math.max(0, tool.clearanceMm ?? 0);
+    const face = normalizeMeshLayoutFace(tool.meshLayoutFace);
+    const base = 0.35 + (toolIndex / Math.max(1, stlTools.length)) * 0.5;
+
+    if (!bytes) {
+      diagnostics.push({
+        message: `Could not cut “${tool.name}” (missing STL bytes).`,
+        severity: "error",
+      });
+      continue;
+    }
+
+    try {
+      report(`Importing STL “${tool.name}”…`, base);
+      let cutter = await importSTLAsMesh(blobFromBytes(bytes));
+
+      if (clearance > 1e-6) {
+        report(`Applying clearance for “${tool.name}”…`, base + 0.08);
+        cutter = expandMeshShape(cutter, clearance);
+      }
+
+      report(`Placing STL cutter…`, base + 0.18);
+      const placed = placeMeshShapeCutter(cutter, placement, cavityTopZ, face);
+
+      // Sweep until the cutter bottom clears the cavity opening so hollow
+      // shell walls are removed through the top of the insert.
+      const stopAboveZ = cavityTopZ;
+      report(`Cutting STL (Z-sweep)…`, base + 0.35);
+      const swept = cutMeshWithZSweep(
+        bin,
+        placed,
+        stopAboveZ,
+        MESH_CUT_Z_SWEEP_STEP_MM,
+        (stepIndex) => {
+          if (stepIndex === 1 || stepIndex % 8 === 0) {
+            report(
+              `STL cut “${tool.name}” step ${stepIndex}…`,
+              Math.min(0.9, base + 0.35 + stepIndex * 0.004),
+            );
+          }
+        },
+      );
+      bin = swept.bin;
+
+      cutCount += 1;
+      diagnostics.push({
+        message: `STL mesh cut + ${MESH_CUT_Z_SWEEP_STEP_MM}mm Z-sweep for “${tool.name}” (${swept.steps} cuts until cutter cleared cavity top).`,
+        severity: "warning",
+      });
+    } catch (error) {
+      diagnostics.push({
+        message: `STL cavity for "${tool.name}" failed (${formatCadError(error)}).`,
+        severity: "error",
+      });
+    }
+  }
+
+  if (cutCount === 0) {
+    return {
+      mesh: {
+        positions: new Float32Array(),
+        normals: new Float32Array(),
+        indices: new Uint32Array(),
+      },
+      diagnostics:
+        diagnostics.length > 0
+          ? diagnostics
+          : [
+              {
+                message: "No STL cavities were cut.",
+                severity: "error",
+              },
+            ],
+    };
+  }
+
+  report("Building preview mesh…", 0.94);
+  return {
+    mesh: meshShapeToBuiltMesh(bin),
+    diagnostics,
+  };
+}
+
+export function documentHasStlMeshTools(document: StudioDocument): boolean {
+  return document.tools.some((tool) => {
+    if (
+      !isMeshTool(tool) ||
+      !tool.sourceAssetId ||
+      normalizeMeshCutoutMode(tool.meshCutoutMode) !== "3d"
+    ) {
+      return false;
+    }
+    const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
+    return asset?.kind === "stl";
+  });
+}

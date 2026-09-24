@@ -9,13 +9,28 @@ import {
   spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
-import { buildInsertMesh, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
+import { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
+import type { InsertMeshParams } from "../insert/buildInsertMesh.js";
+import { buildMeshCutters, documentHasMeshTools } from "../insert/meshCutters.js";
+import {
+  cutBinWithStlMeshes,
+  documentHasStlMeshTools,
+} from "../insert/meshBooleanCavity.js";
 import { lipSidesForSegment } from "../insert/lipSides.js";
+import { binFloorStack } from "../insert/openBinCavity.js";
+import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
 import { pocketsForInsertSegment, topLabelsForInsertSegment } from "../insert/splitInsertPockets.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { buildBaseplateMesh, type BaseplateMeshParams } from "./buildBaseplateMesh.js";
 import { buildPeanutMesh } from "./peanut.js";
-import type { EvaluationResult, ExportPartsOptions, GeometryKernel, MeshPreview } from "../types.js";
+import type {
+  CadAssetBytes,
+  EvaluationResult,
+  EvaluateOptions,
+  ExportPartsOptions,
+  GeometryKernel,
+  MeshPreview,
+} from "../types.js";
 
 export type MeshEvaluateOptions = {
   skipInserts?: boolean;
@@ -381,7 +396,10 @@ export function evaluateDocumentMeshes(
           splitToBuildPlate: raw.splitToBuildPlate === true,
           profile: document.gridfinity,
         });
-        const allPockets = pocketsFromDocument(document, raw);
+        const meshTools = documentHasMeshTools(document);
+        const allPockets = meshTools
+          ? meshPocketsFromDocument(document, raw)
+          : pocketsFromDocument(document, raw);
         const allTopLabels = topLabelsFromDocument(document, raw);
         for (const segment of plan.segments) {
           const pockets = pocketsForInsertSegment(
@@ -432,6 +450,7 @@ export function evaluateDocumentMeshes(
             lipSides: lipSidesForSegment(plan, segment),
             pockets,
             topLabels,
+            suppressOpenBinCavity: meshTools,
           });
           const origin = segmentAssemblyOriginMm(
             plan,
@@ -609,7 +628,16 @@ export async function exportDocumentSolids(
 async function appendOpenCascadeInserts(
   document: StudioDocument,
   result: EvaluationResult,
+  assetBytes?: CadAssetBytes,
+  onProgress?: (progress: { label: string; fraction: number }) => void,
 ): Promise<void> {
+  const hasMesh = documentHasMeshTools(document);
+  const report = (label: string, fraction: number) => {
+    onProgress?.({ label, fraction });
+  };
+  if (hasMesh) {
+    report("Building bin solid…", 0.08);
+  }
   for (const raw of document.features) {
     if (raw.kind !== "binShell") {
       continue;
@@ -622,9 +650,52 @@ async function appendOpenCascadeInserts(
       splitToBuildPlate: raw.splitToBuildPlate === true,
       profile: document.gridfinity,
     });
-    const allPockets = pocketsFromDocument(document, raw);
+    // 3D STL tools are cut by Manifold later. 2D mesh tools contribute
+    // silhouette pockets here (same path as photo cutouts).
+    const allPockets = hasMesh
+      ? meshPocketsFromDocument(document, raw)
+      : pocketsFromDocument(document, raw);
     const allTopLabels = topLabelsFromDocument(document, raw);
     const multi = plan.segments.length > 1;
+
+    // STEP solids still use OC mesh cutters. STL cavities use silhouette
+    // pockets cut in buildInsertSolid (same path as photo cutouts).
+    let meshCutters: InsertMeshParams["meshCutters"] = undefined;
+    if (hasMesh) {
+      const stackProbe = binFloorStack({
+        unitsX: raw.unitsX,
+        unitsY: raw.unitsY,
+        heightUnits: raw.heightUnits,
+        profile: document.gridfinity,
+        magnets: raw.magnets === true,
+        screws: raw.screws === true,
+        tray: true,
+        wallThicknessMm: raw.wallThicknessMm,
+        interiorWallThicknessMm: raw.interiorWallThicknessMm,
+        compartmentsX: raw.compartmentsX,
+        compartmentsY: raw.compartmentsY,
+        binStyle: raw.binStyle,
+        pocketOffsetMm: raw.pocketOffsetMm,
+        lipDesign: raw.lipDesign ?? "default",
+        pockets: [],
+      });
+      const built = await buildMeshCutters(
+        document,
+        stackProbe.cavityTopZ,
+        assetBytes,
+      );
+      result.diagnostics.push(...built.diagnostics);
+      meshCutters = built.cutters;
+      if (
+        built.diagnostics.some((d) => d.severity === "error") &&
+        built.cutters.length === 0 &&
+        allPockets.length === 0
+      ) {
+        // Fatal for mesh-cutout docs — do not fall back to an open bin.
+        continue;
+      }
+    }
+
     for (const segment of plan.segments) {
       const pockets = pocketsForInsertSegment(
         allPockets,
@@ -639,6 +710,7 @@ async function appendOpenCascadeInserts(
       const isPlainBin =
         allPockets.length === 0 &&
         allTopLabels.length === 0 &&
+        !hasMesh &&
         document.tools.length === 0 &&
         !document.features.some((f) => f.kind === "cavitySubtract");
       const role = isPlainBin ? ("bin" as const) : ("insert" as const);
@@ -646,7 +718,7 @@ async function appendOpenCascadeInserts(
         ? `${role}-${segment.unitsX}x${segment.unitsY}-r${segment.tileRow}c${segment.tileCol}`
         : `${role}-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`;
       const id = multi ? `${raw.id}-${segment.id}` : raw.id;
-      const params = {
+      const params: InsertMeshParams = {
         unitsX: segment.unitsX,
         unitsY: segment.unitsY,
         heightUnits: raw.heightUnits,
@@ -684,6 +756,8 @@ async function appendOpenCascadeInserts(
         lipSides: lipSidesForSegment(plan, segment),
         pockets,
         topLabels,
+        meshCutters,
+        suppressOpenBinCavity: hasMesh,
       };
       const origin = segmentAssemblyOriginMm(
         plan,
@@ -691,30 +765,83 @@ async function appendOpenCascadeInserts(
         document.gridfinity,
       );
       try {
+        if (hasMesh) {
+          report("Building OpenCascade bin…", 0.15);
+        }
         const { buildInsertSolid } = await import("../insert/buildInsertSolid.js");
         const built = await buildInsertSolid(params);
+        let mesh = built.mesh;
+        let step = built.step;
+        let pushSolid = true;
+
+        if (documentHasStlMeshTools(document)) {
+          if (!isManifoldReady()) {
+            result.diagnostics.push({
+              message:
+                "Manifold failed to load; cannot cut a 3D STL cavity floor.",
+              severity: "error",
+            });
+            continue;
+          }
+          report("Preparing 3D STL cavity…", 0.32);
+          const stack = binFloorStack(params);
+          const cut = await cutBinWithStlMeshes(
+            built.body,
+            document,
+            stack.cavityTopZ,
+            assetBytes,
+            (progress) => {
+              report(progress.label, progress.fraction);
+            },
+          );
+          result.diagnostics.push(...cut.diagnostics);
+          if (cut.mesh.positions.length > 0) {
+            mesh = cut.mesh;
+            // Faceted STEP comes from the mesh at export time.
+            pushSolid = false;
+          } else if (cut.diagnostics.some((d) => d.severity === "error")) {
+            continue;
+          } else {
+            result.diagnostics.push({
+              message:
+                "STL cavity cut produced no mesh. Check the model or try again.",
+              severity: "error",
+            });
+            continue;
+          }
+        }
+
         result.meshPreview.push(
-          toPreview(translateMesh(built.mesh, origin.x, origin.y), {
+          toPreview(translateMesh(mesh, origin.x, origin.y), {
             id,
             label,
             role,
           }),
         );
-        result.solids.push({
-          id,
-          label,
-          role,
-          step: built.step,
-        });
+        if (pushSolid) {
+          result.solids.push({
+            id,
+            label,
+            role,
+            step,
+          });
+        }
         result.diagnostics.push(...built.diagnostics);
       } catch (error) {
         result.diagnostics.push({
           message:
             error instanceof Error
-              ? `OpenCascade insert failed (${error.message}); using triangle mesh.`
-              : "OpenCascade insert failed; using triangle mesh.",
-          severity: "warning",
+              ? hasMesh
+                ? `OpenCascade mesh cutout failed (${error.message}).`
+                : `OpenCascade insert failed (${error.message}); using triangle mesh.`
+              : hasMesh
+                ? "OpenCascade mesh cutout failed."
+                : "OpenCascade insert failed; using triangle mesh.",
+          severity: hasMesh ? "error" : "warning",
         });
+        if (hasMesh) {
+          continue;
+        }
         try {
           const mesh = buildInsertMesh(params);
           result.meshPreview.push(
@@ -742,6 +869,16 @@ async function appendOpenCascadeInserts(
       severity: "warning",
     });
   }
+  if (
+    hasMesh &&
+    result.meshPreview.length === 0 &&
+    !result.diagnostics.some((d) => d.severity === "error")
+  ) {
+    result.diagnostics.push({
+      message: "3D Cutout preview failed without a specific error.",
+      severity: "error",
+    });
+  }
 }
 
 /**
@@ -751,6 +888,7 @@ async function appendOpenCascadeInserts(
  */
 export async function evaluateDocument(
   document: StudioDocument,
+  options?: EvaluateOptions,
 ): Promise<EvaluationResult> {
   const hasTopText = document.tools.some((tool) => tool.builtinShape === "topText");
   if (hasTopText) {
@@ -763,10 +901,28 @@ export async function evaluateDocument(
   }
   const hasInserts = document.features.some((feature) => feature.kind === "binShell");
   if (!hasInserts || !isOpenCascadeReady()) {
+    if (documentHasMeshTools(document) && !isOpenCascadeReady()) {
+      return {
+        solids: [],
+        curves: [],
+        diagnostics: [
+          {
+            message: "OpenCascade is required for 3D Cutout preview.",
+            severity: "error",
+          },
+        ],
+        meshPreview: [],
+      };
+    }
     return evaluateDocumentMeshes(document);
   }
   const result = evaluateDocumentMeshes(document, { skipInserts: true });
-  await appendOpenCascadeInserts(document, result);
+  await appendOpenCascadeInserts(
+    document,
+    result,
+    options?.assetBytes,
+    options?.onProgress,
+  );
   return result;
 }
 
@@ -775,7 +931,11 @@ export async function evaluateDocument(
  * Heavy work can be moved to a Worker via {@link WorkerGeometryKernel}.
  */
 export class BaseplateMeshKernel implements GeometryKernel {
-  async evaluate(document: StudioDocument): Promise<EvaluationResult> {
+  async evaluate(
+    document: StudioDocument,
+    options?: EvaluateOptions,
+  ): Promise<EvaluationResult> {
+    void options;
     return evaluateDocumentMeshes(document);
   }
 

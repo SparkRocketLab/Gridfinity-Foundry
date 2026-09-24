@@ -1,5 +1,12 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
-import type { EvaluationResult, ExportPartsOptions, GeometryKernel } from "../types.js";
+import type {
+  CadAssetBytes,
+  EvaluationResult,
+  EvaluateOptions,
+  ExportPartsOptions,
+  GeometryKernel,
+} from "../types.js";
+import type { SolidifyStlResult } from "../insert/solidifyStlPreview.js";
 import { BaseplateMeshKernel, applyExportGeometry, withPeanutKeys } from "./kernel.js";
 
 type WorkerResponse =
@@ -18,12 +25,31 @@ type WorkerResponse =
       progress: true;
       label: string;
       fraction: number;
+    }
+  | {
+      id: number;
+      ok: true;
+      bounds: {
+        sizeX: number;
+        sizeY: number;
+        sizeZ: number;
+        min: { x: number; y: number; z: number };
+        max: { x: number; y: number; z: number };
+        center: { x: number; y: number; z: number };
+      };
+    }
+  | {
+      id: number;
+      ok: true;
+      solidify: SolidifyStlResult;
     };
 
 type PendingSlot = {
   resolve: (value: EvaluationResult) => void;
   reject: (reason: unknown) => void;
   onProgress?: (progress: { label: string; fraction: number }) => void;
+  resolveBounds?: (value: WorkerResponse & { ok: true; bounds: unknown }) => void;
+  resolveSolidify?: (value: SolidifyStlResult) => void;
 };
 
 export class EvaluationCancelledError extends Error {
@@ -35,6 +61,23 @@ export class EvaluationCancelledError extends Error {
 
 export function isEvaluationCancelled(error: unknown): boolean {
   return error instanceof Error && error.name === "EvaluationCancelledError";
+}
+
+function transferableAssetBytes(
+  assetBytes: CadAssetBytes | undefined,
+): { bytes: CadAssetBytes | undefined; transfer: Transferable[] } {
+  if (!assetBytes) {
+    return { bytes: undefined, transfer: [] };
+  }
+  const bytes: CadAssetBytes = {};
+  const transfer: Transferable[] = [];
+  for (const [key, buffer] of Object.entries(assetBytes)) {
+    // Clone so the main thread keeps its copy when transferring.
+    const copy = buffer.slice(0);
+    bytes[key] = copy;
+    transfer.push(copy);
+  }
+  return { bytes, transfer };
 }
 
 /**
@@ -76,9 +119,17 @@ export class WorkerGeometryKernel implements GeometryKernel {
         return;
       }
       this.pending.delete(payload.id);
-      if (payload.ok) {
+      if ("bounds" in payload && payload.ok) {
+        slot.resolveBounds?.(payload);
+        return;
+      }
+      if ("solidify" in payload && payload.ok) {
+        slot.resolveSolidify?.(payload.solidify);
+        return;
+      }
+      if (payload.ok && "result" in payload) {
         slot.resolve(payload.result);
-      } else {
+      } else if (!payload.ok) {
         slot.reject(new Error(payload.error));
       }
     };
@@ -111,12 +162,85 @@ export class WorkerGeometryKernel implements GeometryKernel {
     }
   }
 
-  async evaluate(document: StudioDocument): Promise<EvaluationResult> {
+  async evaluate(
+    document: StudioDocument,
+    options?: EvaluateOptions,
+  ): Promise<EvaluationResult> {
     this.cancel();
     if (!this.ensureWorker()) {
-      return this.fallback.evaluate(document);
+      return this.fallback.evaluate(document, options);
     }
-    return this.request({ type: "evaluate", document });
+    return this.request(
+      {
+        type: "evaluate",
+        document,
+        assetBytes: options?.assetBytes,
+      },
+      options?.onProgress
+        ? (progress) => {
+            options.onProgress?.({
+              label: progress.label,
+              fraction: progress.fraction,
+            });
+          }
+        : undefined,
+      options?.assetBytes,
+    );
+  }
+
+  async measureCad(
+    bytes: ArrayBuffer,
+    kind: "stl" | "step",
+  ): Promise<{
+    sizeX: number;
+    sizeY: number;
+    sizeZ: number;
+  }> {
+    if (!this.ensureWorker()) {
+      throw new Error("Geometry worker is required to measure CAD bounds");
+    }
+    const worker = this.worker!;
+    const id = this.nextId;
+    this.nextId += 1;
+    const copy = bytes.slice(0);
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: () => undefined,
+        reject,
+        resolveBounds: (payload) => {
+          const bounds = (payload as { bounds: { sizeX: number; sizeY: number; sizeZ: number } })
+            .bounds;
+          resolve({
+            sizeX: bounds.sizeX,
+            sizeY: bounds.sizeY,
+            sizeZ: bounds.sizeZ,
+          });
+        },
+      });
+      worker.postMessage({ id, type: "measureCad", kind, bytes: copy }, [copy]);
+    });
+  }
+
+  async solidifyStl(
+    bytes: ArrayBuffer,
+    onProgress?: (progress: { label: string; fraction: number }) => void,
+  ): Promise<SolidifyStlResult> {
+    if (!this.ensureWorker()) {
+      throw new Error("Geometry worker is required to solidify STL meshes");
+    }
+    const worker = this.worker!;
+    const id = this.nextId;
+    this.nextId += 1;
+    const copy = bytes.slice(0);
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: () => undefined,
+        reject,
+        onProgress,
+        resolveSolidify: resolve,
+      });
+      worker.postMessage({ id, type: "solidifyStl", bytes: copy }, [copy]);
+    });
   }
 
   async withExportParts(
@@ -145,6 +269,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
           document: options.document!,
           mesh: needMesh,
           step: needStep,
+          assetBytes: options.assetBytes,
         },
         (progress) => {
           options?.onProgress?.({
@@ -152,6 +277,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
             fraction: 0.12 + progress.fraction * 0.7,
           });
         },
+        options?.assetBytes,
       );
       next = applyExportGeometry(evaluation, built);
     }
@@ -185,10 +311,21 @@ export class WorkerGeometryKernel implements GeometryKernel {
 
   private request(
     payload:
-      | { type: "evaluate"; document: StudioDocument }
+      | {
+          type: "evaluate";
+          document: StudioDocument;
+          assetBytes?: CadAssetBytes;
+        }
       | { type: "peanuts" }
-      | { type: "exportSolids"; document: StudioDocument; mesh?: boolean; step?: boolean },
+      | {
+          type: "exportSolids";
+          document: StudioDocument;
+          mesh?: boolean;
+          step?: boolean;
+          assetBytes?: CadAssetBytes;
+        },
     onProgress?: (progress: { label: string; fraction: number }) => void,
+    assetBytes?: CadAssetBytes,
   ): Promise<EvaluationResult> {
     const worker = this.worker;
     if (!worker) {
@@ -196,9 +333,11 @@ export class WorkerGeometryKernel implements GeometryKernel {
     }
     const id = this.nextId;
     this.nextId += 1;
+    const { bytes, transfer } = transferableAssetBytes(assetBytes);
+    const message = { id, ...payload, assetBytes: bytes };
     return new Promise<EvaluationResult>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, onProgress });
-      worker.postMessage({ id, ...payload });
+      worker.postMessage(message, transfer);
     });
   }
 
