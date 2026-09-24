@@ -334,6 +334,12 @@ html:has(.app.is-home) body {
   display: block;
 }
 
+.home-card-svg {
+  color: var(--ink);
+  padding: 0.75rem;
+  box-sizing: border-box;
+}
+
 .home-card-icon.is-flat {
   width: 5.25rem;
 }
@@ -1656,6 +1662,159 @@ button.danger:hover:not(:disabled) {
   text-align: center;
 }
 
+.mesh-orient-stage {
+  position: relative;
+  inset: auto;
+  overflow: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: var(--space-3);
+  background: var(--bg);
+}
+
+.mesh-orient-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 100%;
+  align-items: start;
+}
+
+.mesh-orient-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+  align-content: start;
+}
+
+.mesh-orient-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: left;
+  padding: 0.45rem 0.5rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: none;
+  cursor: pointer;
+  color: inherit;
+}
+
+.mesh-orient-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.mesh-orient-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.mesh-orient-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.mesh-orient-card-head strong {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+}
+
+.mesh-orient-card-head span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.25;
+}
+
+.mesh-orient-card-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  min-height: 10rem;
+}
+
+.mesh-orient-outline {
+  width: 100%;
+  height: 100%;
+  min-height: 3.25rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--stage) 80%, var(--surface));
+  border: 1px solid var(--line);
+}
+
+.mesh-orient-outline-solo {
+  min-height: 3.25rem;
+  aspect-ratio: 4 / 3;
+}
+
+.mesh-orient-outline path {
+  fill: color-mix(in srgb, var(--accent) 28%, transparent);
+  stroke: color-mix(in srgb, var(--ink) 55%, transparent);
+  stroke-width: 0.35;
+}
+
+.mesh-orient-mesh {
+  width: 100%;
+  height: 100%;
+  min-height: 9rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--stage) 80%, var(--surface));
+  border: 1px solid var(--line);
+}
+
+.mesh-orient-filled-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  height: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.mesh-orient-filled-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+
+.mesh-orient-filled-head strong {
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
+
+.mesh-orient-filled-head span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.mesh-orient-filled-face {
+  margin-left: auto;
+  color: var(--ink) !important;
+  font-weight: 600;
+}
+
+.mesh-orient-filled-preview {
+  width: 100%;
+  flex: 1;
+  height: auto;
+  min-height: 16rem;
+  max-height: none;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--stage) 88%, var(--surface));
+  border: 1px solid var(--line);
+}
+
 .export-dialog {
   margin: auto;
   width: min(26.5rem, calc(100vw - 2rem));
@@ -2199,6 +2358,14 @@ button.label-new-btn:hover:not(:disabled) {
   .dock {
     height: auto;
     width: 100%;
+  }
+
+  .mesh-orient-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mesh-orient-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .topbar {

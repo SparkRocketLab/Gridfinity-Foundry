@@ -364,9 +364,11 @@ function CameraRig({
 export function BaseplateViewport({
   meshes,
   generating = false,
+  generatingLabel = "Generating model…",
 }: {
   meshes: MeshPreview[];
   generating?: boolean;
+  generatingLabel?: string;
 }) {
   const { theme } = useStudioTheme();
   const viewportBackground = themeColor("--viewport-bg", "#dce0e8");
@@ -434,7 +436,7 @@ export function BaseplateViewport({
       </Canvas>
       {generating ? (
         <div className="viewport-generating" role="status">
-          <span>Generating model…</span>
+          <span>{generatingLabel}</span>
         </div>
       ) : null}
       <ViewportOrientation

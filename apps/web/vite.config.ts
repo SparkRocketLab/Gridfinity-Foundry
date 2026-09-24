@@ -1,12 +1,23 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const host = process.env.TAURI_DEV_HOST;
+const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const geometrySrc = path.resolve(webRoot, "../../packages/geometry/src/index.ts");
 
 export default defineConfig({
   plugins: [react()],
   // Prevent Vite from clearing the terminal so Rust/Tauri errors stay visible.
   clearScreen: false,
+  resolve: {
+    // Load geometry from TypeScript source so Preview picks up cutter changes
+    // without relying on a stale worker bundle of packages/geometry/dist.
+    alias: {
+      "@gridfinity-studio/geometry": geometrySrc,
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

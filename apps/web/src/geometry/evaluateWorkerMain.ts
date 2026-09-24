@@ -1,19 +1,29 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
-import { setOC } from "replicad";
+import { setManifold, setOC } from "replicad";
 import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
+import Module from "manifold-3d";
+import manifoldWasmUrl from "manifold-3d/manifold.wasm?url";
 import {
   buildPeanutExportPrototype,
   evaluateDocument,
   exportDocumentSolids,
+  measureCadBounds,
+  solidifyStlForPreview,
+  type CadAssetBytes,
   type EvaluationResult,
+  type SolidifyStlResult,
 } from "@gridfinity-studio/geometry";
+
+/** Bump when mesh-cutout cutter pipeline changes so Vite reloads the worker. */
+void "mesh-cutout-six-face-2d-3d-v10";
 
 export type WorkerRequest =
   | {
       id: number;
       type?: "evaluate";
       document: StudioDocument;
+      assetBytes?: CadAssetBytes;
     }
   | {
       id: number;
@@ -25,6 +35,18 @@ export type WorkerRequest =
       document: StudioDocument;
       mesh?: boolean;
       step?: boolean;
+      assetBytes?: CadAssetBytes;
+    }
+  | {
+      id: number;
+      type: "measureCad";
+      kind: "stl" | "step";
+      bytes: ArrayBuffer;
+    }
+  | {
+      id: number;
+      type: "solidifyStl";
+      bytes: ArrayBuffer;
     };
 
 export type WorkerResponse =
@@ -43,6 +65,23 @@ export type WorkerResponse =
       progress: true;
       label: string;
       fraction: number;
+    }
+  | {
+      id: number;
+      ok: true;
+      bounds: {
+        sizeX: number;
+        sizeY: number;
+        sizeZ: number;
+        min: { x: number; y: number; z: number };
+        max: { x: number; y: number; z: number };
+        center: { x: number; y: number; z: number };
+      };
+    }
+  | {
+      id: number;
+      ok: true;
+      solidify: SolidifyStlResult;
     };
 
 type EvaluateRequest = Extract<WorkerRequest, { type?: "evaluate" }> & {
@@ -50,6 +89,7 @@ type EvaluateRequest = Extract<WorkerRequest, { type?: "evaluate" }> & {
 };
 
 let ocStarted: Promise<void> | null = null;
+let manifoldStarted: Promise<void> | null = null;
 let latestEvaluate: EvaluateRequest | null = null;
 const auxQueue: WorkerRequest[] = [];
 let loopActive = false;
@@ -65,6 +105,17 @@ function ensureOpenCascade(): Promise<void> {
   return ocStarted;
 }
 
+function ensureManifold(): Promise<void> {
+  if (!manifoldStarted) {
+    manifoldStarted = Module({
+      locateFile: () => manifoldWasmUrl,
+    }).then((manifold) => {
+      setManifold(manifold);
+    });
+  }
+  return manifoldStarted;
+}
+
 function isEvaluate(request: WorkerRequest): request is EvaluateRequest {
   return request.type === "evaluate" || request.type === undefined;
 }
@@ -73,14 +124,71 @@ function documentHasInserts(document: StudioDocument): boolean {
   return document.features.some((feature) => feature.kind === "binShell");
 }
 
+function documentHasStlAssets(document: StudioDocument): boolean {
+  return document.assets.some((asset) => asset.kind === "stl");
+}
+
 function needsOpenCascade(request: WorkerRequest): boolean {
-  if (request.type === "peanuts" || request.type === "exportSolids") {
+  if (
+    request.type === "peanuts" ||
+    request.type === "exportSolids" ||
+    request.type === "measureCad" ||
+    request.type === "solidifyStl"
+  ) {
     return true;
   }
   return isEvaluate(request) && documentHasInserts(request.document);
 }
 
-async function runJob(request: WorkerRequest): Promise<EvaluationResult> {
+function needsManifold(request: WorkerRequest): boolean {
+  if (request.type === "solidifyStl") {
+    return true;
+  }
+  if (!isEvaluate(request) && request.type !== "exportSolids") {
+    return false;
+  }
+  const document =
+    request.type === "exportSolids" || isEvaluate(request)
+      ? request.document
+      : null;
+  return Boolean(document && documentHasStlAssets(document));
+}
+
+async function runJob(request: WorkerRequest): Promise<EvaluationResult | null> {
+  if (request.type === "measureCad") {
+    const bounds = await measureCadBounds(request.bytes, request.kind);
+    const response: WorkerResponse = {
+      id: request.id,
+      ok: true,
+      bounds,
+    };
+    self.postMessage(response);
+    return null;
+  }
+  if (request.type === "solidifyStl") {
+    const solidify = await solidifyStlForPreview(request.bytes, (progress) => {
+      const response: WorkerResponse = {
+        id: request.id,
+        progress: true,
+        label: progress.label,
+        fraction: progress.fraction,
+      };
+      self.postMessage(response);
+    });
+    const response: WorkerResponse = {
+      id: request.id,
+      ok: true,
+      solidify,
+    };
+    const transfer: Transferable[] = [
+      solidify.positions.buffer,
+      solidify.indices.buffer,
+      solidify.normals.buffer,
+      solidify.stlBytes,
+    ].filter((buf): buf is ArrayBuffer => buf instanceof ArrayBuffer);
+    self.postMessage(response, { transfer });
+    return null;
+  }
   if (request.type === "peanuts") {
     const peanut = await buildPeanutExportPrototype();
     return {
@@ -116,7 +224,18 @@ async function runJob(request: WorkerRequest): Promise<EvaluationResult> {
       },
     });
   }
-  const result = await evaluateDocument(request.document);
+  const result = await evaluateDocument(request.document, {
+    assetBytes: request.assetBytes,
+    onProgress: (progress) => {
+      const response: WorkerResponse = {
+        id: request.id,
+        progress: true,
+        label: progress.label,
+        fraction: progress.fraction,
+      };
+      self.postMessage(response);
+    },
+  });
   if (!ocStarted && isEvaluate(request) && !documentHasInserts(request.document)) {
     void ensureOpenCascade().catch(() => {
       ocStarted = null;
@@ -148,8 +267,33 @@ async function runLatest(): Promise<void> {
       }
       const droppable = isEvaluate(request);
       try {
+        if (needsManifold(request)) {
+          try {
+            if (isEvaluate(request)) {
+              const loading: WorkerResponse = {
+                id: request.id,
+                progress: true,
+                label: "Loading Manifold…",
+                fraction: 0.04,
+              };
+              self.postMessage(loading);
+            }
+            await ensureManifold();
+          } catch {
+            manifoldStarted = null;
+          }
+        }
         if (needsOpenCascade(request)) {
           try {
+            if (isEvaluate(request)) {
+              const loading: WorkerResponse = {
+                id: request.id,
+                progress: true,
+                label: "Loading OpenCascade…",
+                fraction: 0.06,
+              };
+              self.postMessage(loading);
+            }
             await ensureOpenCascade();
           } catch {
             ocStarted = null;
@@ -159,6 +303,9 @@ async function runLatest(): Promise<void> {
           continue;
         }
         const result = await runJob(request);
+        if (result === null) {
+          continue;
+        }
         if (droppable && latestEvaluate) {
           continue;
         }
@@ -168,10 +315,16 @@ async function runLatest(): Promise<void> {
         if (droppable && latestEvaluate) {
           continue;
         }
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : typeof error === "string" && error.trim()
+              ? error
+              : `Worker evaluation failed (${String(error)})`;
         const response: WorkerResponse = {
           id: request.id,
           ok: false,
-          error: error instanceof Error ? error.message : "Worker evaluation failed",
+          error: message,
         };
         self.postMessage(response);
       }

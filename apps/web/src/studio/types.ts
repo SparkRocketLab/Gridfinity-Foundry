@@ -1,7 +1,14 @@
 import type { LengthUnit } from "../units";
 import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
+import type { MeshCutoutWorkflowChrome } from "../products/meshCutout/MeshCutoutWorkflowTabs";
 
-export type StudioProduct = "baseplate" | "inserts" | "box" | "labels" | "collection";
+export type StudioProduct =
+  | "baseplate"
+  | "inserts"
+  | "box"
+  | "labels"
+  | "collection"
+  | "meshCutout";
 
 export type StudioScreen = "home" | StudioProduct;
 
@@ -19,6 +26,7 @@ export type WorkspaceChrome = {
   onRedo?: () => void;
   onExport: (format: StudioExportFormat) => void | Promise<void>;
   insertWorkflow?: InsertWorkflowChrome;
+  meshWorkflow?: MeshCutoutWorkflowChrome;
 };
 
 export type ProductWorkspaceProps = {

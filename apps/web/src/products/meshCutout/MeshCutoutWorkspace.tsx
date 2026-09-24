@@ -1,0 +1,478 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DocumentSession,
+  addMeshToolCommand,
+  binShellFeature,
+  defaultMeshToolName,
+  setMeshLayoutFaceCommand,
+  setToolTransformCommand,
+  type Command,
+} from "@gridfinity-studio/app-core";
+import {
+  createEmptyDocument,
+  createEntityId,
+  findLayoutBoundsIssues,
+  type MeshLayoutFace,
+  type Vec2,
+} from "@gridfinity-studio/document";
+import { insertExportFilename } from "@gridfinity-studio/exporters";
+import {
+  INSERT_POCKET_DEPTH_DEFAULT_MM,
+  INSERT_POCKET_OFFSET_DEFAULT_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
+  buildBinShellFeature,
+  footprintMm,
+  insertHeightFromPocketing,
+  isMeshTool,
+  maxPocketDepthMm,
+  normalizeMeshLayoutFace,
+  stackingLipTaperWidthMm,
+  traceOffsetMm,
+} from "@gridfinity-studio/gridfinity";
+import { createStudioGeometryKernel } from "../../geometry/createKernel";
+import { GeometryExportDialog } from "../../studio/ExportDialog";
+import type { ProductWorkspaceProps } from "../../studio/types";
+import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
+import { CadUploadGate } from "./CadUploadGate";
+import { MeshCutoutLayoutDock } from "./MeshCutoutLayoutDock";
+import { MeshCutoutOrientDock } from "./MeshCutoutOrientDock";
+import { MeshCutoutOrientView } from "./MeshCutoutOrientView";
+import { MeshCutoutPreviewDock } from "./MeshCutoutPreviewDock";
+import type { MeshCutoutMode } from "./MeshCutoutWorkflowTabs";
+import { cadImportKind, isLikelyCadFile, pickCadFile } from "./pickCadFile";
+import { measureStlBounds } from "./measureStlBounds";
+import {
+  sampleStlVertices,
+  silhouetteOrFootprint,
+  stlTrianglePositions,
+  type Vec3,
+} from "./meshSilhouette";
+import { LayoutCanvas } from "../inserts/LayoutCanvas";
+import { InsertPreview } from "../inserts/InsertPreview";
+import {
+  DEFAULT_BIN_COLOR,
+  DEFAULT_INSERT_COLOR,
+} from "../inserts/colorInsertMeshes";
+import { issueToolIds } from "../inserts/insertIssues";
+
+function createInitialMeshSession(): DocumentSession {
+  const doc = createEmptyDocument({ title: "3D Cutout" });
+  const { heightUnits } = insertHeightFromPocketing({
+    pocketDepthMm: INSERT_POCKET_DEPTH_DEFAULT_MM,
+    pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
+  });
+  const bin = buildBinShellFeature({
+    id: "mesh-bin",
+    unitsX: 1,
+    unitsY: 1,
+    heightUnits,
+    lipDesign: "default",
+    magnets: false,
+    pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
+    splitToBuildPlate: false,
+    buildPlateWidthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    buildPlateDepthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+  });
+  return new DocumentSession({
+    ...doc,
+    features: [bin],
+    arrangements: [
+      {
+        id: "mesh-layout",
+        name: "Layout",
+        targetFeatureId: bin.id,
+        placements: [],
+        clearanceMm: traceOffsetMm("small"),
+      },
+    ],
+  });
+}
+
+export function MeshCutoutWorkspace({
+  lengthUnit,
+  onChromeChange,
+  active,
+}: ProductWorkspaceProps) {
+  const session = useMemo(() => createInitialMeshSession(), []);
+  const measureKernel = useMemo(() => createStudioGeometryKernel(), []);
+  const [doc, setDoc] = useState(session.Document);
+  const [mode, setMode] = useState<MeshCutoutMode>("upload");
+  const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [assetBytes, setAssetBytes] = useState<Record<string, ArrayBuffer>>({});
+  const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
+  const [insertColor, setInsertColor] = useState(DEFAULT_INSERT_COLOR);
+  const [meshVertices, setMeshVertices] = useState<Vec3[] | null>(null);
+  const [meshPositions, setMeshPositions] = useState<Float32Array | null>(null);
+  const [pendingOrient, setPendingOrient] = useState<{
+    face: MeshLayoutFace;
+    silhouette: Vec2[];
+  } | null>(null);
+  const pendingOrientRef = useRef(pendingOrient);
+  pendingOrientRef.current = pendingOrient;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const bin = binShellFeature(doc);
+  const meshTools = doc.tools.filter((t) => isMeshTool(t));
+  const hasModel = meshTools.length > 0;
+  const clearanceMm =
+    doc.arrangements[0]?.clearanceMm ?? traceOffsetMm("small");
+  const pocketOffset =
+    bin?.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM;
+  const meshTool = meshTools[0] ?? null;
+  const selectedFace = meshTool
+    ? normalizeMeshLayoutFace(meshTool.meshLayoutFace)
+    : null;
+
+  const insertHeight = useMemo(() => {
+    const pocketOffsetMm =
+      bin?.pocketOffsetMm ?? INSERT_POCKET_OFFSET_DEFAULT_MM;
+    return insertHeightFromPocketing(
+      {
+        pocketDepthMm: maxPocketDepthMm(
+          meshTools,
+          INSERT_POCKET_DEPTH_DEFAULT_MM,
+        ),
+        pocketOffsetMm,
+      },
+      doc.gridfinity,
+    );
+  }, [bin?.pocketOffsetMm, doc.gridfinity, meshTools]);
+
+  const outer = bin
+    ? footprintMm(bin.unitsX, bin.unitsY, doc.gridfinity)
+    : { widthMm: 0, depthMm: 0 };
+
+  const layoutIssueIds = useMemo(() => {
+    if (!bin) {
+      return new Set<string>();
+    }
+    return issueToolIds(
+      findLayoutBoundsIssues(
+        doc.tools,
+        footprintMm(bin.unitsX, bin.unitsY, doc.gridfinity),
+        bin.lipDesign === "default" ? stackingLipTaperWidthMm() : 0,
+      ),
+    );
+  }, [bin, doc.gridfinity, doc.tools]);
+
+  const pipeline = useGeometryPipeline({
+    doc,
+    kind: "meshCutout",
+    enabled: active && mode === "preview" && hasModel,
+    assetBytes,
+    filename: (_evaluation, format) => {
+      const feature = binShellFeature(doc);
+      if (!feature) {
+        return format === "step" ? "mesh-cutout.step" : "mesh-cutout.stl";
+      }
+      return insertExportFilename(
+        feature.unitsX,
+        feature.unitsY,
+        feature.heightUnits,
+        format,
+      );
+    },
+  });
+
+  const dispatch = useCallback(
+    (command: Command, options?: { coalesce?: boolean }) => {
+      setDoc(session.dispatch(command, options));
+    },
+    [session],
+  );
+
+  const loadCadFile = useCallback(
+    async (file: File) => {
+      setError(null);
+      if (!isLikelyCadFile(file)) {
+        setError("Please upload an STL or STEP file.");
+        return;
+      }
+      const kind = cadImportKind(file);
+      if (!kind) {
+        setError("Could not determine file type. Use .stl, .step, or .stp.");
+        return;
+      }
+      setStatus("Reading model…");
+      try {
+        const buffer = await file.arrayBuffer();
+        setStatus("Measuring model…");
+        let bounds: { sizeX: number; sizeY: number; sizeZ: number };
+        let vertices: Vec3[] | null = null;
+        let positions: Float32Array | null = null;
+
+        if (kind === "stl") {
+          // Raw mesh only — cavity subtracts the placed STL directly.
+          bounds = measureStlBounds(buffer);
+          vertices = sampleStlVertices(buffer);
+          positions = stlTrianglePositions(buffer);
+        } else {
+          if (!measureKernel.measureCad) {
+            throw new Error("Geometry worker is required to measure STEP files");
+          }
+          bounds = await measureKernel.measureCad(buffer, kind);
+        }
+
+        const assetId = createEntityId("cad");
+        const uri = `cad://${assetId}/${file.name}`;
+        const toolName = defaultMeshToolName(doc.tools, file.name);
+        const bottomSilhouette = silhouetteOrFootprint(
+          vertices,
+          "bottom",
+          bounds,
+          positions,
+        );
+        dispatch(
+          addMeshToolCommand({
+            asset: {
+              id: assetId,
+              kind,
+              uri,
+              mimeType: file.type || undefined,
+            },
+            bounds: {
+              sizeX: bounds.sizeX,
+              sizeY: bounds.sizeY,
+              sizeZ: bounds.sizeZ,
+            },
+            name: toolName,
+            clearanceMm,
+            layoutFace: "bottom",
+            cutoutMode: "3d",
+            silhouettePoints: bottomSilhouette,
+          }),
+        );
+        setAssetBytes({ [uri]: buffer, [assetId]: buffer });
+        setMeshVertices(vertices);
+        setMeshPositions(positions);
+        setPendingOrient({ face: "bottom", silhouette: bottomSilhouette });
+        setSelectedToolId(null);
+        setMode("orient");
+        setStatus(null);
+      } catch (err) {
+        setStatus(null);
+        setError(
+          err instanceof Error ? err.message : "Failed to load CAD file",
+        );
+      }
+    },
+    [clearanceMm, dispatch, doc.tools, measureKernel],
+  );
+
+  const openCadPicker = useCallback(() => {
+    void pickCadFile().then((file) => {
+      if (file) {
+        void loadCadFile(file);
+      }
+    });
+  }, [loadCadFile]);
+
+  const selectOrientFace = useCallback(
+    (face: MeshLayoutFace, silhouette: Vec2[]) => {
+      setPendingOrient({ face, silhouette });
+    },
+    [],
+  );
+
+  const commitPendingOrient = useCallback(() => {
+    const pending = pendingOrientRef.current;
+    if (!pending) {
+      return;
+    }
+    dispatch(
+      setMeshLayoutFaceCommand({
+        face: pending.face,
+        silhouettePoints: pending.silhouette,
+      }),
+    );
+  }, [dispatch]);
+
+  const goMode = useCallback(
+    (next: MeshCutoutMode) => {
+      if (modeRef.current === "orient" && next !== "orient") {
+        commitPendingOrient();
+      }
+      setMode(next);
+    },
+    [commitPendingOrient],
+  );
+
+  const confirmOrientFace = useCallback(() => {
+    commitPendingOrient();
+    setMode("layout");
+  }, [commitPendingOrient]);
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    onChromeChange({
+      canUndo: session.CanUndo,
+      canRedo: session.CanRedo,
+      canExport: pipeline.canExport,
+      showExport: hasModel,
+      showHistory: hasModel,
+      onUndo: () => setDoc(session.undo()),
+      onRedo: () => setDoc(session.redo()),
+      onExport: (format) => {
+        if (format === "png") {
+          return;
+        }
+        void pipeline.download(format);
+      },
+      meshWorkflow: hasModel
+        ? {
+            mode,
+            canPreview: hasModel,
+            canOrient: hasModel,
+            onGoUpload: () => goMode("upload"),
+            onGoOrient: () => goMode("orient"),
+            onGoLayout: () => goMode("layout"),
+            onGoPreview: () => goMode("preview"),
+          }
+        : undefined,
+    });
+  }, [
+    active,
+    goMode,
+    hasModel,
+    mode,
+    onChromeChange,
+    pipeline.canExport,
+    pipeline.download,
+    session.CanUndo,
+    session.CanRedo,
+  ]);
+
+  useEffect(() => {
+    if (!selectedToolId && meshTools[0]) {
+      setSelectedToolId(meshTools[0].id);
+    }
+  }, [meshTools, selectedToolId]);
+
+  if (!hasModel || mode === "upload") {
+    return (
+      <CadUploadGate
+        onBrowse={openCadPicker}
+        onFile={(file) => {
+          void loadCadFile(file);
+        }}
+        status={status}
+        error={error}
+      />
+    );
+  }
+
+  return (
+    <>
+      <div className="workspace">
+        <aside className="dock">
+          {mode === "orient" ? (
+            <MeshCutoutOrientDock
+              selectedFace={pendingOrient?.face ?? selectedFace}
+              modelName={meshTool?.name ?? null}
+              canContinue={Boolean(pendingOrient ?? selectedFace)}
+              onContinue={confirmOrientFace}
+            />
+          ) : null}
+          {mode === "layout" && bin ? (
+            <MeshCutoutLayoutDock
+              bin={bin}
+              tools={doc.tools}
+              lengthUnit={lengthUnit}
+              clearanceMm={clearanceMm}
+              pocketOffset={pocketOffset}
+              insertHeight={insertHeight}
+              selectedToolId={selectedToolId}
+              dispatch={dispatch}
+              onSelectTool={setSelectedToolId}
+              onReplaceModel={() => {
+                goMode("upload");
+                setError(null);
+              }}
+              onReorient={() => goMode("orient")}
+            />
+          ) : null}
+          {mode === "preview" ? (
+            <MeshCutoutPreviewDock
+              binColor={binColor}
+              insertColor={insertColor}
+              busy={pipeline.busy}
+              meshProgress={pipeline.meshProgress}
+              solidProgress={pipeline.solidProgress}
+              error={pipeline.error ?? error}
+              diagnostics={pipeline.evaluation?.diagnostics ?? []}
+              modelName={meshTool?.name ?? null}
+              binLabel={
+                bin
+                  ? `${bin.unitsX}×${bin.unitsY}×${bin.heightUnits.toFixed(1)}u`
+                  : null
+              }
+              hasMesh={Boolean(pipeline.evaluation?.meshPreview.length)}
+              onBinColorChange={setBinColor}
+              onInsertColorChange={setInsertColor}
+            />
+          ) : null}
+        </aside>
+        <main className="stage">
+          {mode === "orient" && meshTool?.meshBoundsMm ? (
+            <div className="canvas-stage mesh-orient-stage">
+              <MeshCutoutOrientView
+                vertices={meshVertices}
+                meshPositions={meshPositions}
+                bounds={meshTool.meshBoundsMm}
+                selectedFace={pendingOrient?.face ?? selectedFace}
+                onSelectFace={selectOrientFace}
+              />
+            </div>
+          ) : null}
+          {mode === "layout" && bin ? (
+            <div className="canvas-stage">
+              <LayoutCanvas
+                widthMm={outer.widthMm}
+                depthMm={outer.depthMm}
+                unitsX={bin.unitsX}
+                unitsY={bin.unitsY}
+                lipInsetMm={
+                  bin.lipDesign === "default" ? stackingLipTaperWidthMm() : 0
+                }
+                tools={doc.tools}
+                selectedToolId={selectedToolId}
+                issueToolIds={layoutIssueIds}
+                onSelect={setSelectedToolId}
+                onMove={(toolId, transform) => {
+                  dispatch(setToolTransformCommand(toolId, transform), {
+                    coalesce: true,
+                  });
+                }}
+              />
+            </div>
+          ) : null}
+          {mode === "preview" ? (
+            <div className="canvas-stage">
+              <InsertPreview
+                meshes={pipeline.evaluation?.meshPreview ?? []}
+                binColor={binColor}
+                insertColor={insertColor}
+                generating={
+                  pipeline.busy &&
+                  !pipeline.evaluation?.meshPreview.length
+                }
+                generatingLabel={
+                  pipeline.meshProgress?.label ?? "Generating model…"
+                }
+              />
+            </div>
+          ) : null}
+        </main>
+      </div>
+      <GeometryExportDialog
+        exportUi={pipeline.exportUi}
+        onDismiss={pipeline.dismissExport}
+      />
+    </>
+  );
+}

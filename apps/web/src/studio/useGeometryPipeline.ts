@@ -20,13 +20,20 @@ import {
   fatalEvaluationMessage,
 } from "./geometryPipeline";
 
-export type GeometryPipelineKind = "bin" | "baseplate" | "insert";
+export type GeometryPipelineKind = "bin" | "baseplate" | "insert" | "meshCutout";
+
+export type MeshBuildProgress = {
+  label: string;
+  fraction: number;
+};
 
 export type UseGeometryPipelineOptions = {
   doc: StudioDocument;
   kind: GeometryPipelineKind;
   /** When false, skip mesh evaluation (e.g. Insert Trace/Layout). Default true. */
   enabled?: boolean;
+  /** CAD asset bytes keyed by asset uri / id (3D Cutout). */
+  assetBytes?: Record<string, ArrayBuffer>;
   filename: (evaluation: EvaluationResult, format: "stl" | "step") => string;
   splitZip?: (evaluation: EvaluationResult) => boolean;
 };
@@ -35,6 +42,7 @@ export function useGeometryPipeline({
   doc,
   kind,
   enabled = true,
+  assetBytes,
   filename,
   splitZip,
 }: UseGeometryPipelineOptions) {
@@ -48,8 +56,12 @@ export function useGeometryPipeline({
   const exportingRef = useRef(false);
   const [solidProgress, setSolidProgress] =
     useState<SolidProgress>(WAITING_SOLID);
+  const [meshProgress, setMeshProgress] = useState<MeshBuildProgress | null>(
+    null,
+  );
+  const [buildStartedAt, setBuildStartedAt] = useState<number | null>(null);
   const solidJobRef = useRef<Promise<EvaluationResult> | null>(null);
-  const eagerSolid = kind !== "insert";
+  const eagerSolid = kind !== "insert" && kind !== "meshCutout";
 
   const filenameRef = useRef(filename);
   filenameRef.current = filename;
@@ -57,6 +69,8 @@ export function useGeometryPipeline({
   splitZipRef.current = splitZip;
   const docRef = useRef(doc);
   docRef.current = doc;
+  const assetBytesRef = useRef(assetBytes);
+  assetBytesRef.current = assetBytes;
   const evaluationRef = useRef(evaluation);
   evaluationRef.current = evaluation;
   const solidProgressRef = useRef(solidProgress);
@@ -67,6 +81,8 @@ export function useGeometryPipeline({
       meshBusyRef.current = false;
       setBusy(false);
       setError(null);
+      setMeshProgress(null);
+      setBuildStartedAt(null);
       solidJobRef.current = null;
       setSolidProgress(WAITING_SOLID);
       kernel.cancel?.();
@@ -86,8 +102,24 @@ export function useGeometryPipeline({
       setError(null);
       solidJobRef.current = null;
       setSolidProgress(WAITING_SOLID);
+      setBuildStartedAt(Date.now());
+      setMeshProgress({
+        label: "Starting mesh build…",
+        fraction: 0.02,
+      });
       void kernel
-        .evaluate(doc)
+        .evaluate(doc, {
+          assetBytes,
+          onProgress: (progress) => {
+            if (cancelled) {
+              return;
+            }
+            setMeshProgress({
+              label: progress.label,
+              fraction: progress.fraction,
+            });
+          },
+        })
         .then((result) => {
           if (cancelled) {
             return;
@@ -97,9 +129,24 @@ export function useGeometryPipeline({
           const fatal = fatalEvaluationMessage(result);
           if (fatal) {
             setError(fatal);
+            setMeshProgress({ label: fatal, fraction: 0 });
             setBusy(false);
+            setBuildStartedAt(null);
             return;
           }
+          if (
+            (kind === "meshCutout" || kind === "insert") &&
+            result.meshPreview.length === 0
+          ) {
+            const message =
+              "Preview finished with no mesh. Check diagnostics or try again.";
+            setError(message);
+            setMeshProgress({ label: message, fraction: 0 });
+            setBusy(false);
+            setBuildStartedAt(null);
+            return;
+          }
+          setMeshProgress({ label: "Mesh ready", fraction: 1 });
           if (eagerSolid) {
             setSolidProgress({
               phase: "generating",
@@ -114,14 +161,19 @@ export function useGeometryPipeline({
             });
           }
           setBusy(false);
+          setBuildStartedAt(null);
         })
         .catch((err: unknown) => {
           if (cancelled || isEvaluationCancelled(err)) {
             return;
           }
-          setError(err instanceof Error ? err.message : "Evaluation failed");
+          const message =
+            err instanceof Error ? err.message : "Evaluation failed";
+          setError(message);
+          setMeshProgress({ label: message, fraction: 0 });
           meshBusyRef.current = false;
           setBusy(false);
+          setBuildStartedAt(null);
         });
     };
 
@@ -139,7 +191,37 @@ export function useGeometryPipeline({
       window.clearTimeout(handle);
       kernel.cancel?.();
     };
-  }, [doc, kernel, enabled, eagerSolid]);
+  }, [doc, kernel, enabled, eagerSolid, assetBytes, kind]);
+
+  // Heartbeat so a long solidify/boolean doesn't look frozen.
+  useEffect(() => {
+    if (!busy || buildStartedAt == null) {
+      return;
+    }
+    const handle = window.setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - buildStartedAt) / 1000);
+      if (elapsedSec < 8) {
+        return;
+      }
+      setMeshProgress((current) => {
+        if (!current) {
+          return {
+            label: `Still working… (${elapsedSec}s)`,
+            fraction: 0.05,
+          };
+        }
+        const base = current.label.replace(/\s*\(\d+s\)\s*$/, "");
+        if (base.startsWith("Still working")) {
+          return { ...current, label: `Still working… (${elapsedSec}s)` };
+        }
+        return {
+          ...current,
+          label: `${base} (${elapsedSec}s)`,
+        };
+      });
+    }, 1000);
+    return () => window.clearInterval(handle);
+  }, [busy, buildStartedAt]);
 
   useEffect(() => {
     if (
@@ -218,19 +300,25 @@ export function useGeometryPipeline({
       await waitForPaint();
       try {
         let result = evaluationRef.current;
-        if (kind === "insert") {
+        if (kind === "insert" || kind === "meshCutout") {
           if (!result) {
-            result = await kernel.evaluate(docRef.current);
+            result = await kernel.evaluate(docRef.current, {
+              assetBytes: assetBytesRef.current,
+            });
             setEvaluation(result);
           }
         } else if (!result || solidProgressRef.current.phase !== "ready") {
           result = await (solidJobRef.current ??
             kernel.withExportParts(
-              result ?? (await kernel.evaluate(docRef.current)),
+              result ??
+                (await kernel.evaluate(docRef.current, {
+                  assetBytes: assetBytesRef.current,
+                })),
               {
                 mesh: true,
                 step: true,
                 document: docRef.current,
+                assetBytes: assetBytesRef.current,
                 onProgress: (progress) =>
                   setExportUi((current) =>
                     current
@@ -286,6 +374,7 @@ export function useGeometryPipeline({
     evaluation,
     busy: enabled && busy,
     error,
+    meshProgress,
     solidProgress,
     exportUi,
     canExport:

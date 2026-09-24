@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type { StudioProduct } from "./types";
-import { BaseplateIcon, BoxIcon, CutoutIcon, LabelsIcon } from "./HomeIcons";
+import { BaseplateIcon, BoxIcon, CutoutIcon, LabelsIcon, MeshCutoutIcon } from "./HomeIcons";
 
 type ModelCard = {
   id: StudioProduct;
@@ -31,6 +31,13 @@ const CARDS: ModelCard[] = [
     description: "Photograph tools and create custom fitted Gridfinity inserts",
     action: "Create a cutout",
     icon: CutoutIcon,
+  },
+  {
+    id: "meshCutout",
+    title: "3D Cutout",
+    description: "Upload STL or STEP models and cut a clearance-fit cavity",
+    action: "Create a 3D cutout",
+    icon: MeshCutoutIcon,
   },
   {
     id: "labels",

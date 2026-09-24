@@ -18,6 +18,12 @@ function loadInsertWorkspace() {
   }));
 }
 
+function loadMeshCutoutWorkspace() {
+  return import("./products/meshCutout/MeshCutoutWorkspace").then((mod) => ({
+    default: mod.MeshCutoutWorkspace,
+  }));
+}
+
 class LoadErrorBoundary extends Component<
   { children: ReactNode; onRetry: () => void },
   { error: Error | null }
@@ -64,6 +70,27 @@ function CutoutHost(props: ProductWorkspaceProps) {
   );
 }
 
+function MeshCutoutHost(props: ProductWorkspaceProps) {
+  const [generation, setGeneration] = useState(0);
+  const Workspace = useMemo(() => lazy(loadMeshCutoutWorkspace), [generation]);
+  return (
+    <LoadErrorBoundary
+      key={generation}
+      onRetry={() => setGeneration((n) => n + 1)}
+    >
+      <Suspense
+        fallback={
+          <div className="upload-gate">
+            <p className="upload-gate-status">Loading 3D Cutout…</p>
+          </div>
+        }
+      >
+        <Workspace {...props} />
+      </Suspense>
+    </LoadErrorBoundary>
+  );
+}
+
 const EMPTY_CHROME: WorkspaceChrome = {
   canUndo: false,
   canExport: false,
@@ -89,6 +116,7 @@ const EMPTY_CHROME_BY_PRODUCT: Record<StudioProduct, WorkspaceChrome> = {
   box: EMPTY_CHROME,
   labels: EMPTY_LABEL_CHROME,
   collection: EMPTY_CHROME,
+  meshCutout: EMPTY_INSERT_CHROME,
 };
 
 export function App() {
@@ -119,6 +147,8 @@ export function App() {
       inserts: (chrome: WorkspaceChrome) => setProductChrome("inserts", chrome),
       box: (chrome: WorkspaceChrome) => setProductChrome("box", chrome),
       labels: (chrome: WorkspaceChrome) => setProductChrome("labels", chrome),
+      meshCutout: (chrome: WorkspaceChrome) =>
+        setProductChrome("meshCutout", chrome),
     }),
     [setProductChrome],
   );
@@ -147,12 +177,21 @@ export function App() {
         onUndo={chrome.onUndo}
         onRedo={chrome.onRedo}
         canExport={chrome.canExport}
-        showExport={screen === "inserts" ? chrome.showExport === true : true}
-        showHistory={screen === "inserts" ? chrome.showHistory !== false : true}
+        showExport={
+          screen === "inserts" || screen === "meshCutout"
+            ? chrome.showExport === true
+            : true
+        }
+        showHistory={
+          screen === "inserts" || screen === "meshCutout"
+            ? chrome.showHistory !== false
+            : true
+        }
         showUnits={chrome.showUnits !== false}
         exportFormats={chrome.exportFormats}
         onExport={chrome.onExport}
         insertWorkflow={chrome.insertWorkflow}
+        meshWorkflow={chrome.meshWorkflow}
       />
       {screen === "home" ? <HomeScreen onChoose={choose} /> : null}
       {visited.baseplate ? (
@@ -176,6 +215,20 @@ export function App() {
             lengthUnit={lengthUnit}
             onChromeChange={onChrome.inserts}
             active={screen === "inserts"}
+          />
+        </div>
+      ) : null}
+      {visited.meshCutout ? (
+        <div
+          className={
+            screen === "meshCutout" ? "workspace-host" : "workspace-host is-hidden"
+          }
+          hidden={screen !== "meshCutout"}
+        >
+          <MeshCutoutHost
+            lengthUnit={lengthUnit}
+            onChromeChange={onChrome.meshCutout}
+            active={screen === "meshCutout"}
           />
         </div>
       ) : null}

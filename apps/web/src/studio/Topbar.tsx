@@ -5,6 +5,8 @@ import { BrandMark } from "./BrandMark";
 import { ThemeToggle } from "./ThemeToggle";
 import { InsertWorkflowTabs } from "../products/inserts/InsertWorkflowTabs";
 import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
+import { MeshCutoutWorkflowTabs } from "../products/meshCutout/MeshCutoutWorkflowTabs";
+import type { MeshCutoutWorkflowChrome } from "../products/meshCutout/MeshCutoutWorkflowTabs";
 
 const PRODUCT_LABEL: Record<StudioProduct, string> = {
   baseplate: "Baseplate",
@@ -12,6 +14,7 @@ const PRODUCT_LABEL: Record<StudioProduct, string> = {
   box: "Bin",
   labels: "Labels",
   collection: "Collection",
+  meshCutout: "3D Cutout",
 };
 
 const EXPORT_FORMAT_LABEL: Record<StudioExportFormat, string> = {
@@ -110,6 +113,7 @@ type StudioTopbarProps = {
   showHistory?: boolean;
   onExport: (format: StudioExportFormat) => void | Promise<void>;
   insertWorkflow?: InsertWorkflowChrome;
+  meshWorkflow?: MeshCutoutWorkflowChrome;
   showUnits?: boolean;
   exportFormats?: StudioExportFormat[];
 };
@@ -128,6 +132,7 @@ export function StudioTopbar({
   showHistory = true,
   onExport,
   insertWorkflow,
+  meshWorkflow,
   showUnits = true,
   exportFormats = ["stl", "step"],
 }: StudioTopbarProps) {
@@ -210,6 +215,7 @@ export function StudioTopbar({
         )}
       </div>
       {insertWorkflow ? <InsertWorkflowTabs {...insertWorkflow} /> : null}
+      {meshWorkflow ? <MeshCutoutWorkflowTabs {...meshWorkflow} /> : null}
       <div className="topbar-actions">
         <ThemeToggle />
         {isHome ? null : (

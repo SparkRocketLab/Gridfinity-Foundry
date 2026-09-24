@@ -17,7 +17,7 @@ export type ExportDialogProps = {
 };
 
 export function createExportUi(
-  kind: "baseplate" | "insert" | "bin",
+  kind: "baseplate" | "insert" | "bin" | "meshCutout",
   format: "stl" | "step",
 ): ExportUiState {
   return {
@@ -45,10 +45,10 @@ export function exportDialogTitle(format: "stl" | "step"): string {
 }
 
 export function exportDialogIntro(
-  kind: "baseplate" | "insert" | "bin",
+  kind: "baseplate" | "insert" | "bin" | "meshCutout",
   format: "stl" | "step",
 ): string {
-  if (kind === "insert") {
+  if (kind === "insert" || kind === "meshCutout") {
     return format === "step"
       ? "Writing a CAD STEP file from the insert solid."
       : "Writing a 3D-printable STL from the insert solid.";

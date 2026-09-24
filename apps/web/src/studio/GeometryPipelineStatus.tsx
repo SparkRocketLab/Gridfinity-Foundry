@@ -12,10 +12,21 @@ export type SolidProgress = {
   fraction: number;
 };
 
-export function meshPipelineStatus(busy: boolean): PipelineStatus {
-  return busy
-    ? { phase: "generating", label: "Generating mesh…", fraction: 0 }
-    : { phase: "ready", label: "Mesh ready", fraction: 1 };
+export function meshPipelineStatus(
+  busy: boolean,
+  progress?: { label: string; fraction: number } | null,
+): PipelineStatus {
+  if (!busy) {
+    return { phase: "ready", label: "Mesh ready", fraction: 1 };
+  }
+  if (progress && progress.label) {
+    return {
+      phase: "generating",
+      label: progress.label,
+      fraction: Math.min(0.98, Math.max(0.02, progress.fraction)),
+    };
+  }
+  return { phase: "generating", label: "Generating mesh…", fraction: 0 };
 }
 
 export function solidPipelineStatus(
