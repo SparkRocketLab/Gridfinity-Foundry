@@ -1474,6 +1474,42 @@ button:disabled {
   flex: 0 0 auto;
 }
 
+.mesh-model-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.6rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 88%, var(--stage));
+}
+
+.mesh-model-block .tool-chip {
+  align-self: flex-start;
+  margin: 0;
+}
+
+.mesh-model-meta {
+  margin: 0 !important;
+}
+
+.mesh-model-actions,
+.mesh-placement-actions {
+  margin: 0;
+}
+
+.mesh-model-actions > button,
+.mesh-placement-actions > button {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.mesh-placement-actions {
+  margin: 0 0 0.75rem;
+}
+
 .btn-icon {
   width: 0.95rem;
   height: 0.95rem;

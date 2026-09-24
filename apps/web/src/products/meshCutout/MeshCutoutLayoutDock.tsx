@@ -74,35 +74,45 @@ export function MeshCutoutLayoutDock({
       <p className="hint">
         Position the model on the bin. Clearance expands the cavity.
         {cutoutMode === "3d"
-          ? " Half the model height is buried for the 3D mesh cut."
+          ? " Half the model height is buried by default; pocket offset sinks it deeper."
           : " The 2D outline is extruded to a flat pocket floor."}
       </p>
 
       <span className="field-label">Model</span>
-      {mesh ? (
-        <button
-          type="button"
-          className={
-            selectedToolId === mesh.id ? "tool-chip is-selected" : "tool-chip"
-          }
-          onClick={() => onSelectTool(mesh.id)}
-        >
-          {mesh.name}
-        </button>
-      ) : (
-        <p className="hint">No model loaded.</p>
-      )}
-      {bounds ? (
-        <p className="hint">
-          {formatLength(bounds.sizeX, lengthUnit)} ×{" "}
-          {formatLength(bounds.sizeY, lengthUnit)} ×{" "}
-          {formatLength(bounds.sizeZ, lengthUnit)}
-          {" · "}
-          {FACE_LABEL[face]} down
-          {" · "}
-          {cutoutMode === "3d" ? "3D mesh" : "2D outline"}
-        </p>
-      ) : null}
+      <div className="mesh-model-block">
+        {mesh ? (
+          <button
+            type="button"
+            className={
+              selectedToolId === mesh.id ? "tool-chip is-selected" : "tool-chip"
+            }
+            onClick={() => onSelectTool(mesh.id)}
+          >
+            {mesh.name}
+          </button>
+        ) : (
+          <p className="hint">No model loaded.</p>
+        )}
+        {bounds ? (
+          <p className="hint mesh-model-meta">
+            {formatLength(bounds.sizeX, lengthUnit)} ×{" "}
+            {formatLength(bounds.sizeY, lengthUnit)} ×{" "}
+            {formatLength(bounds.sizeZ, lengthUnit)}
+            {" · "}
+            {FACE_LABEL[face]} down
+            {" · "}
+            {cutoutMode === "3d" ? "3D mesh" : "2D outline"}
+          </p>
+        ) : null}
+        <div className="tool-actions-row mesh-model-actions">
+          <button type="button" onClick={onReplaceModel}>
+            Replace model
+          </button>
+          <button type="button" onClick={onReorient}>
+            Change face
+          </button>
+        </div>
+      </div>
 
       <span className="field-label">Cutout style</span>
       <div
@@ -123,28 +133,28 @@ export function MeshCutoutLayoutDock({
           </button>
         ))}
       </div>
-      <div className="field-row">
-        <button type="button" onClick={onReplaceModel}>
-          Replace model
-        </button>
-        <button type="button" onClick={onReorient}>
-          Change face
-        </button>
-        {mesh ? (
-          <button
-            type="button"
-            onClick={() => {
-              const transform = {
+
+      <span className="field-label">Placement</span>
+      <div className="tool-actions-row mesh-placement-actions">
+        <button
+          type="button"
+          disabled={!mesh}
+          onClick={() => {
+            if (!mesh) {
+              return;
+            }
+            // Rotate only — do not re-run auto-place (that resets rotation).
+            dispatch(
+              setToolTransformCommand(mesh.id, {
                 ...mesh.transform,
                 rotationDeg: (mesh.transform.rotationDeg + 90) % 360,
-              };
-              dispatch(setToolTransformCommand(mesh.id, transform));
-              dispatch(prepareMeshCutoutLayoutCommand({ clearanceMm }));
-            }}
-          >
-            Rotate 90°
-          </button>
-        ) : null}
+              }),
+              { coalesce: true },
+            );
+          }}
+        >
+          Rotate 90°
+        </button>
         <button
           type="button"
           onClick={() =>
@@ -192,13 +202,17 @@ export function MeshCutoutLayoutDock({
         <span className="field-label">Pocket offset</span>
         <LengthField
           valueMm={pocketOffset}
-          minMm={0.4}
-          maxMm={20}
+          minMm={0}
+          maxMm={40}
           stepMm={0.5}
           unit={lengthUnit}
           onCommitMm={(mm) => dispatch(setInsertPocketOffsetCommand(mm))}
         />
       </label>
+      <p className="hint">
+        Extra burial depth beyond half-embed — sinks the model deeper into the
+        bin and raises print height.
+      </p>
       <p className="hint insert-height">
         Print height {insertHeight.stackMm.toFixed(1)} mm
         {" · "}

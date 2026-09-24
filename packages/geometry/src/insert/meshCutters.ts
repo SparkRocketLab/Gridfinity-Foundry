@@ -59,6 +59,7 @@ export function placeMeshCutter(
   cavityTopZ: number,
   layoutFace?: MeshLayoutFace,
   embedFraction = MESH_EMBED_FRACTION,
+  extraBurialMm = 0,
 ): Shape3D {
   const bounds = cadBoundsMm(shape);
   let placed = shape.translate(-bounds.min.x, -bounds.min.y, -bounds.min.z);
@@ -81,7 +82,8 @@ export function placeMeshCutter(
   }
   const height = cadBoundsMm(placed).sizeZ;
   const frac = Math.min(1, Math.max(0.05, embedFraction));
-  const zLift = cavityTopZ + 1 - height * frac;
+  const buryExtra = Math.max(0, extraBurialMm);
+  const zLift = cavityTopZ + 1 - height * frac - buryExtra;
   return placed.translate(
     transform.translation.x,
     transform.translation.y,
@@ -106,6 +108,11 @@ export async function buildMeshCutters(
   const diagnostics: MeshCutterBuildResult["diagnostics"] = [];
   const cutters: Shape3D[] = [];
   const arrangement = document.arrangements[0];
+  const binShell = document.features.find((f) => f.kind === "binShell");
+  const extraBurialMm = Math.max(
+    0,
+    binShell && binShell.kind === "binShell" ? (binShell.pocketOffsetMm ?? 0) : 0,
+  );
 
   for (const tool of document.tools) {
     if (!isMeshTool(tool) || !tool.sourceAssetId) {
@@ -143,7 +150,16 @@ export async function buildMeshCutters(
     try {
       let shape = await importCadSolid(bytes, kind);
       shape = offsetSolid(shape, clearance);
-      cutters.push(placeMeshCutter(shape, placement, cavityTopZ, face));
+      cutters.push(
+        placeMeshCutter(
+          shape,
+          placement,
+          cavityTopZ,
+          face,
+          MESH_EMBED_FRACTION,
+          extraBurialMm,
+        ),
+      );
     } catch (error) {
       diagnostics.push({
         message: `Failed to build mesh cavity for "${tool.name}": ${formatCadError(error)}`,

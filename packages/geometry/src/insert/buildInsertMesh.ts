@@ -242,13 +242,14 @@ export function meshPocketsFromDocument(
       continue;
     }
     const world = transformPolygon({ id: `mesh-${tool.id}`, points }, placement);
-    const depthMm =
+    const burialExtra = Math.max(0, bin.pocketOffsetMm ?? 0);
+    const baseDepth =
       tool.depthProfile?.kind === "constant"
         ? Math.max(0.5, tool.depthProfile.depthMm)
         : depthForOutline(tool, 0);
     pockets.push({
       points: world.points,
-      depthMm,
+      depthMm: baseDepth + burialExtra,
       role: "pocket",
     });
   }
