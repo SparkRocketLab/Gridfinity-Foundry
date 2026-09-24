@@ -1,5 +1,20 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 9 as const;
+export const DOCUMENT_SCHEMA_VERSION = 12 as const;
+
+/** Which principal face of a mesh sits down into the bin cavity. */
+export const MESH_LAYOUT_FACES = [
+  "front",
+  "back",
+  "left",
+  "right",
+  "top",
+  "bottom",
+] as const;
+export type MeshLayoutFace = (typeof MESH_LAYOUT_FACES)[number];
+
+/** How a mesh tool cuts the bin: flat outline pocket vs 3D solid/mesh boolean. */
+export const MESH_CUTOUT_MODES = ["2d", "3d"] as const;
+export type MeshCutoutMode = (typeof MESH_CUTOUT_MODES)[number];
 
 /** Cutout / bin rim lip styles. Default first — preferred stacking lip. */
 export const LIP_DESIGNS = ["default", "none"] as const;
@@ -47,12 +62,19 @@ export type Polygon = {
 
 export type AssetRef = {
   id: string;
-  kind: "photo" | "svg" | "dxf" | "other";
+  kind: "photo" | "svg" | "dxf" | "stl" | "step" | "other";
   /** Relative path or blob/object URL key in local persistence. */
   uri: string;
   mimeType?: string;
   widthPx?: number;
   heightPx?: number;
+};
+
+/** Axis-aligned extents of an imported mesh tool (mm), before clearance. */
+export type MeshBoundsMm = {
+  sizeX: number;
+  sizeY: number;
+  sizeZ: number;
 };
 
 export type Calibration = {
@@ -99,6 +121,27 @@ export type Tool = {
   builtinShape?: BuiltinShapeKind;
   /** Raised rim label when `builtinShape` is `"topText"`. */
   topText?: TopTextLabel;
+  /**
+   * When set, this tool is a 3D mesh cutout. Layout uses a footprint from
+   * these bounds (or a projected silhouette); the cavity is a boolean of
+   * the imported solid offset by {@link clearanceMm}.
+   */
+  meshBoundsMm?: MeshBoundsMm;
+  /**
+   * Which principal face points down into the cavity. Remaps footprint
+   * axes and cutter pre-rotation. Defaults to `"bottom"`.
+   */
+  meshLayoutFace?: MeshLayoutFace;
+  /**
+   * `"2d"` — silhouette outline with a flat pocket floor (like photo cutouts).
+   * `"3d"` — subtract the placed mesh/solid (default for STL).
+   */
+  meshCutoutMode?: MeshCutoutMode;
+  /**
+   * Raw projected silhouette (before clearance inflate), centered at origin
+   * in layout XY. When present, layout outlines are grown from this hull.
+   */
+  meshSilhouetteMm?: Vec2[];
 };
 
 export type TopTextLabel = {

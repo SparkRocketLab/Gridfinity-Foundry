@@ -178,7 +178,7 @@ describe("migrateDocument", () => {
       ],
     });
     expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
-    expect(DOCUMENT_SCHEMA_VERSION).toBe(9);
+    expect(DOCUMENT_SCHEMA_VERSION).toBe(12);
     expect(migrated.features[0]).toMatchObject({
       labelStyle: "tape12",
       labelLengthMm: 0,
@@ -187,6 +187,90 @@ describe("migrateDocument", () => {
       fingerScoopLengthMm: 0,
       fingerScoopOffsetMm: 0,
       fingerScoopRadiusMm: 12,
+    });
+  });
+
+  it("migrates v9 documents to current schema", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 9,
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(migrated.tools).toEqual([]);
+  });
+
+  it("migrates v10 mesh tools through to six-face + cutout mode", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 10,
+      tools: [
+        {
+          id: "m1",
+          name: "Ghost",
+          outlines: [],
+          transform: {
+            translation: { x: 0, y: 0 },
+            rotationDeg: 0,
+            scale: { x: 1, y: 1 },
+            mirrored: false,
+          },
+          depthProfile: { kind: "constant", depthMm: 10 },
+          meshBoundsMm: { sizeX: 20, sizeY: 10, sizeZ: 8 },
+        },
+      ],
+    });
+    expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
+    expect(migrated.tools[0]).toMatchObject({
+      meshLayoutFace: "bottom",
+      meshCutoutMode: "3d",
+    });
+  });
+
+  it("maps legacy top/side faces to bottom/left", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 11,
+      tools: [
+        {
+          id: "m1",
+          name: "A",
+          outlines: [],
+          transform: {
+            translation: { x: 0, y: 0 },
+            rotationDeg: 0,
+            scale: { x: 1, y: 1 },
+            mirrored: false,
+          },
+          depthProfile: { kind: "constant", depthMm: 10 },
+          meshBoundsMm: { sizeX: 20, sizeY: 10, sizeZ: 8 },
+          meshLayoutFace: "top",
+        },
+        {
+          id: "m2",
+          name: "B",
+          outlines: [],
+          transform: {
+            translation: { x: 0, y: 0 },
+            rotationDeg: 0,
+            scale: { x: 1, y: 1 },
+            mirrored: false,
+          },
+          depthProfile: { kind: "constant", depthMm: 10 },
+          meshBoundsMm: { sizeX: 20, sizeY: 10, sizeZ: 8 },
+          meshLayoutFace: "side",
+        },
+      ],
+    });
+    expect(migrated.tools[0]).toMatchObject({
+      meshLayoutFace: "bottom",
+      meshCutoutMode: "3d",
+    });
+    expect(migrated.tools[1]).toMatchObject({
+      meshLayoutFace: "left",
+      meshCutoutMode: "3d",
     });
   });
 });

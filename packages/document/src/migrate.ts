@@ -258,6 +258,81 @@ export const migrations: Migration[] = [
       };
     },
   },
+  {
+    from: 9,
+    to: 10,
+    migrate: (doc) => {
+      // Mesh-cutout tools (`meshBoundsMm`, stl/step assets) are optional.
+      return { ...doc };
+    },
+  },
+  {
+    from: 10,
+    to: 11,
+    migrate: (doc) => {
+      const tools = Array.isArray(doc.tools) ? doc.tools : [];
+      return {
+        ...doc,
+        tools: tools.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const tool = raw as Record<string, unknown>;
+          if (tool.meshBoundsMm == null) {
+            return tool;
+          }
+          return {
+            ...tool,
+            meshLayoutFace:
+              tool.meshLayoutFace === "front" || tool.meshLayoutFace === "side"
+                ? tool.meshLayoutFace
+                : "top",
+          };
+        }),
+      };
+    },
+  },
+  {
+    from: 11,
+    to: 12,
+    migrate: (doc) => {
+      const tools = Array.isArray(doc.tools) ? doc.tools : [];
+      return {
+        ...doc,
+        tools: tools.map((raw) => {
+          if (typeof raw !== "object" || raw === null) {
+            return raw;
+          }
+          const tool = raw as Record<string, unknown>;
+          if (tool.meshBoundsMm == null) {
+            return tool;
+          }
+          const legacy = tool.meshLayoutFace;
+          let meshLayoutFace: string = "bottom";
+          if (legacy === "front") {
+            meshLayoutFace = "front";
+          } else if (legacy === "side" || legacy === "left") {
+            meshLayoutFace = "left";
+          } else if (legacy === "back") {
+            meshLayoutFace = "back";
+          } else if (legacy === "right") {
+            meshLayoutFace = "right";
+          } else if (legacy === "bottom") {
+            meshLayoutFace = "bottom";
+          } else if (legacy === "top") {
+            // Schema ≤11 "top" meant default Z-up (bottom sits down).
+            meshLayoutFace = "bottom";
+          }
+          const mode = tool.meshCutoutMode;
+          return {
+            ...tool,
+            meshLayoutFace,
+            meshCutoutMode: mode === "2d" || mode === "3d" ? mode : "3d",
+          };
+        }),
+      };
+    },
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {

@@ -4,6 +4,8 @@ export {
   BIN_STYLES,
   DOCUMENT_SCHEMA_VERSION,
   LIP_DESIGNS,
+  MESH_CUTOUT_MODES,
+  MESH_LAYOUT_FACES,
 } from "./types.js";
 export type {
   Arrangement,
@@ -19,6 +21,9 @@ export type {
   GridfinityProfile,
   LipDesign,
   Measurement,
+  MeshBoundsMm,
+  MeshCutoutMode,
+  MeshLayoutFace,
   Polygon,
   ProjectMeta,
   StudioDocument,
