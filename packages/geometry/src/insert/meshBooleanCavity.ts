@@ -9,7 +9,11 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { getManifold, importSTLAsMesh, MeshShape, type Shape3D } from "replicad";
 import type { BuiltMesh } from "../baseplate/meshBuilder.js";
-import { formatCadError } from "../opencascade/importCad.js";
+import {
+  formatCadError,
+  importCadSolid,
+  offsetSolid,
+} from "../opencascade/importCad.js";
 import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
 
 function blobFromBytes(bytes: ArrayBuffer | Uint8Array): Blob {
@@ -183,6 +187,59 @@ function trySimplify(shape: MeshShape, tolerance: number): MeshShape {
   }
 }
 
+/**
+ * Convert a STEP solid to a Manifold mesh.
+ * Prefer OC→MeshShape; when that is non-manifold (common on complex STEP),
+ * build a convex hull from tessellation vertices so Z-sweep can run.
+ */
+export function meshShapeFromStepSolid(solid: Shape3D): MeshShape {
+  try {
+    const direct = solid.meshShape({
+      tolerance: 0.35,
+      angularTolerance: 0.7,
+    });
+    return trySimplify(direct, 0.2);
+  } catch {
+    // fall through to hull
+  }
+  return meshShapeFromStepHull(solid);
+}
+
+function meshShapeFromStepHull(solid: Shape3D): MeshShape {
+  const mesh = solid.mesh({ tolerance: 0.45, angularTolerance: 0.8 });
+  const api = getManifold();
+  const vertCount = Math.floor(mesh.vertices.length / 3);
+  if (vertCount < 4) {
+    throw new Error("STEP tessellation has too few vertices for a hull cutter");
+  }
+  const target = Math.min(600, vertCount);
+  const stride = Math.max(1, Math.ceil(vertCount / target));
+  const parts: Array<{ delete?: () => void }> = [];
+  try {
+    for (let i = 0; i < vertCount; i += stride) {
+      const base = i * 3;
+      parts.push(
+        api.Manifold.cube([0.2, 0.2, 0.2], true).translate([
+          mesh.vertices[base]!,
+          mesh.vertices[base + 1]!,
+          mesh.vertices[base + 2]!,
+        ]),
+      );
+    }
+    const hulled = api.Manifold.hull(parts);
+    if (typeof hulled.isEmpty === "function" && hulled.isEmpty()) {
+      throw new Error("STEP hull cutter is empty");
+    }
+    return trySimplify(new MeshShape(hulled), 0.25);
+  } finally {
+    for (const part of parts) {
+      if (typeof part.delete === "function") {
+        part.delete();
+      }
+    }
+  }
+}
+
 export type MeshBooleanCutResult = {
   mesh: BuiltMesh;
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
@@ -197,15 +254,37 @@ export type MeshBooleanProgress = {
 export const MESH_CUT_Z_SWEEP_STEP_MM = 0.5;
 
 /**
- * Subtract `placed` from `bin`, then keep translating the cutter +Z by
- * {@link MESH_CUT_Z_SWEEP_STEP_MM} and cutting until the cutter's bottom is
- * above `stopAboveZ` (typically the cavity opening / top of the insert).
+ * Extend a cutter along +Z by minkowski-sum with a thin vertical rod.
+ * Equivalent to the discrete Z-sweep volume in one boolean.
  */
-export function cutMeshWithZSweep(
+export function extrudeMeshCutterAlongZ(
+  shape: MeshShape,
+  lengthMm: number,
+): MeshShape {
+  if (!Number.isFinite(lengthMm) || lengthMm < 1e-6) {
+    return shape;
+  }
+  const api = getManifold();
+  // Tiny radius keeps XY growth negligible vs print clearance.
+  const rod = api.Manifold.cylinder(lengthMm, 0.02, -1, 8, false);
+  try {
+    const swept = shape.wrapped.minkowskiSum(rod);
+    if (typeof swept.isEmpty === "function" && swept.isEmpty()) {
+      throw new Error("Z-sweep minkowski produced an empty mesh");
+    }
+    return trySimplify(new MeshShape(swept), 0.2);
+  } finally {
+    if (typeof rod.delete === "function") {
+      rod.delete();
+    }
+  }
+}
+
+function cutMeshWithZSweepDiscrete(
   bin: MeshShape,
   placed: MeshShape,
   stopAboveZ: number,
-  stepMm = MESH_CUT_Z_SWEEP_STEP_MM,
+  stepMm: number,
   onStep?: (stepIndex: number, cutterMinZ: number) => void,
 ): { bin: MeshShape; steps: number } {
   const step = Math.max(1e-3, stepMm);
@@ -218,7 +297,6 @@ export function cutMeshWithZSweep(
     Math.ceil((stopAboveZ - startMinZ) / step) + 3,
   );
 
-  // Initial direct cut at the placed (half-buried) pose.
   current = trySimplify(current.cut(cutter), 0.2);
   void current.numTri();
   steps += 1;
@@ -237,11 +315,44 @@ export function cutMeshWithZSweep(
 }
 
 /**
- * Cut a solid OpenCascade bin with STL tools.
+ * Subtract `placed` from `bin` after extending the cutter along +Z until its
+ * bottom clears `stopAboveZ` (cavity opening). Prefers one minkowski fuse +
+ * one cut; falls back to discrete {@link MESH_CUT_Z_SWEEP_STEP_MM} steps.
+ */
+export function cutMeshWithZSweep(
+  bin: MeshShape,
+  placed: MeshShape,
+  stopAboveZ: number,
+  stepMm = MESH_CUT_Z_SWEEP_STEP_MM,
+  onStep?: (stepIndex: number, cutterMinZ: number) => void,
+): { bin: MeshShape; steps: number } {
+  const step = Math.max(1e-3, stepMm);
+  const startMinZ = meshShapeBounds(placed).min.z;
+  // Match discrete coverage: cuts from 0 through stopAboveZ + one step.
+  const sweepLength = Math.max(0, stopAboveZ - startMinZ) + step;
+
+  if (sweepLength > 1e-6) {
+    try {
+      const fused = extrudeMeshCutterAlongZ(placed, sweepLength);
+      onStep?.(1, startMinZ);
+      const current = trySimplify(bin.cut(fused), 0.2);
+      void current.numTri();
+      return { bin: current, steps: 1 };
+    } catch {
+      // Fall through to discrete sweep.
+    }
+  }
+
+  return cutMeshWithZSweepDiscrete(bin, placed, stopAboveZ, step, onStep);
+}
+
+/**
+ * Cut a solid OpenCascade bin with STL/STEP mesh tools via Manifold.
  *
- * Import the raw STL, place it (face + layout + half-bury), subtract it, then
- * sweep the same cutter upward in 0.5mm steps until its bottom clears the
- * cavity top — clearing hollow-shell walls without solidify/fill.
+ * STL uses the raw mesh. STEP uses OC→MeshShape when manifold, otherwise a
+ * convex hull of the tessellation (complex STEP often fails Manifold ingest).
+ * Both then get clearance offset, placement, and a fused +Z sweep so the
+ * cavity opens through the insert top.
  */
 export async function cutBinWithStlMeshes(
   body: Shape3D,
@@ -263,7 +374,7 @@ export async function cutBinWithStlMeshes(
       },
       diagnostics: [
         {
-          message: "Manifold is required for STL-shaped cavities.",
+          message: "Manifold is required for 3D mesh cavities.",
           severity: "error",
         },
       ],
@@ -298,20 +409,30 @@ export async function cutBinWithStlMeshes(
     0,
     binShell && binShell.kind === "binShell" ? (binShell.pocketOffsetMm ?? 0) : 0,
   );
-  const stlTools = document.tools.filter(
-    (tool) =>
-      isMeshTool(tool) &&
-      normalizeMeshCutoutMode(tool.meshCutoutMode) === "3d" &&
-      tool.sourceAssetId &&
-      document.assets.find((a) => a.id === tool.sourceAssetId)?.kind === "stl",
-  );
-
-  for (let toolIndex = 0; toolIndex < stlTools.length; toolIndex += 1) {
-    const tool = stlTools[toolIndex]!;
+  const meshTools = document.tools.filter((tool) => {
+    if (
+      !isMeshTool(tool) ||
+      !tool.sourceAssetId ||
+      normalizeMeshCutoutMode(tool.meshCutoutMode) !== "3d"
+    ) {
+      return false;
+    }
     const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
-    if (!asset || asset.kind !== "stl" || !tool.sourceAssetId) {
+    return asset?.kind === "stl" || asset?.kind === "step";
+  });
+
+  for (let toolIndex = 0; toolIndex < meshTools.length; toolIndex += 1) {
+    const tool = meshTools[toolIndex]!;
+    const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
+    if (
+      !asset ||
+      (asset.kind !== "stl" && asset.kind !== "step") ||
+      !tool.sourceAssetId
+    ) {
       continue;
     }
+    const kind = asset.kind;
+    const kindLabel = kind === "step" ? "STEP" : "STL";
     const key = asset.uri ?? tool.sourceAssetId;
     const bytes = assetBytes?.[key] ?? assetBytes?.[tool.sourceAssetId];
     const placement =
@@ -322,29 +443,56 @@ export async function cutBinWithStlMeshes(
       tool.clearanceMm ?? arrangement?.clearanceMm ?? 0,
     );
     const face = normalizeMeshLayoutFace(tool.meshLayoutFace);
-    const base = 0.35 + (toolIndex / Math.max(1, stlTools.length)) * 0.5;
+    const base = 0.35 + (toolIndex / Math.max(1, meshTools.length)) * 0.5;
 
     if (!bytes) {
       diagnostics.push({
-        message: `Could not cut “${tool.name}” (missing STL bytes).`,
+        message: `Could not cut “${tool.name}” (missing ${kindLabel} bytes).`,
         severity: "error",
       });
       continue;
     }
 
     try {
-      report(`Importing STL “${tool.name}”…`, base);
-      let cutter = await importSTLAsMesh(blobFromBytes(bytes));
-
-      if (clearance > 1e-6) {
-        report(
-          `Offsetting STL by ${clearance.toFixed(2)} mm…`,
-          base + 0.08,
-        );
-        cutter = expandMeshShape(cutter, clearance);
+      report(`Importing ${kindLabel} “${tool.name}”…`, base);
+      let cutter: MeshShape;
+      if (kind === "stl") {
+        cutter = await importSTLAsMesh(blobFromBytes(bytes));
+        if (clearance > 1e-6) {
+          report(
+            `Offsetting ${kindLabel} by ${clearance.toFixed(2)} mm…`,
+            base + 0.08,
+          );
+          cutter = expandMeshShape(cutter, clearance);
+        }
+      } else {
+        const solid = await importCadSolid(bytes, "step");
+        let shaped = solid;
+        let usedBrepOffset = false;
+        if (clearance > 1e-6) {
+          try {
+            report(
+              `Offsetting ${kindLabel} by ${clearance.toFixed(2)} mm…`,
+              base + 0.08,
+            );
+            shaped = offsetSolid(solid, clearance);
+            usedBrepOffset = true;
+          } catch {
+            usedBrepOffset = false;
+          }
+        }
+        report(`Preparing ${kindLabel} cutter…`, base + 0.12);
+        cutter = meshShapeFromStepSolid(shaped);
+        if (clearance > 1e-6 && !usedBrepOffset) {
+          report(
+            `Offsetting ${kindLabel} mesh by ${clearance.toFixed(2)} mm…`,
+            base + 0.16,
+          );
+          cutter = expandMeshShape(cutter, clearance);
+        }
       }
 
-      report(`Placing STL cutter…`, base + 0.18);
+      report(`Placing ${kindLabel} cutter…`, base + 0.22);
       const placed = placeMeshShapeCutter(
         cutter,
         placement,
@@ -354,22 +502,14 @@ export async function cutBinWithStlMeshes(
         extraBurialMm,
       );
 
-      // Sweep until the cutter bottom clears the cavity opening so hollow
-      // shell walls are removed through the top of the insert.
-      const stopAboveZ = cavityTopZ;
-      report(`Cutting STL (Z-sweep)…`, base + 0.35);
+      report(`Fusing ${kindLabel} Z-sweep…`, base + 0.35);
       const swept = cutMeshWithZSweep(
         bin,
         placed,
-        stopAboveZ,
+        cavityTopZ,
         MESH_CUT_Z_SWEEP_STEP_MM,
-        (stepIndex) => {
-          if (stepIndex === 1 || stepIndex % 8 === 0) {
-            report(
-              `STL cut “${tool.name}” step ${stepIndex}…`,
-              Math.min(0.9, base + 0.35 + stepIndex * 0.004),
-            );
-          }
+        () => {
+          report(`Cutting ${kindLabel}…`, Math.min(0.9, base + 0.5));
         },
       );
       bin = swept.bin;
@@ -379,13 +519,17 @@ export async function cutBinWithStlMeshes(
         clearance > 1e-6
           ? `, ${clearance.toFixed(2)} mm offset`
           : ", no offset";
+      const sweepNote =
+        swept.steps === 1
+          ? "fused Z-sweep"
+          : `${MESH_CUT_Z_SWEEP_STEP_MM}mm Z-sweep (${swept.steps} cuts)`;
       diagnostics.push({
-        message: `STL mesh cut + ${MESH_CUT_Z_SWEEP_STEP_MM}mm Z-sweep for “${tool.name}” (${swept.steps} cuts${offsetNote}).`,
+        message: `${kindLabel} mesh cut + ${sweepNote} for “${tool.name}”${offsetNote}.`,
         severity: "warning",
       });
     } catch (error) {
       diagnostics.push({
-        message: `STL cavity for "${tool.name}" failed (${formatCadError(error)}).`,
+        message: `${kindLabel} cavity for "${tool.name}" failed (${formatCadError(error)}).`,
         severity: "error",
       });
     }
@@ -403,7 +547,7 @@ export async function cutBinWithStlMeshes(
           ? diagnostics
           : [
               {
-                message: "No STL cavities were cut.",
+                message: "No mesh cavities were cut.",
                 severity: "error",
               },
             ],
@@ -417,6 +561,14 @@ export async function cutBinWithStlMeshes(
   };
 }
 
+/** True when a 3D STL/STEP tool needs Manifold mesh booleans (+ Z-sweep). */
+export function documentHasManifoldMeshTools(
+  document: StudioDocument,
+): boolean {
+  return documentHasStlMeshTools(document);
+}
+
+/** True when a 3D STL/STEP tool needs the mesh-cavity cut path. */
 export function documentHasStlMeshTools(document: StudioDocument): boolean {
   return document.tools.some((tool) => {
     if (
@@ -427,6 +579,6 @@ export function documentHasStlMeshTools(document: StudioDocument): boolean {
       return false;
     }
     const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
-    return asset?.kind === "stl";
+    return asset?.kind === "stl" || asset?.kind === "step";
   });
 }

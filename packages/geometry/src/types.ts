@@ -67,11 +67,19 @@ export interface GeometryKernel {
   ): Promise<EvaluationResult>;
   /** Drop in-flight work. No-op for sync mesh kernels. */
   cancel?(): void;
-  /** Measure AABB of an STL/STEP blob (worker + OpenCascade). */
+  /**
+   * Measure AABB of an STL/STEP blob (worker + OpenCascade).
+   * STEP also returns tessellated triangle positions for Orient preview.
+   */
   measureCad?(
     bytes: ArrayBuffer,
     kind: "stl" | "step",
-  ): Promise<{ sizeX: number; sizeY: number; sizeZ: number }>;
+  ): Promise<{
+    sizeX: number;
+    sizeY: number;
+    sizeZ: number;
+    trianglePositions?: Float32Array;
+  }>;
   /**
    * Fill a hollow STL and return a preview mesh + solidified binary STL
    * for Orient confirmation before the cavity boolean.

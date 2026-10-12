@@ -658,10 +658,12 @@ async function appendOpenCascadeInserts(
     const allTopLabels = topLabelsFromDocument(document, raw);
     const multi = plan.segments.length > 1;
 
-    // STEP solids still use OC mesh cutters. STL cavities use silhouette
-    // pockets cut in buildInsertSolid (same path as photo cutouts).
+    // 3D STL/STEP tools are cut by Manifold (+ Z-sweep) after the bin solid.
+    // 2D mesh tools contribute silhouette pockets here (same as photo cutouts).
+    // Skip slow B-rep mesh cutters when Manifold will handle the cavity.
     let meshCutters: InsertMeshParams["meshCutters"] = undefined;
-    if (hasMesh) {
+    const useManifoldMeshCut = documentHasStlMeshTools(document);
+    if (hasMesh && !useManifoldMeshCut) {
       const stackProbe = binFloorStack({
         unitsX: raw.unitsX,
         unitsY: raw.unitsY,
@@ -769,21 +771,24 @@ async function appendOpenCascadeInserts(
           report("Building OpenCascade bin…", 0.15);
         }
         const { buildInsertSolid } = await import("../insert/buildInsertSolid.js");
-        const built = await buildInsertSolid(params);
+        const built = await buildInsertSolid(params, {
+          // Manifold replaces the preview mesh; skip discarded OC tessellate/STEP.
+          skipMeshAndStep: useManifoldMeshCut,
+        });
         let mesh = built.mesh;
         let step = built.step;
         let pushSolid = true;
 
-        if (documentHasStlMeshTools(document)) {
+        if (useManifoldMeshCut) {
           if (!isManifoldReady()) {
             result.diagnostics.push({
               message:
-                "Manifold failed to load; cannot cut a 3D STL cavity floor.",
+                "Manifold failed to load; cannot cut a 3D mesh cavity floor.",
               severity: "error",
             });
             continue;
           }
-          report("Preparing 3D STL cavity…", 0.32);
+          report("Preparing 3D mesh cavity…", 0.32);
           const stack = binFloorStack(params);
           const cut = await cutBinWithStlMeshes(
             built.body,
@@ -804,7 +809,7 @@ async function appendOpenCascadeInserts(
           } else {
             result.diagnostics.push({
               message:
-                "STL cavity cut produced no mesh. Check the model or try again.",
+                "Mesh cavity cut produced no mesh. Check the model or try again.",
               severity: "error",
             });
             continue;

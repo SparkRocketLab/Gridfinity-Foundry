@@ -43,6 +43,7 @@ import { cadImportKind, isLikelyCadFile, pickCadFile } from "./pickCadFile";
 import { measureStlBounds } from "./measureStlBounds";
 import {
   sampleStlVertices,
+  sampleTrianglePositions,
   silhouetteOrFootprint,
   stlTrianglePositions,
   type Vec3,
@@ -213,7 +214,19 @@ export function MeshCutoutWorkspace({
           if (!measureKernel.measureCad) {
             throw new Error("Geometry worker is required to measure STEP files");
           }
-          bounds = await measureKernel.measureCad(buffer, kind);
+          setStatus("Importing STEP preview…");
+          const measured = await measureKernel.measureCad(buffer, kind);
+          bounds = {
+            sizeX: measured.sizeX,
+            sizeY: measured.sizeY,
+            sizeZ: measured.sizeZ,
+          };
+          positions =
+            measured.trianglePositions &&
+            measured.trianglePositions.length >= 9
+              ? measured.trianglePositions
+              : null;
+          vertices = positions ? sampleTrianglePositions(positions) : null;
         }
 
         const assetId = createEntityId("cad");

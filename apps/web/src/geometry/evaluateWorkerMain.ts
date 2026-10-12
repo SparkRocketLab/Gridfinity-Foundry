@@ -6,8 +6,10 @@ import Module from "manifold-3d";
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url";
 import {
   buildPeanutExportPrototype,
+  documentHasStlMeshTools,
   evaluateDocument,
   exportDocumentSolids,
+  measureAndTessellateCad,
   measureCadBounds,
   solidifyStlForPreview,
   type CadAssetBytes,
@@ -16,7 +18,7 @@ import {
 } from "@gridfinity-studio/geometry";
 
 /** Bump when mesh-cutout cutter pipeline changes so Vite reloads the worker. */
-void "mesh-cutout-pocket-offset-burial-v12";
+void "mesh-cutout-step-hull-zsweep-v20";
 
 export type WorkerRequest =
   | {
@@ -77,6 +79,7 @@ export type WorkerResponse =
         max: { x: number; y: number; z: number };
         center: { x: number; y: number; z: number };
       };
+      trianglePositions?: Float32Array;
     }
   | {
       id: number;
@@ -151,11 +154,35 @@ function needsManifold(request: WorkerRequest): boolean {
     request.type === "exportSolids" || isEvaluate(request)
       ? request.document
       : null;
-  return Boolean(document && documentHasStlAssets(document));
+  if (!document) {
+    return false;
+  }
+  // STL/STEP 3D mesh-cutout tools use Manifold (+ fused Z-sweep).
+  return (
+    documentHasStlAssets(document) || documentHasStlMeshTools(document)
+  );
 }
 
 async function runJob(request: WorkerRequest): Promise<EvaluationResult | null> {
   if (request.type === "measureCad") {
+    if (request.kind === "step") {
+      const { bounds, trianglePositions } = await measureAndTessellateCad(
+        request.bytes,
+        request.kind,
+      );
+      const response: WorkerResponse = {
+        id: request.id,
+        ok: true,
+        bounds,
+        trianglePositions,
+      };
+      const transfer: Transferable[] = [];
+      if (trianglePositions.buffer instanceof ArrayBuffer) {
+        transfer.push(trianglePositions.buffer);
+      }
+      self.postMessage(response, { transfer });
+      return null;
+    }
     const bounds = await measureCadBounds(request.bytes, request.kind);
     const response: WorkerResponse = {
       id: request.id,

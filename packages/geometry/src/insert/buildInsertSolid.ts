@@ -49,6 +49,14 @@ export type InsertSolidResult = {
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
 };
 
+export type BuildInsertSolidOptions = {
+  /**
+   * Skip fine tessellation and STEP export. Used when Manifold will replace
+   * the preview mesh (and faceted export comes from that mesh later).
+   */
+  skipMeshAndStep?: boolean;
+};
+
 function uniqueRing(points: Vec2[]): Vec2[] {
   const ring: Vec2[] = [];
   for (const p of points) {
@@ -787,6 +795,7 @@ async function fuseTopTextLabels(
 
 export async function buildInsertSolid(
   params: InsertMeshParams,
+  options?: BuildInsertSolidOptions,
 ): Promise<InsertSolidResult> {
   const diagnostics: InsertSolidResult["diagnostics"] = [];
   const stack = binFloorStack(params);
@@ -952,6 +961,19 @@ export async function buildInsertSolid(
 
   if (params.labelSlot === true) {
     body = fuseLabelLedges(body, params, stack, diagnostics);
+  }
+
+  if (options?.skipMeshAndStep) {
+    return {
+      mesh: {
+        positions: new Float32Array(),
+        normals: new Float32Array(),
+        indices: new Uint32Array(),
+      },
+      step: new Uint8Array(),
+      body,
+      diagnostics,
+    };
   }
 
   return {

@@ -18,6 +18,7 @@ import {
   offsetSolid,
   type CadImportKind,
 } from "../opencascade/importCad.js";
+import { MESH_CUT_Z_SWEEP_STEP_MM } from "./meshBooleanCavity.js";
 
 export type CadAssetBytes = Record<string, ArrayBuffer>;
 
@@ -91,14 +92,49 @@ export function placeMeshCutter(
   );
 }
 
+/**
+ * Subtract `placed` from `body`, then keep translating the cutter +Z by
+ * {@link MESH_CUT_Z_SWEEP_STEP_MM} and cutting until the cutter's bottom is
+ * above `stopAboveZ` — same clearance sweep as STL Manifold cavities.
+ */
+export function cutSolidWithZSweep(
+  body: Shape3D,
+  placed: Shape3D,
+  stopAboveZ: number,
+  cut: (current: Shape3D, cutter: Shape3D, stepIndex: number) => Shape3D,
+  stepMm = MESH_CUT_Z_SWEEP_STEP_MM,
+): { body: Shape3D; steps: number } {
+  const step = Math.max(1e-3, stepMm);
+  let cutter = placed;
+  let current = body;
+  let steps = 0;
+  const startMinZ = cadBoundsMm(cutter).min.z;
+  const maxSteps = Math.max(
+    1,
+    Math.ceil((stopAboveZ - startMinZ) / step) + 3,
+  );
+
+  current = cut(current, cutter, 1);
+  steps += 1;
+
+  while (cadBoundsMm(cutter).min.z <= stopAboveZ && steps < maxSteps) {
+    cutter = cutter.translate(0, 0, step);
+    steps += 1;
+    current = cut(current, cutter, steps);
+  }
+
+  return { body: current, steps };
+}
+
 export type MeshCutterBuildResult = {
   cutters: Shape3D[];
   diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
 };
 
 /**
- * Build B-rep cutters for STEP tools only.
- * STL tools are cut later with Manifold mesh booleans (shape-accurate).
+ * Build B-rep cutters for STEP tools only (legacy / non-Manifold path).
+ * 3D STL and STEP cavities normally use Manifold mesh booleans + Z-sweep
+ * in {@link cutBinWithStlMeshes}.
  */
 export async function buildMeshCutters(
   document: StudioDocument,

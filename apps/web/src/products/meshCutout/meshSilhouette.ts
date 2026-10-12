@@ -29,6 +29,28 @@ export function sampleStlVertices(
   return sampleAsciiStl(new TextDecoder().decode(buffer), maxPoints);
 }
 
+/** Sample vertices from interleaved triangle positions (STEP preview mesh). */
+export function sampleTrianglePositions(
+  positions: Float32Array,
+  maxPoints = 12000,
+): Vec3[] {
+  const vertCount = Math.floor(positions.length / 3);
+  if (vertCount <= 0) {
+    return [];
+  }
+  const stride = Math.max(1, Math.ceil(vertCount / maxPoints));
+  const points: Vec3[] = [];
+  for (let i = 0; i < vertCount; i += stride) {
+    const base = i * 3;
+    points.push({
+      x: positions[base]!,
+      y: positions[base + 1]!,
+      z: positions[base + 2]!,
+    });
+  }
+  return points;
+}
+
 function sampleBinaryStl(buffer: ArrayBuffer, maxPoints: number): Vec3[] {
   const view = new DataView(buffer);
   const triangles = view.getUint32(80, true);

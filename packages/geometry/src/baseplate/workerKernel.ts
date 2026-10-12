@@ -37,6 +37,7 @@ type WorkerResponse =
         max: { x: number; y: number; z: number };
         center: { x: number; y: number; z: number };
       };
+      trianglePositions?: Float32Array;
     }
   | {
       id: number;
@@ -195,6 +196,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
     sizeX: number;
     sizeY: number;
     sizeZ: number;
+    trianglePositions?: Float32Array;
   }> {
     if (!this.ensureWorker()) {
       throw new Error("Geometry worker is required to measure CAD bounds");
@@ -208,12 +210,15 @@ export class WorkerGeometryKernel implements GeometryKernel {
         resolve: () => undefined,
         reject,
         resolveBounds: (payload) => {
-          const bounds = (payload as { bounds: { sizeX: number; sizeY: number; sizeZ: number } })
-            .bounds;
+          const msg = payload as {
+            bounds: { sizeX: number; sizeY: number; sizeZ: number };
+            trianglePositions?: Float32Array;
+          };
           resolve({
-            sizeX: bounds.sizeX,
-            sizeY: bounds.sizeY,
-            sizeZ: bounds.sizeZ,
+            sizeX: msg.bounds.sizeX,
+            sizeY: msg.bounds.sizeY,
+            sizeZ: msg.bounds.sizeZ,
+            trianglePositions: msg.trianglePositions,
           });
         },
       });

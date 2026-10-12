@@ -8,6 +8,7 @@ import {
   makeBox,
   type Shape3D,
 } from "replicad";
+import { tessellateShape } from "../insert/tessellate.js";
 import { asSolid } from "./solid.js";
 
 export type CadImportKind = "stl" | "step";
@@ -107,17 +108,36 @@ export function cadBoundsMm(shape: Shape3D): CadBoundsMm {
 }
 
 /**
- * Inflate (or shrink) a solid uniformly with OpenCascade's offset join.
- * Clearance of 0 returns the input shape unchanged.
+ * Approximate clearance by scaling about the AABB center.
+ * Uses the largest per-axis factor so every direction grows by at least
+ * {@link clearanceMm} (organic STEP solids often fail true B-rep offset).
  */
-export function offsetSolid(
+export function expandSolidByAabbScale(
   shape: Shape3D,
-  offsetMm: number,
-  tolerance = 1e-3,
+  clearanceMm: number,
 ): Shape3D {
-  if (!Number.isFinite(offsetMm) || Math.abs(offsetMm) < 1e-9) {
+  if (!Number.isFinite(clearanceMm) || Math.abs(clearanceMm) < 1e-9) {
     return shape;
   }
+  const bounds = cadBoundsMm(shape);
+  const fx = (bounds.sizeX + 2 * clearanceMm) / bounds.sizeX;
+  const fy = (bounds.sizeY + 2 * clearanceMm) / bounds.sizeY;
+  const fz = (bounds.sizeZ + 2 * clearanceMm) / bounds.sizeZ;
+  // Positive clearance: grow enough on every axis. Negative: shrink enough.
+  const factor =
+    clearanceMm > 0 ? Math.max(fx, fy, fz) : Math.min(fx, fy, fz);
+  if (!Number.isFinite(factor) || factor <= 0) {
+    throw new Error("Invalid AABB scale factor for clearance");
+  }
+  const { x, y, z } = bounds.center;
+  return asSolid(shape.scale(factor, [x, y, z]));
+}
+
+function offsetSolidByJoin(
+  shape: Shape3D,
+  offsetMm: number,
+  tolerance: number,
+): Shape3D {
   const oc = getOC();
   const offsetBuilder = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
@@ -139,12 +159,34 @@ export function offsetSolid(
       throw new Error("Solid offset did not produce a 3D shape");
     }
     return asSolid(raw);
-  } catch (error) {
-    throw new Error(
-      `Solid offset failed (${formatCadError(error)}). Try a smaller clearance.`,
-    );
   } finally {
     offsetBuilder.delete();
+  }
+}
+
+/**
+ * Inflate (or shrink) a solid for mesh-cutout clearance.
+ * Prefers OpenCascade offset join; falls back to AABB scale when the B-rep
+ * offset cannot complete (common on complex imported STEP solids).
+ */
+export function offsetSolid(
+  shape: Shape3D,
+  offsetMm: number,
+  tolerance = 1e-3,
+): Shape3D {
+  if (!Number.isFinite(offsetMm) || Math.abs(offsetMm) < 1e-9) {
+    return shape;
+  }
+  try {
+    return offsetSolidByJoin(shape, offsetMm, tolerance);
+  } catch (error) {
+    try {
+      return expandSolidByAabbScale(shape, offsetMm);
+    } catch {
+      throw new Error(
+        `Solid offset failed (${formatCadError(error)}). Try a smaller clearance.`,
+      );
+    }
   }
 }
 
@@ -155,4 +197,61 @@ export async function measureCadBounds(
 ): Promise<CadBoundsMm> {
   const shape = await importCadSolid(bytes, kind);
   return cadBoundsMm(shape);
+}
+
+/**
+ * Expand an indexed mesh into interleaved triangle positions
+ * (same layout as {@link stlTrianglePositions} in the web mesh-cutout UI).
+ */
+export function interleavedTrianglePositions(
+  positions: Float32Array,
+  indices: Uint32Array,
+  maxTriangles = 40_000,
+): Float32Array {
+  const triCount = Math.floor(indices.length / 3);
+  if (triCount <= 0) {
+    return new Float32Array();
+  }
+  const stride = Math.max(1, Math.ceil(triCount / maxTriangles));
+  const count = Math.ceil(triCount / stride);
+  const out = new Float32Array(count * 9);
+  let write = 0;
+  for (let t = 0; t < triCount; t += stride) {
+    for (let k = 0; k < 3; k += 1) {
+      const base = indices[t * 3 + k]! * 3;
+      out[write++] = positions[base]!;
+      out[write++] = positions[base + 1]!;
+      out[write++] = positions[base + 2]!;
+    }
+  }
+  return out.slice(0, write);
+}
+
+export type CadMeasureMesh = {
+  bounds: CadBoundsMm;
+  /** Interleaved xyz per triangle vertex for Orient preview / silhouette. */
+  trianglePositions: Float32Array;
+};
+
+/**
+ * Import STEP/STL once, measure AABB, and tessellate a preview mesh.
+ * Coarser tessellation is intentional — Orient silhouette does not need export quality.
+ */
+export async function measureAndTessellateCad(
+  bytes: ArrayBuffer | Uint8Array,
+  kind: CadImportKind,
+  options?: { maxTriangles?: number },
+): Promise<CadMeasureMesh> {
+  const shape = await importCadSolid(bytes, kind);
+  const bounds = cadBoundsMm(shape);
+  const mesh = tessellateShape(shape, {
+    tolerance: 0.4,
+    angularTolerance: 0.5,
+  });
+  const trianglePositions = interleavedTrianglePositions(
+    mesh.positions,
+    mesh.indices,
+    options?.maxTriangles ?? 40_000,
+  );
+  return { bounds, trianglePositions };
 }

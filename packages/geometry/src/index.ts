@@ -30,21 +30,32 @@ export { isManifoldReady } from "./opencascade/manifoldRuntime.js";
 export {
   boxSolidFromBounds,
   cadBoundsMm,
+  expandSolidByAabbScale,
   formatCadError,
   importCadSolid,
+  interleavedTrianglePositions,
+  measureAndTessellateCad,
   measureCadBounds,
   offsetSolid,
 } from "./opencascade/importCad.js";
-export type { CadBoundsMm, CadImportKind } from "./opencascade/importCad.js";
+export type {
+  CadBoundsMm,
+  CadImportKind,
+  CadMeasureMesh,
+} from "./opencascade/importCad.js";
 export {
   buildMeshCutters,
+  cutSolidWithZSweep,
   documentHasMeshTools,
   placeMeshCutter,
 } from "./insert/meshCutters.js";
 export {
   cutBinWithStlMeshes,
   cutMeshWithZSweep,
+  documentHasManifoldMeshTools,
   documentHasStlMeshTools,
+  extrudeMeshCutterAlongZ,
+  meshShapeFromStepSolid,
   MESH_CUT_Z_SWEEP_STEP_MM,
 } from "./insert/meshBooleanCavity.js";
 export {
