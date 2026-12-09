@@ -66,7 +66,7 @@ function toPreview(
     normals: Float32Array;
     indices: Uint32Array;
   },
-  meta: Pick<MeshPreview, "id" | "label" | "role">,
+  meta: Pick<MeshPreview, "id" | "label" | "role" | "grid">,
 ): MeshPreview {
   return {
     positions: mesh.positions,
@@ -222,7 +222,14 @@ export function applyExportGeometry(
           if (mesh.role !== "baseplate-segment" || !mesh.id) {
             return mesh;
           }
-          return byId.get(mesh.id) ?? mesh;
+          const replacement = byId.get(mesh.id);
+          if (!replacement) {
+            return mesh;
+          }
+          return {
+            ...replacement,
+            grid: replacement.grid ?? mesh.grid,
+          };
         });
   return {
     ...evaluation,
@@ -347,6 +354,13 @@ export function evaluateDocumentMeshes(
             toPreview(translateMesh(local, origin.x, origin.y), {
               ...meta,
               role: "baseplate-segment",
+              grid: {
+                columns: segment.unitsX,
+                rows: segment.unitsY,
+                pitchMm: document.gridfinity.gridSizeMm,
+                originX: origin.x + spacers.westMm,
+                originY: origin.y + spacers.southMm,
+              },
             }),
           );
 
@@ -582,6 +596,13 @@ export async function exportDocumentSolids(
               toPreview(translateMesh(built.mesh, origin.x, origin.y), {
                 ...meta,
                 role: "baseplate-segment",
+                grid: {
+                  columns: segment.unitsX,
+                  rows: segment.unitsY,
+                  pitchMm: document.gridfinity.gridSizeMm,
+                  originX: origin.x + spacers.westMm,
+                  originY: origin.y + spacers.southMm,
+                },
               }),
             );
           }

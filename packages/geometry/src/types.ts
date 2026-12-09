@@ -9,6 +9,17 @@ export type MeshPreview = {
   /** Human-readable label for filenames and UI. */
   label?: string;
   role?: "baseplate-segment" | "peanut" | "insert" | "bin";
+  /**
+   * Unit-grid layout in mesh XY (before 3MF localization). Used to nest
+   * peanuts in real cell centers when the plate has edge spacers.
+   */
+  grid?: {
+    columns: number;
+    rows: number;
+    pitchMm: number;
+    originX: number;
+    originY: number;
+  };
   /** Optional viewport hex color (preview only; ignored by exporters). */
   color?: string;
 };
