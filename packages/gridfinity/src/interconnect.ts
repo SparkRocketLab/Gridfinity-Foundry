@@ -1,6 +1,7 @@
 import type { GridfinityProfile } from "@gridfinity-studio/document";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import {
+  GRIDFINITY,
   normalizeSpacers,
   type BaseplateSpacersMm,
 } from "./math.js";
@@ -17,8 +18,8 @@ export const PEANUT = {
   lobeRadiusMm: 1.15,
   /** Center-to-center of the two lobes (mm); must be < 2× radius for a waist. */
   centerSpacingMm: 1.5,
-  /** Male peanut thickness (mm). */
-  heightMm: 1.6,
+  /** Male peanut height; matches full-height rim receptacles (mm). */
+  heightMm: GRIDFINITY.socketHeightMm,
   /** Extra radial clearance for the female slot (mm). */
   clearanceMm: 0.15,
   /** Preview / layout gap between plate and peanut strip (mm). */

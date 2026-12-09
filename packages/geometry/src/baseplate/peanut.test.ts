@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  GRIDFINITY,
   PEANUT,
   peanutHalfLengthMm,
   peanutSlotsForSegment,
@@ -64,6 +65,7 @@ describe("buildPeanutMesh", () => {
       maxZ = Math.max(maxZ, mesh.positions[i]!);
     }
     expect(maxZ).toBeCloseTo(PEANUT.heightMm, 5);
+    expect(maxZ).toBeCloseTo(GRIDFINITY.socketHeightMm, 5);
   });
 });
 
