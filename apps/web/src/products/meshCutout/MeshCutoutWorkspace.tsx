@@ -331,7 +331,7 @@ export function MeshCutoutWorkspace({
       onUndo: () => setDoc(session.undo()),
       onRedo: () => setDoc(session.redo()),
       onExport: (format) => {
-        if (format === "png") {
+        if (format !== "stl" && format !== "step") {
           return;
         }
         void pipeline.download(format);

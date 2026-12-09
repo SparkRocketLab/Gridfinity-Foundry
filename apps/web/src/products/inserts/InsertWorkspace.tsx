@@ -392,7 +392,7 @@ export function InsertWorkspace({
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
-        if (format === "png") {
+        if (format !== "stl" && format !== "step") {
           return;
         }
         void download(format);

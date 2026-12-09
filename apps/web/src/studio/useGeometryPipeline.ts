@@ -12,6 +12,7 @@ import {
   triggerBrowserDownload,
   waitForPaint,
   type ExportUiState,
+  type GeometryExportFormat,
 } from "./ExportDialog";
 import type { SolidProgress } from "./GeometryPipelineStatus";
 import {
@@ -34,7 +35,7 @@ export type UseGeometryPipelineOptions = {
   enabled?: boolean;
   /** CAD asset bytes keyed by asset uri / id (3D Cutout). */
   assetBytes?: Record<string, ArrayBuffer>;
-  filename: (evaluation: EvaluationResult, format: "stl" | "step") => string;
+  filename: (evaluation: EvaluationResult, format: GeometryExportFormat) => string;
   splitZip?: (evaluation: EvaluationResult) => boolean;
 };
 
@@ -291,7 +292,7 @@ export function useGeometryPipeline({
   }, []);
 
   const download = useCallback(
-    async (format: "stl" | "step") => {
+    async (format: GeometryExportFormat) => {
       if (exportingRef.current) {
         return;
       }
@@ -346,6 +347,7 @@ export function useGeometryPipeline({
         const splitZip = splitZipRef.current?.(result);
         const file = await exportModel(result, format, {
           filename: filenameRef.current(result, format),
+          gridSizeMm: docRef.current.gridfinity.gridSizeMm,
           ...(splitZip !== undefined ? { splitZip } : {}),
         });
         setExportUi((current) =>

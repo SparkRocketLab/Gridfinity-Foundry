@@ -278,6 +278,7 @@ export function BaseplateWorkspace({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
       canExport: pipeline.canExport,
+      exportFormats: ["stl", "step", "bambu-3mf"],
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {

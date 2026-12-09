@@ -7,6 +7,13 @@ describe("export dialog copy", () => {
     expect(exportDialogTitle("step")).toBe("Exporting STEP");
   });
 
+  it("titles a Bambu 3MF export", () => {
+    expect(exportDialogTitle("bambu-3mf")).toBe("Exporting Bambu 3MF");
+    expect(exportDialogIntro("baseplate", "bambu-3mf")).toMatch(
+      /Bambu Studio 3MF/i,
+    );
+  });
+
   it("describes a baseplate solid rebuild", () => {
     expect(exportDialogIntro("baseplate", "stl")).toMatch(/watertight solid/i);
     expect(exportDialogIntro("baseplate", "step")).toMatch(/STEP/i);

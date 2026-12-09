@@ -20,6 +20,7 @@ const PRODUCT_LABEL: Record<StudioProduct, string> = {
 const EXPORT_FORMAT_LABEL: Record<StudioExportFormat, string> = {
   stl: "STL",
   step: "STEP",
+  "bambu-3mf": "Bambu 3MF",
   png: "PNG",
 };
 

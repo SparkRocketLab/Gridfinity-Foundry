@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 
+export type GeometryExportFormat = "stl" | "step" | "bambu-3mf";
+
 export type ExportUiState = {
-  format: "stl" | "step";
+  format: GeometryExportFormat;
   description: string;
   fraction: number;
   error: string | null;
@@ -18,7 +20,7 @@ export type ExportDialogProps = {
 
 export function createExportUi(
   kind: "baseplate" | "insert" | "bin" | "meshCutout",
-  format: "stl" | "step",
+  format: GeometryExportFormat,
 ): ExportUiState {
   return {
     format,
@@ -40,14 +42,20 @@ export function holdCompletedExport(): Promise<void> {
   });
 }
 
-export function exportDialogTitle(format: "stl" | "step"): string {
+export function exportDialogTitle(format: GeometryExportFormat): string {
+  if (format === "bambu-3mf") {
+    return "Exporting Bambu 3MF";
+  }
   return format === "step" ? "Exporting STEP" : "Exporting STL";
 }
 
 export function exportDialogIntro(
   kind: "baseplate" | "insert" | "bin" | "meshCutout",
-  format: "stl" | "step",
+  format: GeometryExportFormat,
 ): string {
+  if (format === "bambu-3mf") {
+    return "Writing a Bambu Studio 3MF with one plate per baseplate segment.";
+  }
   if (kind === "insert" || kind === "meshCutout") {
     return format === "step"
       ? "Writing a CAD STEP file from the insert solid."

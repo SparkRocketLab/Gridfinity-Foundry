@@ -194,7 +194,7 @@ export function BinWorkspace({
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
-        if (format === "png") {
+        if (format !== "stl" && format !== "step") {
           return;
         }
         void pipeline.download(format);
