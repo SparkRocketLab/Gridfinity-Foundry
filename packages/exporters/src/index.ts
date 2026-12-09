@@ -1,8 +1,16 @@
 import { zipSync } from "fflate";
 import type { EvaluationResult, MeshPreview, SolidPreview } from "@gridfinity-studio/geometry";
 import { writeStep } from "./step.js";
+import { writeBambu3mf } from "./threemf.js";
 
-export type ExportFormat = "stl" | "3mf" | "step" | "dxf" | "svg" | "pdf";
+export type ExportFormat =
+  | "stl"
+  | "3mf"
+  | "bambu-3mf"
+  | "step"
+  | "dxf"
+  | "svg"
+  | "pdf";
 
 export type ExportResult = {
   format: ExportFormat;
@@ -18,6 +26,8 @@ export type ExportOptions = {
    * A single mesh still exports as one file.
    */
   splitZip?: boolean;
+  /** Grid pitch used to nest peanuts in Bambu 3MF plates. */
+  gridSizeMm?: number;
 };
 
 function triangleNormal(
@@ -203,11 +213,23 @@ export async function exportModel(
   format: ExportFormat,
   options: ExportOptions = {},
 ): Promise<ExportResult> {
-  if (format !== "stl" && format !== "step") {
+  if (format !== "stl" && format !== "step" && format !== "bambu-3mf") {
     throw new Error(`Exporter for "${format}" is not implemented yet`);
   }
   if (evaluation.meshPreview.length === 0) {
     throw new Error("No mesh available to export");
+  }
+
+  if (format === "bambu-3mf") {
+    const bytes = writeBambu3mf(evaluation.meshPreview, {
+      gridSizeMm: options.gridSizeMm,
+    });
+    return {
+      format,
+      mimeType: "model/3mf",
+      filename: options.filename ?? "baseplate-bambu.3mf",
+      bytes,
+    };
   }
 
   const splitZip = options.splitZip !== false;
@@ -279,6 +301,9 @@ export function baseplateExportFilename(
   format: ExportFormat = "stl",
 ): string {
   const base = `baseplate-${columns}x${rows}-${gridSizeMm}mm`;
+  if (format === "bambu-3mf") {
+    return `${base}-bambu.3mf`;
+  }
   if (multiPart) {
     return `${base}.zip`;
   }
@@ -323,6 +348,7 @@ export function binExportFilename(
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "stl",
   "3mf",
+  "bambu-3mf",
   "step",
   "dxf",
   "svg",
@@ -330,6 +356,7 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
 ];
 
 export { writeStep } from "./step.js";
+export { writeBambu3mf } from "./threemf.js";
 
 /** Binary STL for one or more meshes (e.g. label plates). */
 export function writeMeshesStl(meshes: MeshPreview[]): Uint8Array {

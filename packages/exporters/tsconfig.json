@@ -7,5 +7,9 @@
   },
   "include": ["src/**/*"],
   "exclude": ["src/**/*.test.ts"],
-  "references": [{ "path": "../geometry" }]
+  "references": [
+    { "path": "../document" },
+    { "path": "../geometry" },
+    { "path": "../gridfinity" }
+  ]
 }
