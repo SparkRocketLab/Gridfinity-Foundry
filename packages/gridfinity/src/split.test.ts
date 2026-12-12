@@ -68,6 +68,31 @@ describe("splitBaseplatePlan", () => {
     expect(plan.widths).toEqual([5, 5]);
     expect(plan.depths).toEqual([4, 4]);
     expect(plan.segments).toHaveLength(4);
+    expect(plan.rotateOnBed).toBe(false);
+  });
+
+  it("rotates the bed mapping to cut a 10×15 H2S split from 6 plates to 4", () => {
+    const swapped = splitBaseplatePlan({
+      unitsX: 10,
+      unitsY: 15,
+      buildPlateWidthMm: 340,
+      buildPlateDepthMm: 320,
+    });
+    expect(swapped.rotateOnBed).toBe(true);
+    expect(swapped.segments).toHaveLength(4);
+    expect(swapped.maxCellsX).toBe(7);
+    expect(swapped.maxCellsY).toBe(8);
+
+    const native = splitBaseplatePlan({
+      unitsX: 15,
+      unitsY: 10,
+      buildPlateWidthMm: 340,
+      buildPlateDepthMm: 320,
+    });
+    expect(native.rotateOnBed).toBe(false);
+    expect(native.segments).toHaveLength(4);
+    expect(native.maxCellsX).toBe(8);
+    expect(native.maxCellsY).toBe(7);
   });
 
   it("offsets assembly origins with preview gaps", () => {
@@ -85,6 +110,24 @@ describe("splitBaseplatePlan", () => {
     );
     expect(origin.x).toBeCloseTo(5 * 42 + PREVIEW_GAP_MM);
     expect(origin.y).toBe(0);
+  });
+
+  it("keeps a 15×11 H2S plate at four tiles even with exact-fit spacers", () => {
+    const plan = splitBaseplatePlan({
+      unitsX: 15,
+      unitsY: 11,
+      buildPlateWidthMm: 340,
+      buildPlateDepthMm: 320,
+      spacers: {
+        westMm: 4.1,
+        eastMm: 4.1,
+        southMm: 2.85,
+        northMm: 2.85,
+      },
+    });
+    expect(plan.segments).toHaveLength(4);
+    expect(plan.widths).toHaveLength(2);
+    expect(plan.depths).toHaveLength(2);
   });
 
   it("assigns outer-edge spacers only and includes them in origins", () => {

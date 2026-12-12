@@ -31,6 +31,11 @@ export type SplitBaseplatePlan = {
   /** Segment depths (cells) south→north. */
   depths: number[];
   segments: BaseplateSegmentPlan[];
+  /**
+   * True when grid X was packed against bed depth (and Y against bed width)
+   * so a 90° print rotation fits the printer with fewer tiles.
+   */
+  rotateOnBed: boolean;
 };
 
 export type SplitBaseplateOptions = {
@@ -43,6 +48,8 @@ export type SplitBaseplateOptions = {
   /** Reserved print-bed margin (mm) when computing max cells. */
   bedMarginMm?: number;
   profile?: GridfinityProfile;
+  /** Outer-edge spacers shrink the cells that fit on an edge segment. */
+  spacers?: BaseplateSpacersMm;
 };
 
 /**
@@ -82,10 +89,15 @@ export function maxCellsForBed(
   bedMm: number,
   gridSizeMm: number,
   bedMarginMm = 2,
+  edgeExtraMm = 0,
 ): number {
-  const usable = Math.max(0, bedMm - bedMarginMm);
+  const extra = Number.isFinite(edgeExtraMm) ? Math.max(0, edgeExtraMm) : 0;
+  const usable = Math.max(0, bedMm - bedMarginMm - extra);
   return Math.max(1, Math.floor(usable / gridSizeMm));
 }
+
+/** Allow a hair of spacer overflow so 8×42 + 4.1 still counts on a 340 mm bed. */
+const BED_FIT_EPSILON_MM = 1;
 
 /**
  * Split a total Gridfinity grid into printable segments for a build plate.
@@ -100,38 +112,142 @@ export function splitBaseplatePlan(
   const unitsY = clampUnitCount(options.unitsY);
   const splitToBuildPlate = options.splitToBuildPlate ?? true;
 
+  const unsplit = (): SplitBaseplatePlan => ({
+    totalUnitsX: unitsX,
+    totalUnitsY: unitsY,
+    maxCellsX: unitsX,
+    maxCellsY: unitsY,
+    widths: [unitsX],
+    depths: [unitsY],
+    rotateOnBed: false,
+    segments: [
+      {
+        id: "seg-0-0",
+        tileCol: 0,
+        tileRow: 0,
+        originCol: 0,
+        originRow: 0,
+        unitsX,
+        unitsY,
+      },
+    ],
+  });
+
   if (!splitToBuildPlate) {
-    return {
-      totalUnitsX: unitsX,
-      totalUnitsY: unitsY,
-      maxCellsX: unitsX,
-      maxCellsY: unitsY,
-      widths: [unitsX],
-      depths: [unitsY],
-      segments: [
-        {
-          id: "seg-0-0",
-          tileCol: 0,
-          tileRow: 0,
-          originCol: 0,
-          originRow: 0,
-          unitsX,
-          unitsY,
-        },
-      ],
-    };
+    return unsplit();
   }
 
   const bedW = clampBuildPlateMm(options.buildPlateWidthMm);
   const bedD = clampBuildPlateMm(options.buildPlateDepthMm);
   const bedMarginMm = options.bedMarginMm ?? 2;
+  const spacers = normalizeSpacers(options.spacers);
 
-  const maxCellsX = maxCellsForBed(bedW, gridSizeMm, bedMarginMm);
-  const maxCellsY = maxCellsForBed(bedD, gridSizeMm, bedMarginMm);
+  const nativeMaxX = maxCellsForBed(bedW, gridSizeMm, bedMarginMm);
+  const nativeMaxY = maxCellsForBed(bedD, gridSizeMm, bedMarginMm);
+  const rotatedMaxX = maxCellsForBed(bedD, gridSizeMm, bedMarginMm);
+  const rotatedMaxY = maxCellsForBed(bedW, gridSizeMm, bedMarginMm);
 
+  const native = firstFittingPlan(
+    unitsX,
+    unitsY,
+    nativeMaxX,
+    nativeMaxY,
+    false,
+    spacers,
+    gridSizeMm,
+    bedW,
+    bedD,
+  );
+  const rotated = firstFittingPlan(
+    unitsX,
+    unitsY,
+    rotatedMaxX,
+    rotatedMaxY,
+    true,
+    spacers,
+    gridSizeMm,
+    bedW,
+    bedD,
+  );
+  return rotated.segments.length < native.segments.length ? rotated : native;
+}
+
+function segmentOuterMm(
+  plan: SplitBaseplatePlan,
+  segment: BaseplateSegmentPlan,
+  spacers: BaseplateSpacersMm,
+  pitchMm: number,
+): { widthMm: number; depthMm: number } {
+  const s = spacersForSegment(plan, segment, spacers);
+  return {
+    widthMm: segment.unitsX * pitchMm + s.westMm + s.eastMm,
+    depthMm: segment.unitsY * pitchMm + s.southMm + s.northMm,
+  };
+}
+
+function sizeFitsBed(
+  widthMm: number,
+  depthMm: number,
+  bedW: number,
+  bedD: number,
+): boolean {
+  return (
+    (widthMm <= bedW + BED_FIT_EPSILON_MM &&
+      depthMm <= bedD + BED_FIT_EPSILON_MM) ||
+    (depthMm <= bedW + BED_FIT_EPSILON_MM &&
+      widthMm <= bedD + BED_FIT_EPSILON_MM)
+  );
+}
+
+function planSegmentsFitBed(
+  plan: SplitBaseplatePlan,
+  spacers: BaseplateSpacersMm,
+  pitchMm: number,
+  bedW: number,
+  bedD: number,
+): boolean {
+  return plan.segments.every((segment) => {
+    const size = segmentOuterMm(plan, segment, spacers, pitchMm);
+    return sizeFitsBed(size.widthMm, size.depthMm, bedW, bedD);
+  });
+}
+
+function firstFittingPlan(
+  unitsX: number,
+  unitsY: number,
+  maxCellsX: number,
+  maxCellsY: number,
+  rotateOnBed: boolean,
+  spacers: BaseplateSpacersMm,
+  pitchMm: number,
+  bedW: number,
+  bedD: number,
+): SplitBaseplatePlan {
+  let best: SplitBaseplatePlan | undefined;
+  for (let mx = maxCellsX; mx >= 1; mx -= 1) {
+    for (let my = maxCellsY; my >= 1; my -= 1) {
+      const plan = tilePlan(unitsX, unitsY, mx, my, rotateOnBed);
+      if (!planSegmentsFitBed(plan, spacers, pitchMm, bedW, bedD)) {
+        continue;
+      }
+      if (!best || plan.segments.length < best.segments.length) {
+        best = plan;
+      }
+      break;
+    }
+  }
+  return best ?? tilePlan(unitsX, unitsY, 1, 1, rotateOnBed);
+}
+
+function tilePlan(
+  unitsX: number,
+  unitsY: number,
+  maxCellsX: number,
+  maxCellsY: number,
+  rotateOnBed: boolean,
+): SplitBaseplatePlan {
   const widths = partitionUnits(unitsX, maxCellsX);
   const depths = partitionUnits(unitsY, maxCellsY);
-
   const segments: BaseplateSegmentPlan[] = [];
   let originRow = 0;
   for (let ty = 0; ty < depths.length; ty += 1) {
@@ -152,7 +268,6 @@ export function splitBaseplatePlan(
     }
     originRow += unitsYSeg;
   }
-
   return {
     totalUnitsX: unitsX,
     totalUnitsY: unitsY,
@@ -160,6 +275,7 @@ export function splitBaseplatePlan(
     maxCellsY,
     widths,
     depths,
+    rotateOnBed,
     segments,
   };
 }
