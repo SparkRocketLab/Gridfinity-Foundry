@@ -1,16 +1,34 @@
-import { Component, Suspense, lazy, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  DEFAULT_BUILD_PLATE_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
+} from "@gridfinity-studio/gridfinity";
 import { BaseplateWorkspace } from "./products/baseplate/BaseplateWorkspace";
 import { BinWorkspace } from "./products/bin/BinWorkspace";
 import { LabelsWorkspace } from "./products/labels/LabelsWorkspace";
+import { flushLibraryNow } from "./persist/flushLibrary";
+import type { SavedLaunch } from "./persist/launch";
+import { exportLibraryZip, importLibraryZip } from "./persist/libraryArchive";
+import { LibraryVersionError } from "./persist/libraryVersion";
+import {
+  buildPlateFromPreferences,
+  defaultPreferences,
+  readPreferences,
+  writePreferences,
+  type StudioPreferences,
+} from "./persist/preferences";
+import { loadProject, upgradeLibrary } from "./persist/projectStore";
+import { noteStudioScreen, presentErrorReport } from "./studio/errorReport";
 import { HomeScreen } from "./studio/HomeScreen";
+import { PreferencesDialog } from "./studio/PreferencesDialog";
 import { StudioTopbar } from "./studio/Topbar";
+import { triggerBrowserDownload } from "./studio/ExportDialog";
 import type {
   ProductWorkspaceProps,
   StudioProduct,
   StudioScreen,
   WorkspaceChrome,
 } from "./studio/types";
-import type { LengthUnit } from "./units";
 
 function loadInsertWorkspace() {
   return import("./products/inserts/InsertWorkspace").then((mod) => ({
@@ -32,6 +50,10 @@ class LoadErrorBoundary extends Component<
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    presentErrorReport({ source: "react", error });
   }
 
   render() {
@@ -119,15 +141,47 @@ const EMPTY_CHROME_BY_PRODUCT: Record<StudioProduct, WorkspaceChrome> = {
   meshCutout: EMPTY_INSERT_CHROME,
 };
 
+type LaunchSlot = {
+  generation: number;
+  saved: SavedLaunch | null;
+};
+
+function emptyLaunch(): LaunchSlot {
+  return { generation: 0, saved: null };
+}
+
 export function App() {
   const [screen, setScreen] = useState<StudioScreen>("home");
-  const [visited, setVisited] = useState<Partial<Record<StudioProduct, boolean>>>(
-    {},
+  const [launches, setLaunches] = useState<Record<StudioProduct, LaunchSlot>>({
+    baseplate: emptyLaunch(),
+    inserts: emptyLaunch(),
+    box: emptyLaunch(),
+    labels: emptyLaunch(),
+    collection: emptyLaunch(),
+    meshCutout: emptyLaunch(),
+  });
+  const initialPreferences = (() => {
+    try {
+      return { preferences: readPreferences(), locked: false, error: null as string | null };
+    } catch (error) {
+      const message =
+        error instanceof LibraryVersionError ? error.message : null;
+      return { preferences: defaultPreferences(), locked: message !== null, error: message };
+    }
+  })();
+  const [preferences, setPreferences] = useState<StudioPreferences>(
+    initialPreferences.preferences,
   );
-  const [lengthUnit, setLengthUnit] = useState<LengthUnit>("mm");
+  const [preferencesLocked] = useState(initialPreferences.locked);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [libraryError, setLibraryError] = useState<string | null>(
+    initialPreferences.error,
+  );
+  const [libraryTick, setLibraryTick] = useState(0);
   const [chromeByProduct, setChromeByProduct] = useState(
     EMPTY_CHROME_BY_PRODUCT,
   );
+  const importRef = useRef<HTMLInputElement>(null);
 
   const setProductChrome = useCallback(
     (product: StudioProduct, chrome: WorkspaceChrome) => {
@@ -153,25 +207,155 @@ export function App() {
     [setProductChrome],
   );
 
-  const choose = (product: StudioProduct) => {
+  const reportSaveError = useCallback((message: string) => {
+    setLibraryError(message);
+  }, []);
+
+  const openLaunch = useCallback((product: StudioProduct, saved: SavedLaunch | null) => {
+    setLaunches((current) => ({
+      ...current,
+      [product]: {
+        generation: current[product].generation + 1,
+        saved,
+      },
+    }));
     setScreen(product);
-    setVisited((current) =>
-      current[product] ? current : { ...current, [product]: true },
-    );
+  }, []);
+
+  useEffect(() => {
+    noteStudioScreen(screen);
+  }, [screen]);
+
+  const choose = (product: StudioProduct) => {
+    openLaunch(product, null);
   };
+
+  const openSaved = (id: string) => {
+    void loadProject(id)
+      .then((loaded) => {
+        if (!loaded) {
+          setLibraryError("That design is no longer saved.");
+          setLibraryTick((tick) => tick + 1);
+          return;
+        }
+        openLaunch(loaded.project.product, loaded);
+      })
+      .catch((error: unknown) => {
+        setLibraryError(
+          error instanceof Error ? error.message : "Could not open that design",
+        );
+      });
+  };
+
+  const updatePreferences = (next: StudioPreferences) => {
+    if (preferencesLocked) {
+      return;
+    }
+    setPreferences(next);
+    try {
+      writePreferences(next);
+    } catch (error) {
+      setLibraryError(
+        error instanceof Error ? error.message : "Could not save preferences",
+      );
+    }
+  };
+
+  const exportLibrary = useCallback(async () => {
+    try {
+      await flushLibraryNow();
+      const bytes = await exportLibraryZip(readPreferences());
+      triggerBrowserDownload({
+        bytes,
+        mimeType: "application/zip",
+        filename: "gridfinity-studio-library.zip",
+      });
+      setLibraryError(null);
+    } catch (error) {
+      setLibraryError(
+        error instanceof Error ? error.message : "Could not export the library",
+      );
+    }
+  }, []);
+
+  const beginImport = useCallback(() => {
+    importRef.current?.click();
+  }, []);
+
+  useEffect(() => {
+    void upgradeLibrary().catch((error: unknown) => {
+      setLibraryError(
+        error instanceof Error ? error.message : "Could not upgrade the library",
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    const onLeave = () => {
+      void flushLibraryNow();
+    };
+    window.addEventListener("pagehide", onLeave);
+    return () => window.removeEventListener("pagehide", onLeave);
+  }, []);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let cancelled = false;
+    let unlistenMenu: (() => void) | undefined;
+    let unlistenFlush: (() => void) | undefined;
+    void (async () => {
+      const { listen } = await import("@tauri-apps/api/event");
+      const { invoke } = await import("@tauri-apps/api/core");
+      if (cancelled) {
+        return;
+      }
+      unlistenMenu = await listen<string>("menu-action", (event) => {
+        if (event.payload === "import-library") {
+          beginImport();
+        } else if (event.payload === "export-library") {
+          void exportLibrary();
+        } else if (event.payload === "preferences") {
+          setPreferencesOpen(true);
+        }
+      });
+      unlistenFlush = await listen("flush-library", () => {
+        void flushLibraryNow().finally(() => {
+          void invoke("finish_close");
+        });
+      });
+    })();
+    return () => {
+      cancelled = true;
+      unlistenMenu?.();
+      unlistenFlush?.();
+    };
+  }, [beginImport, exportLibrary]);
 
   const chrome =
     screen === "home"
       ? EMPTY_CHROME
       : (chromeByProduct[screen] ?? EMPTY_CHROME);
 
+  const baseplatePlate = buildPlateFromPreferences(
+    preferences,
+    DEFAULT_BUILD_PLATE_MM,
+  );
+  const insertPlate = buildPlateFromPreferences(
+    preferences,
+    DEFAULT_INSERT_BUILD_PLATE_MM,
+  );
+
   return (
     <div className={`app${screen === "home" ? " is-home" : ""}`}>
       <StudioTopbar
         screen={screen}
         onGoHome={() => setScreen("home")}
-        lengthUnit={lengthUnit}
-        onLengthUnitChange={setLengthUnit}
+        lengthUnit={preferences.lengthUnit}
+        onLengthUnitChange={(lengthUnit) =>
+          updatePreferences({ ...preferences, lengthUnit })
+        }
         canUndo={chrome.canUndo}
         canRedo={chrome.canRedo}
         onUndo={chrome.onUndo}
@@ -192,67 +376,131 @@ export function App() {
         onExport={chrome.onExport}
         insertWorkflow={chrome.insertWorkflow}
         meshWorkflow={chrome.meshWorkflow}
+        projectTitle={chrome.projectTitle}
+        onSaveDesign={chrome.onSaveDesign}
+        onImportLibrary={beginImport}
+        onExportLibrary={() => {
+          void exportLibrary();
+        }}
+        onOpenPreferences={() => setPreferencesOpen(true)}
       />
-      {screen === "home" ? <HomeScreen onChoose={choose} /> : null}
-      {visited.baseplate ? (
+      <input
+        ref={importRef}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) {
+            return;
+          }
+          void file.arrayBuffer().then(async (buffer) => {
+            try {
+              await importLibraryZip(new Uint8Array(buffer));
+              setPreferences(readPreferences());
+              setLibraryError(null);
+              setLibraryTick((tick) => tick + 1);
+            } catch (error) {
+              setLibraryError(
+                error instanceof Error ? error.message : "Could not import the library",
+              );
+            }
+          });
+        }}
+      />
+      <PreferencesDialog
+        open={preferencesOpen}
+        preferences={preferences}
+        onChange={updatePreferences}
+        onClose={() => setPreferencesOpen(false)}
+      />
+      {screen === "home" ? (
+        <HomeScreen
+          onChoose={choose}
+          onOpen={openSaved}
+          refreshKey={libraryTick}
+          libraryError={libraryError}
+        />
+      ) : null}
+      {launches.baseplate.generation > 0 ? (
         <div
+          key={`baseplate-${launches.baseplate.generation}`}
           className={screen === "baseplate" ? "workspace-host" : "workspace-host is-hidden"}
           hidden={screen !== "baseplate"}
         >
           <BaseplateWorkspace
-            lengthUnit={lengthUnit}
+            lengthUnit={preferences.lengthUnit}
             onChromeChange={onChrome.baseplate}
             active={screen === "baseplate"}
+            saved={launches.baseplate.saved}
+            buildPlateMm={baseplatePlate}
+            onSaveError={reportSaveError}
           />
         </div>
       ) : null}
-      {visited.inserts ? (
+      {launches.inserts.generation > 0 ? (
         <div
+          key={`inserts-${launches.inserts.generation}`}
           className={screen === "inserts" ? "workspace-host" : "workspace-host is-hidden"}
           hidden={screen !== "inserts"}
         >
           <CutoutHost
-            lengthUnit={lengthUnit}
+            lengthUnit={preferences.lengthUnit}
             onChromeChange={onChrome.inserts}
             active={screen === "inserts"}
+            saved={launches.inserts.saved}
+            buildPlateMm={insertPlate}
+            onSaveError={reportSaveError}
           />
         </div>
       ) : null}
-      {visited.meshCutout ? (
+      {launches.meshCutout.generation > 0 ? (
         <div
+          key={`mesh-${launches.meshCutout.generation}`}
           className={
             screen === "meshCutout" ? "workspace-host" : "workspace-host is-hidden"
           }
           hidden={screen !== "meshCutout"}
         >
           <MeshCutoutHost
-            lengthUnit={lengthUnit}
+            lengthUnit={preferences.lengthUnit}
             onChromeChange={onChrome.meshCutout}
             active={screen === "meshCutout"}
+            saved={launches.meshCutout.saved}
+            buildPlateMm={insertPlate}
+            onSaveError={reportSaveError}
           />
         </div>
       ) : null}
-      {visited.box ? (
+      {launches.box.generation > 0 ? (
         <div
+          key={`box-${launches.box.generation}`}
           className={screen === "box" ? "workspace-host" : "workspace-host is-hidden"}
           hidden={screen !== "box"}
         >
           <BinWorkspace
-            lengthUnit={lengthUnit}
+            lengthUnit={preferences.lengthUnit}
             onChromeChange={onChrome.box}
             active={screen === "box"}
+            saved={launches.box.saved}
+            buildPlateMm={insertPlate}
+            onSaveError={reportSaveError}
           />
         </div>
       ) : null}
-      {visited.labels ? (
+      {launches.labels.generation > 0 ? (
         <div
+          key={`labels-${launches.labels.generation}`}
           className={screen === "labels" ? "workspace-host" : "workspace-host is-hidden"}
           hidden={screen !== "labels"}
         >
           <LabelsWorkspace
-            lengthUnit={lengthUnit}
+            lengthUnit={preferences.lengthUnit}
             onChromeChange={onChrome.labels}
             active={screen === "labels"}
+            saved={launches.labels.saved}
+            onSaveError={reportSaveError}
           />
         </div>
       ) : null}

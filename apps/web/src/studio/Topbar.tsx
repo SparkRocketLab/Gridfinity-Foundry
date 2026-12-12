@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { LengthUnit } from "../units";
 import type { StudioExportFormat, StudioProduct, StudioScreen } from "./types";
+import { AppMenu } from "./AppMenu";
 import { BrandMark } from "./BrandMark";
-import { ThemeToggle } from "./ThemeToggle";
+import { LucideIcon } from "./LucideIcon";
 import { InsertWorkflowTabs } from "../products/inserts/InsertWorkflowTabs";
 import type { InsertWorkflowChrome } from "../products/inserts/InsertWorkflowTabs";
 import { MeshCutoutWorkflowTabs } from "../products/meshCutout/MeshCutoutWorkflowTabs";
@@ -21,83 +22,24 @@ const EXPORT_FORMAT_LABEL: Record<StudioExportFormat, string> = {
   stl: "STL",
   step: "STEP",
   "bambu-3mf": "Bambu 3MF",
+  "prusa-3mf": "Prusa 3MF",
   png: "PNG",
 };
 
-function UndoIcon() {
-  return (
-    <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d="M4.5 6.5 H10.5 A3.5 3.5 0 0 1 14 10 v0 A3.5 3.5 0 0 1 10.5 13.5 H9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M4.5 6.5 7 4 M4.5 6.5 7 9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+const EXPORT_FORMAT_ICON: Record<
+  Exclude<StudioExportFormat, "bambu-3mf" | "prusa-3mf">,
+  string
+> = {
+  stl: "box",
+  step: "cuboid",
+  png: "image",
+};
 
-function RedoIcon() {
-  return (
-    <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d="M11.5 6.5 H5.5 A3.5 3.5 0 0 0 2 10 v0 A3.5 3.5 0 0 0 5.5 13.5 H7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11.5 6.5 9 4 M11.5 6.5 9 9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ExportIcon() {
-  return (
-    <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d="M8 2.5 V10"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M5 5.5 8 2.5 11 5.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M3 10.5 V13.5 H13 V10.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+function ExportFormatIcon({ format }: { format: StudioExportFormat }) {
+  if (format === "bambu-3mf" || format === "prusa-3mf") {
+    return <span className="menu-item-icon three-mf-icon" aria-hidden="true" />;
+  }
+  return <LucideIcon name={EXPORT_FORMAT_ICON[format]} className="menu-item-icon" />;
 }
 
 type StudioTopbarProps = {
@@ -117,6 +59,11 @@ type StudioTopbarProps = {
   meshWorkflow?: MeshCutoutWorkflowChrome;
   showUnits?: boolean;
   exportFormats?: StudioExportFormat[];
+  projectTitle?: string;
+  onSaveDesign?: (title: string) => Promise<void>;
+  onImportLibrary: () => void;
+  onExportLibrary: () => void;
+  onOpenPreferences: () => void;
 };
 
 export function StudioTopbar({
@@ -136,8 +83,17 @@ export function StudioTopbar({
   meshWorkflow,
   showUnits = true,
   exportFormats = ["stl", "step"],
+  projectTitle,
+  onSaveDesign,
+  onImportLibrary,
+  onExportLibrary,
+  onOpenPreferences,
 }: StudioTopbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const isHome = screen === "home";
 
@@ -172,6 +128,63 @@ export function StudioTopbar({
     }
   }, [showExport]);
 
+  const openSave = () => {
+    setSaveName(projectTitle ?? "");
+    setSaveError(null);
+    setSaveOpen(true);
+  };
+
+  const submitSave = async () => {
+    if (!onSaveDesign || saving) {
+      return;
+    }
+    const name = saveName.trim();
+    if (!name) {
+      setSaveError("Enter a name.");
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSaveDesign(name);
+      setSaveOpen(false);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!saveOpen) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !saving) {
+        setSaveOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [saveOpen, saving]);
+
+  useEffect(() => {
+    if (isHome || !onSaveDesign) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") {
+        return;
+      }
+      event.preventDefault();
+      if (!saveOpen) {
+        openSave();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isHome, onSaveDesign, projectTitle, saveOpen]);
+
   useEffect(() => {
     if (isHome || !showHistory) {
       return;
@@ -196,32 +209,34 @@ export function StudioTopbar({
   }, [isHome, showHistory, onUndo, onRedo]);
 
   return (
+    <>
     <header className={`topbar${isHome ? " is-home" : ""}`}>
       <div className="brand">
         {isHome ? (
           <div className="brand-lockup">
             <BrandMark className="brand-mark" />
-            <h1 className="brand-name">Gridfinity Studio</h1>
+            <h1 className="brand-name">Gridfinity Foundry</h1>
           </div>
         ) : (
-          <button type="button" className="brand-home" onClick={onGoHome}>
-            <span className="brand-lockup">
-              <BrandMark className="brand-mark" />
-              <span className="brand-copy">
-                <h1 className="brand-name">Gridfinity Studio</h1>
-                <p className="brand-product">{PRODUCT_LABEL[screen]}</p>
+          <div className="brand-lockup">
+            <button type="button" className="brand-home" onClick={onGoHome}>
+              <span className="brand-lockup">
+                <BrandMark className="brand-mark" />
+                <span className="brand-copy">
+                  <h1 className="brand-name">Gridfinity Foundry</h1>
+                  <p className="brand-product">
+                    {projectTitle || PRODUCT_LABEL[screen]}
+                  </p>
+                </span>
               </span>
-            </span>
-          </button>
+            </button>
+          </div>
         )}
       </div>
       {insertWorkflow ? <InsertWorkflowTabs {...insertWorkflow} /> : null}
       {meshWorkflow ? <MeshCutoutWorkflowTabs {...meshWorkflow} /> : null}
       <div className="topbar-actions">
-        <ThemeToggle />
-        {isHome ? null : (
-          <>
-          {showUnits ? (
+        {showUnits ? (
           <div className="unit-toggle" role="group" aria-label="Length units">
             <button
               type="button"
@@ -240,7 +255,9 @@ export function StudioTopbar({
               in
             </button>
           </div>
-          ) : null}
+        ) : null}
+        {isHome ? null : (
+          <>
           {showHistory ? (
             <>
               <button
@@ -250,7 +267,7 @@ export function StudioTopbar({
                 disabled={!canUndo}
                 title="Undo (⌘Z)"
               >
-                <UndoIcon />
+                <LucideIcon name="undo-2" />
                 Undo
               </button>
               {onRedo ? (
@@ -261,11 +278,21 @@ export function StudioTopbar({
                   disabled={!canRedo}
                   title="Redo (⇧⌘Z)"
                 >
-                  <RedoIcon />
+                  <LucideIcon name="redo-2" />
                   Redo
                 </button>
               ) : null}
             </>
+          ) : null}
+          {onSaveDesign ? (
+            <button
+              type="button"
+              className="toolbar-btn"
+              onClick={openSave}
+              title="Save (⌘S)"
+            >
+              Save
+            </button>
           ) : null}
           {showExport ? (
           <div className="export-menu" ref={exportMenuRef}>
@@ -283,14 +310,14 @@ export function StudioTopbar({
                 setExportOpen((open) => !open);
               }}
             >
-              <ExportIcon />
+              <LucideIcon name="upload" />
               {exportFormats.length === 1 && exportFormats[0] === "png"
                 ? "Export PNG"
                 : exportFormats.length === 1 && exportFormats[0] === "stl"
                   ? "Export STL"
                   : "Export"}
               {exportFormats.length > 1 ? (
-                <span className="export-caret" aria-hidden="true" />
+                <LucideIcon name="chevron-down" className="export-caret" />
               ) : null}
             </button>
             {exportOpen && exportFormats.length > 1 ? (
@@ -305,6 +332,7 @@ export function StudioTopbar({
                       void onExport(format);
                     }}
                   >
+                    <ExportFormatIcon format={format} />
                     {EXPORT_FORMAT_LABEL[format]}
                   </button>
                 ))}
@@ -314,7 +342,61 @@ export function StudioTopbar({
           ) : null}
           </>
         )}
+        <AppMenu
+          onImport={onImportLibrary}
+          onExport={onExportLibrary}
+          onPreferences={onOpenPreferences}
+        />
       </div>
     </header>
+    {saveOpen ? (
+      <div
+        className="library-dialog-backdrop"
+        role="presentation"
+        onClick={() => {
+          if (!saving) {
+            setSaveOpen(false);
+          }
+        }}
+      >
+        <form
+          className="library-dialog"
+          role="dialog"
+          aria-labelledby="save-design-title"
+          onClick={(event) => event.stopPropagation()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitSave();
+          }}
+        >
+          <h2 id="save-design-title">Save design</h2>
+          <label className="field">
+            <span>Name</span>
+            <input
+              value={saveName}
+              autoFocus
+              onChange={(event) => setSaveName(event.target.value)}
+            />
+          </label>
+          <p className="field-note">
+            A new name is stored as its own design. The same name updates the one you have open.
+          </p>
+          {saveError ? <p className="error">{saveError}</p> : null}
+          <div className="library-dialog-actions">
+            <button
+              type="button"
+              onClick={() => setSaveOpen(false)}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="primary" disabled={saving}>
+              Save
+            </button>
+          </div>
+        </form>
+      </div>
+    ) : null}
+    </>
   );
 }

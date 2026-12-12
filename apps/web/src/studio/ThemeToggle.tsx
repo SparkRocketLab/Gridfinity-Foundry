@@ -5,7 +5,6 @@ export function ThemeToggle() {
   const { theme, setTheme } = useStudioTheme();
   return (
     <div className="theme-toggle" role="group" aria-label="Color theme">
-      <span className="theme-toggle-label">Theme</span>
       <div className="theme-toggle-options">
         <button
           type="button"
