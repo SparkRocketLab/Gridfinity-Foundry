@@ -2,9 +2,13 @@ import type { GridfinityProfile } from "@gridfinity-studio/document";
 import {
   GRIDFINITY,
   PEANUT,
+  peanutMaleCenterSpacingMm,
+  peanutMaleLobeRadiusMm,
+  peanutMaleWaistWidthMm,
   baseplateOuterSizeMm,
   cornerPadHeightMm,
   normalizeSpacers,
+  peanutSlotHasInteriorBacking,
   peanutSlotsForSegment,
   type PeanutSlotSite,
 } from "@gridfinity-studio/gridfinity";
@@ -19,6 +23,7 @@ import {
 import type { BuiltMesh } from "./meshBuilder.js";
 import {
   socketLevels,
+  socketPocketRing,
   ultralightPocketRing,
   type BaseplateMeshParams,
 } from "./buildBaseplateMesh.js";
@@ -152,18 +157,27 @@ function socketCutter(
   ultralight: boolean,
   throughLow: number,
   throughHigh: number,
+  cx = 0,
+  cy = 0,
+  padSites: PeanutSlotSite[] = [],
 ): Shape3D {
   const first = levels[0]!;
   const last = levels[levels.length - 1]!;
   const sketchAt = (inset: number, z: number) => {
+    if (padSites.length > 0) {
+      return sketchPolygon(
+        socketPocketRing(cx, cy, pitch, inset, z, ultralight, padSites),
+        z,
+      );
+    }
     if (ultralight) {
       const mid = Math.min(inset, GRIDFINITY.ultralightWallMm / 2);
-      const ring = ultralightPocketRing(0, 0, pitch, inset, mid, z);
+      const ring = ultralightPocketRing(cx, cy, pitch, inset, mid, z);
       return sketchPolygon(ring, z);
     }
     const size = Math.max(pitch - 2 * inset, pitch * 0.15);
     const radius = Math.max(GRIDFINITY.socketCornerRadiusMm - inset, 0.1);
-    return sketchRoundedRect(0, 0, size, radius, z);
+    return sketchRoundedRect(cx, cy, size, radius, z);
   };
   const afterTaper = levels[1] ?? first;
   const afterClearance = levels[2] ?? last;
@@ -261,9 +275,10 @@ export async function buildPeanutSolid(
     0,
     0,
     0,
-    PEANUT.lobeRadiusMm,
-    PEANUT.centerSpacingMm,
+    peanutMaleLobeRadiusMm(),
+    peanutMaleCenterSpacingMm(),
     18,
+    peanutMaleWaistWidthMm(),
   );
   const body = asSolid(sketchPolygon(outline, 0).extrude(heightMm));
   return {
@@ -317,10 +332,38 @@ export async function buildBaseplateSolid(
     z: level.z + padHeight,
   }));
   const cells = baseplateCellOrigins(columns, rows, profile, spacers);
+  const slotSites = interconnects
+    ? peanutSlotsForSegment(columns, rows, profile, spacers, cornerRadius)
+    : [];
+  const padSites = slotSites.filter(
+    (site) =>
+      !peanutSlotHasInteriorBacking(site, columns, rows, profile, spacers),
+  );
   const socketProto = socketCutter(pitch, levels, ultralight, -0.4, topZ + 0.4);
   body = cutAll(
     body,
-    cells.map((cell) => placedAt(socketProto, cell.x, cell.y)),
+    cells.map((cell) => {
+      const localPads = padSites.filter((site) => {
+        const ox = Math.cos(site.outwardAngleRad);
+        const oy = Math.sin(site.outwardAngleRad);
+        const siteOut =
+          (site.x - cell.x) * ox + (site.y - cell.y) * oy;
+        return Math.abs(siteOut - pitch / 2) <= 1;
+      });
+      if (localPads.length === 0) {
+        return placedAt(socketProto, cell.x, cell.y);
+      }
+      return socketCutter(
+        pitch,
+        levels,
+        ultralight,
+        -0.4,
+        topZ + 0.4,
+        cell.x,
+        cell.y,
+        localPads,
+      );
+    }),
   );
 
   // Pads sit inside the socket throat. Fuse them after the socket cut so the
@@ -350,17 +393,10 @@ export async function buildBaseplateSolid(
     }
   }
 
-  if (interconnects) {
-    const sites = peanutSlotsForSegment(
-      columns,
-      rows,
-      profile,
-      spacers,
-      cornerRadius,
-    );
+  if (slotSites.length > 0) {
     body = cutAll(
       body,
-      sites.map((site) => peanutSlotCutter(site, topZ)),
+      slotSites.map((site) => peanutSlotCutter(site, topZ)),
     );
   }
 

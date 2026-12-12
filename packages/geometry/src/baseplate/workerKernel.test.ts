@@ -126,7 +126,7 @@ describe("WorkerGeometryKernel", () => {
 
     const exported = await pending;
     expect(exported.meshPreview.filter((mesh) => mesh.role === "peanut")).toHaveLength(
-      2,
+      1,
     );
     expect(preview.meshPreview).toHaveLength(1);
     kernel.dispose();

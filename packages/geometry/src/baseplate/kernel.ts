@@ -1,10 +1,12 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
 import {
   PEANUT,
+  clampPeanutExtraCount,
   normalizeBaseplateFeature,
   normalizeSpacers,
-  peanutHalfLengthMm,
   peanutSlotsForSegment,
+  peanutStripBatchSizes,
+  peanutStripSizeMm,
   segmentAssemblyOriginMm,
   spacersForSegment,
   splitBaseplatePlan,
@@ -22,7 +24,7 @@ import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
 import { pocketsForInsertSegment, topLabelsForInsertSegment } from "../insert/splitInsertPockets.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { buildBaseplateMesh, type BaseplateMeshParams } from "./buildBaseplateMesh.js";
-import { buildPeanutMesh } from "./peanut.js";
+import { buildPeanutMesh, buildPeanutStripMesh } from "./peanut.js";
 import type {
   CadAssetBytes,
   EvaluationResult,
@@ -119,8 +121,9 @@ function notePeanutKeys(
     return;
   }
   result.peanutKeyPlan = { featureId, count };
+  const strips = peanutStripBatchSizes(count).length;
   result.diagnostics.push({
-    message: `${count} peanut connector${count === 1 ? "" : "s"}`,
+    message: `${count} peanut connector${count === 1 ? "" : "s"} on ${strips} raft strip${strips === 1 ? "" : "s"}`,
     severity: "warning",
   });
 }
@@ -145,34 +148,26 @@ function appendPeanutKeys(
   const assembly = meshBoundsXY({
     positions: segmentPositionsForFeature(result, featureId),
   });
-  const peanutLen = peanutHalfLengthMm() * 2;
-  const pitchX = peanutLen + PEANUT.peanutGapMm;
-  const startX = assembly.maxX + PEANUT.stripGapMm + peanutLen / 2;
-  const startY = assembly.minY + peanutLen / 2;
-  const cols = Math.max(1, Math.ceil(Math.sqrt(peanutSlotTotal)));
-  for (let i = 0; i < peanutSlotTotal; i += 1) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const id = `${featureId}-peanut-${i}`;
-    const label = `peanut-${i + 1}`;
+  const batches = peanutStripBatchSizes(peanutSlotTotal);
+  const startX = assembly.maxX + PEANUT.stripGapMm;
+  const stripDepthMm = peanutStripSizeMm(1).depthMm;
+  let startY = assembly.minY;
+  for (const [index, batch] of batches.entries()) {
+    const strip = buildPeanutStripMesh(batch, peanut.mesh);
+    const id = `${featureId}-peanut-strip-${index}`;
+    const label = `peanut-strip-${index + 1}`;
     result.meshPreview.push(
-      toPreview(
-        translateMesh(peanut.mesh, startX + col * pitchX, startY + row * pitchX),
-        { id, label, role: "peanut" },
-      ),
-    );
-    if (peanut.step) {
-      result.solids.push({
+      toPreview(translateMesh(strip, startX, startY), {
         id,
         label,
         role: "peanut",
-        step: peanut.step,
-      });
-    }
+      }),
+    );
+    startY += stripDepthMm + PEANUT.peanutGapMm;
   }
   if (options?.notify !== false) {
     result.diagnostics.push({
-      message: `${peanutSlotTotal} peanut connector${peanutSlotTotal === 1 ? "" : "s"}`,
+      message: `${peanutSlotTotal} peanut connector${peanutSlotTotal === 1 ? "" : "s"} on ${batches.length} raft strip${batches.length === 1 ? "" : "s"}`,
       severity: "warning",
     });
   }
@@ -320,6 +315,13 @@ export function evaluateDocumentMeshes(
           continue;
         }
 
+        const plateSpacers = normalizeSpacers({
+          westMm: feature.spacerWestMm,
+          eastMm: feature.spacerEastMm,
+          southMm: feature.spacerSouthMm,
+          northMm: feature.spacerNorthMm,
+        });
+
         const plan = splitBaseplatePlan({
           unitsX: feature.unitsX,
           unitsY: feature.unitsY,
@@ -327,13 +329,7 @@ export function evaluateDocumentMeshes(
           buildPlateDepthMm: feature.buildPlateDepthMm,
           splitToBuildPlate: feature.splitToBuildPlate,
           profile: document.gridfinity,
-        });
-
-        const plateSpacers = normalizeSpacers({
-          westMm: feature.spacerWestMm,
-          eastMm: feature.spacerEastMm,
-          southMm: feature.spacerSouthMm,
-          northMm: feature.spacerNorthMm,
+          spacers: plateSpacers,
         });
 
         let peanutSlotTotal = 0;
@@ -375,7 +371,11 @@ export function evaluateDocumentMeshes(
         }
 
         if (feature.interconnects) {
-          notePeanutKeys(result, feature.id, peanutSlotTotal);
+          notePeanutKeys(
+            result,
+            feature.id,
+            peanutSlotTotal + clampPeanutExtraCount(feature.peanutExtraCount),
+          );
         }
 
         if (plan.segments.length > 1) {
@@ -550,6 +550,13 @@ export async function exportDocumentSolids(
         continue;
       }
 
+      const plateSpacers = normalizeSpacers({
+        westMm: feature.spacerWestMm,
+        eastMm: feature.spacerEastMm,
+        southMm: feature.spacerSouthMm,
+        northMm: feature.spacerNorthMm,
+      });
+
       const plan = splitBaseplatePlan({
         unitsX: feature.unitsX,
         unitsY: feature.unitsY,
@@ -557,13 +564,7 @@ export async function exportDocumentSolids(
         buildPlateDepthMm: feature.buildPlateDepthMm,
         splitToBuildPlate: feature.splitToBuildPlate,
         profile: document.gridfinity,
-      });
-
-      const plateSpacers = normalizeSpacers({
-        westMm: feature.spacerWestMm,
-        eastMm: feature.spacerEastMm,
-        southMm: feature.spacerSouthMm,
-        northMm: feature.spacerNorthMm,
+        spacers: plateSpacers,
       });
       const total = plan.segments.length;
 

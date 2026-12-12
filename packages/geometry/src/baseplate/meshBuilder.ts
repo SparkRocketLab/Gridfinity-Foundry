@@ -192,6 +192,24 @@ export class MeshBuilder {
     }
   }
 
+  appendMesh(
+    mesh: BuiltMesh,
+    dx = 0,
+    dy = 0,
+    dz = 0,
+  ): void {
+    const vertexOffset = this.positions.length / 3;
+    const pos = mesh.positions;
+    const nor = mesh.normals;
+    for (let i = 0; i < pos.length; i += 3) {
+      this.positions.push(pos[i]! + dx, pos[i + 1]! + dy, pos[i + 2]! + dz);
+      this.normals.push(nor[i] ?? 0, nor[i + 1] ?? 0, nor[i + 2] ?? 1);
+    }
+    for (const index of mesh.indices) {
+      this.indices.push(index + vertexOffset);
+    }
+  }
+
   build(): BuiltMesh {
     return {
       positions: new Float32Array(this.positions),

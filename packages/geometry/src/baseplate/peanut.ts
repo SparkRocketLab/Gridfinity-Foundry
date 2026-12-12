@@ -1,7 +1,15 @@
 import {
   PEANUT,
+  peanutMaleCenterSpacingMm,
+  peanutMaleHalfLengthMm,
+  peanutMaleLobeRadiusMm,
+  peanutMaleWaistWidthMm,
   peanutSlotDepthMm,
   peanutSlotLobeRadiusMm,
+  peanutStripPitchMm,
+  peanutStripSizeMm,
+  peanutWaistFilletRadiusMm,
+  peanutWaistWidthMm,
   type PeanutSlotSite,
 } from "@gridfinity-studio/gridfinity";
 import {
@@ -9,11 +17,126 @@ import {
   type BuiltMesh,
   type Vec3,
 } from "./meshBuilder.js";
+import { addPolygonFace, addVerticalWalls } from "../insert/faces.js";
 
 export type Pt2 = { x: number; y: number };
 
+function pushArc(
+  pts: Pt2[],
+  ox: number,
+  oy: number,
+  radius: number,
+  start: number,
+  end: number,
+  steps: number,
+): void {
+  const sweep = end - start;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = start + (sweep * i) / steps;
+    pts.push({
+      x: ox + radius * Math.cos(t),
+      y: oy + radius * Math.sin(t),
+    });
+  }
+}
+
 /**
- * Outline of two overlapping circles (figure-8 / peanut), CCW.
+ * V3 peanut in local coords: +X along the long axis, CCW, starting at
+ * the −X lobe tip. Two circles joined by concave waist fillets.
+ */
+export function peanutOutlineLocal(
+  lobeRadius: number,
+  centerSpacing: number,
+  waistWidth: number,
+  segmentsPerLobe = 16,
+): Pt2[] {
+  if (!(lobeRadius > 0) || !(centerSpacing > 0) || !(waistWidth > 0)) {
+    throw new Error("Peanut requires positive lobe, spacing, and waist");
+  }
+  if (waistWidth >= 2 * lobeRadius) {
+    throw new Error("Peanut waist must be narrower than the lobes");
+  }
+  const half = centerSpacing / 2;
+  const h = waistWidth / 2;
+  const fillet = peanutWaistFilletRadiusMm(
+    lobeRadius,
+    centerSpacing,
+    waistWidth,
+  );
+  const c1x = -half;
+  const c2x = half;
+  const fTopY = h + fillet;
+  const fBotY = -h - fillet;
+
+  const vx = 0 - c1x;
+  const vyTop = fTopY - 0;
+  const dist = Math.hypot(vx, vyTop);
+  const ux = vx / dist;
+  const uy = vyTop / dist;
+  const tTopLeft = { x: c1x + lobeRadius * ux, y: lobeRadius * uy };
+  const tTopRight = { x: c2x - lobeRadius * ux, y: lobeRadius * uy };
+  const tBotLeft = { x: c1x + lobeRadius * ux, y: -lobeRadius * uy };
+  const tBotRight = { x: c2x - lobeRadius * ux, y: -lobeRadius * uy };
+
+  const aTopLeft = Math.atan2(tTopLeft.y, tTopLeft.x - c1x);
+  const aBotLeft = Math.atan2(tBotLeft.y, tBotLeft.x - c1x);
+  const aTopRight = Math.atan2(tTopRight.y, tTopRight.x - c2x);
+  const aBotRight = Math.atan2(tBotRight.y, tBotRight.x - c2x);
+  const aFilletTopLeft = Math.atan2(tTopLeft.y - fTopY, tTopLeft.x);
+  const aFilletTopRight = Math.atan2(tTopRight.y - fTopY, tTopRight.x);
+  const aFilletBotRight = Math.atan2(tBotRight.y - fBotY, tBotRight.x);
+  const aFilletBotLeft = Math.atan2(tBotLeft.y - fBotY, tBotLeft.x);
+
+  const lobeSteps = Math.max(8, segmentsPerLobe);
+  const filletSteps = Math.max(6, Math.round(segmentsPerLobe * 0.6));
+  const pts: Pt2[] = [];
+  // CCW peanut: down the left outside, across the bottom waist, up the
+  // right outside, back across the top waist.
+  pushArc(
+    pts,
+    c1x,
+    0,
+    lobeRadius,
+    aTopLeft,
+    endAngleVia(aTopLeft, aBotLeft, Math.PI),
+    lobeSteps,
+  );
+  pts.pop();
+  pushArc(
+    pts,
+    0,
+    fBotY,
+    fillet,
+    aFilletBotLeft,
+    endAngleVia(aFilletBotLeft, aFilletBotRight, Math.PI / 2),
+    filletSteps,
+  );
+  pts.pop();
+  pushArc(
+    pts,
+    c2x,
+    0,
+    lobeRadius,
+    aBotRight,
+    endAngleVia(aBotRight, aTopRight, 0),
+    lobeSteps,
+  );
+  pts.pop();
+  pushArc(
+    pts,
+    0,
+    fTopY,
+    fillet,
+    aFilletTopRight,
+    endAngleVia(aFilletTopRight, aFilletTopLeft, -Math.PI / 2),
+    filletSteps,
+  );
+  pts.pop();
+  return pts;
+}
+
+/**
+ * Outline of the V3 peanut (two lobes + filleted waist), CCW.
  * Long axis along `angleRad` (direction from lobe 1 → lobe 2).
  */
 export function peanutOutline(
@@ -23,47 +146,20 @@ export function peanutOutline(
   lobeRadius: number,
   centerSpacing: number,
   segmentsPerLobe = 16,
+  waistWidth: number = peanutWaistWidthMm(lobeRadius, centerSpacing),
 ): Pt2[] {
-  if (!(lobeRadius > 0) || !(centerSpacing > 0) || centerSpacing >= 2 * lobeRadius) {
-    throw new Error("Peanut requires 0 < centerSpacing < 2 × lobeRadius");
-  }
-  const half = centerSpacing / 2;
+  const local = peanutOutlineLocal(
+    lobeRadius,
+    centerSpacing,
+    waistWidth,
+    segmentsPerLobe,
+  );
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
-  const c1x = cx - half * cos;
-  const c1y = cy - half * sin;
-  const c2x = cx + half * cos;
-  const c2y = cy + half * sin;
-
-  const theta = Math.acos(
-    Math.min(1, Math.max(-1, centerSpacing / (2 * lobeRadius))),
-  );
-
-  const pts: Pt2[] = [];
-  const pushArc = (
-    ox: number,
-    oy: number,
-    start: number,
-    end: number,
-    steps: number,
-  ) => {
-    for (let i = 0; i <= steps; i += 1) {
-      const t = start + ((end - start) * i) / steps;
-      pts.push({
-        x: ox + lobeRadius * Math.cos(t),
-        y: oy + lobeRadius * Math.sin(t),
-      });
-    }
-  };
-
-  const a12 = angleRad;
-  pushArc(c1x, c1y, a12 + theta, a12 - theta + Math.PI * 2, segmentsPerLobe);
-  pts.pop();
-  const a21 = angleRad + Math.PI;
-  pushArc(c2x, c2y, a21 + theta, a21 - theta + Math.PI * 2, segmentsPerLobe);
-  pts.pop();
-
-  return pts;
+  return local.map((p) => ({
+    x: cx + p.x * cos - p.y * sin,
+    y: cy + p.x * sin + p.y * cos,
+  }));
 }
 
 /** Male peanut solid (print key). */
@@ -74,16 +170,100 @@ export function buildPeanutMesh(
     0,
     0,
     0,
-    PEANUT.lobeRadiusMm,
-    PEANUT.centerSpacingMm,
+    peanutMaleLobeRadiusMm(),
+    peanutMaleCenterSpacingMm(),
     18,
+    peanutMaleWaistWidthMm(),
   );
   const mb = new MeshBuilder();
-  const lower: Vec3[] = outline.map(({ x, y }) => ({ x, y, z: 0 }));
-  const upper: Vec3[] = outline.map(({ x, y }) => ({ x, y, z: heightMm }));
-  mb.addLoftClosed(lower, upper, false);
-  mb.addPolygonCap(lower, false);
-  mb.addPolygonCap(upper, true);
+  addVerticalWalls(mb, outline, 0, heightMm, false);
+  addPolygonFace(mb, outline, 0, [], false);
+  addPolygonFace(mb, outline, heightMm, [], true);
+  return mb.build();
+}
+
+export { peanutStripPitchMm, peanutStripSizeMm };
+
+function sprueOutline(
+  count: number,
+  widthMm: number,
+  runnerY0: number,
+  runnerY1: number,
+  earY1: number,
+  earMm: number,
+  halfLen: number,
+  pitch: number,
+  nubW: number,
+  nubSouth: number,
+): Pt2[] {
+  const pts: Pt2[] = [{ x: 0, y: runnerY0 }];
+  for (let i = 0; i < count; i += 1) {
+    const cx = earMm + halfLen + i * pitch;
+    const x0 = cx - nubW / 2;
+    const x1 = cx + nubW / 2;
+    pts.push({ x: x0, y: runnerY0 });
+    pts.push({ x: x0, y: nubSouth });
+    pts.push({ x: x1, y: nubSouth });
+    pts.push({ x: x1, y: runnerY0 });
+  }
+  pts.push({ x: widthMm, y: runnerY0 });
+  pts.push({ x: widthMm, y: earY1 });
+  pts.push({ x: widthMm - earMm, y: earY1 });
+  pts.push({ x: widthMm - earMm, y: runnerY1 });
+  pts.push({ x: earMm, y: runnerY1 });
+  pts.push({ x: earMm, y: earY1 });
+  pts.push({ x: 0, y: earY1 });
+  return pts;
+}
+
+/**
+ * Printable snap-sprue: one manifold runner (ears + nubs) plus manifold
+ * peanut keys. Overlapping boxes were non-manifold in Bambu Studio.
+ */
+export function buildPeanutStripMesh(
+  count: number,
+  prototype?: BuiltMesh,
+  heightMm: number = PEANUT.heightMm,
+): BuiltMesh {
+  const n = Math.max(1, Math.floor(count));
+  const key = prototype ?? buildPeanutMesh(heightMm);
+  const halfLen = peanutMaleHalfLengthMm();
+  const peanutW = peanutMaleLobeRadiusMm() * 2;
+  const pitch = peanutStripPitchMm();
+  const ear = PEANUT.sprueEarMm;
+  const nubW = PEANUT.sprueNubWidthMm;
+  const nubLen = PEANUT.sprueNubLengthMm;
+  const runnerW = PEANUT.sprueRunnerWidthMm;
+  const sprueZ = PEANUT.raftThicknessMm;
+  const size = peanutStripSizeMm(n);
+  const runnerY0 = peanutW + nubLen;
+  const runnerY1 = runnerY0 + runnerW;
+  const earY1 = runnerY0 + ear;
+  const nubSouth = peanutMaleLobeRadiusMm();
+  const mb = new MeshBuilder();
+  const sprue = sprueOutline(
+    n,
+    size.widthMm,
+    runnerY0,
+    runnerY1,
+    earY1,
+    ear,
+    halfLen,
+    pitch,
+    nubW,
+    nubSouth,
+  );
+  addVerticalWalls(mb, sprue, 0, sprueZ, false);
+  addPolygonFace(mb, sprue, 0, [], false);
+  addPolygonFace(mb, sprue, sprueZ, [], true);
+  for (let i = 0; i < n; i += 1) {
+    mb.appendMesh(
+      key,
+      ear + halfLen + i * pitch,
+      PEANUT.lobeRadiusMm,
+      0,
+    );
+  }
   return mb.build();
 }
 
@@ -101,10 +281,20 @@ function deltaAngle(from: number, to: number): number {
   return d;
 }
 
+/** End angle so the sweep `start → end` passes through `via`. */
+function endAngleVia(start: number, end: number, via: number): number {
+  let sweep = deltaAngle(start, end);
+  const viaDelta = deltaAngle(start, via);
+  if (sweep * viaDelta < 0 || Math.abs(viaDelta) > Math.abs(sweep) + 1e-9) {
+    sweep += sweep > 0 ? -Math.PI * 2 : Math.PI * 2;
+  }
+  return start + sweep;
+}
+
 /**
- * Half-peanut notch for an edge slot: circular lobe arc whose endpoints lie
- * exactly on the plate edge. Two abutting plates each contribute one lobe so
- * the male peanut fills the combined cavity.
+ * Half-peanut notch for an edge slot: inner lobe + waist, endpoints on the
+ * plate edge. Two abutting plates each contribute one lobe so the male
+ * peanut fills the combined cavity.
  *
  * Path is ordered for CCW perimeter traversal (south L→R, east S→N, etc.).
  */
@@ -116,55 +306,58 @@ export function halfPeanutNotch(
 ): Pt2[] {
   const ox = Math.cos(site.outwardAngleRad);
   const oy = Math.sin(site.outwardAngleRad);
-  // CCW tangent with interior on the left.
   const tx = -oy;
   const ty = ox;
-
-  const half = centerSpacing / 2;
-  if (half >= lobeRadius) {
-    throw new Error("Peanut center spacing must be < 2 × lobe radius");
-  }
-
-  // Inner lobe center sits inward from the edge by `half`.
-  const icx = site.x - half * ox;
-  const icy = site.y - half * oy;
-  const chordHalf = Math.sqrt(lobeRadius * lobeRadius - half * half);
-
-  // Endpoints on the edge, ordered along CCW tangent.
-  const start: Pt2 = {
-    x: site.x - tx * chordHalf,
-    y: site.y - ty * chordHalf,
-  };
-  const end: Pt2 = {
-    x: site.x + tx * chordHalf,
-    y: site.y + ty * chordHalf,
-  };
-
-  const aStart = Math.atan2(start.y - icy, start.x - icx);
-  const aEnd = Math.atan2(end.y - icy, end.x - icx);
-  // Tip further into the plate (opposite outward).
-  const tipAngle = Math.atan2(-oy, -ox);
-  // Sweep start → tip → end (the long way into the plate).
-  let sweep = deltaAngle(aStart, aEnd);
-  const viaTip = deltaAngle(aStart, tipAngle);
-  // If the short sweep does not pass the tip, take the long way.
-  if (sweep * viaTip < 0 || Math.abs(viaTip) > Math.abs(sweep) + 1e-9) {
-    if (sweep > 0) {
-      sweep -= Math.PI * 2;
-    } else {
-      sweep += Math.PI * 2;
+  const waist = peanutWaistWidthMm(lobeRadius, centerSpacing);
+  const local = peanutOutlineLocal(lobeRadius, centerSpacing, waist, segments);
+  // Local +X is the long axis. The inner half (x ≥ 0) is the right lobe,
+  // walked CCW from the bottom waist to the top waist.
+  const eps = 0.02;
+  const n = local.length;
+  let startIndex = 0;
+  for (let i = 0; i < n; i += 1) {
+    const prev = local[(i + n - 1) % n]!;
+    const p = local[i]!;
+    if (prev.x < 0 && p.x >= 0) {
+      startIndex = i;
+      break;
     }
   }
-
-  const pts: Pt2[] = [start];
-  for (let i = 1; i < segments; i += 1) {
-    const t = aStart + (sweep * i) / segments;
-    pts.push({
-      x: icx + lobeRadius * Math.cos(t),
-      y: icy + lobeRadius * Math.sin(t),
-    });
+  const inner: Pt2[] = [];
+  for (let k = 0; k < n; k += 1) {
+    const p = local[(startIndex + k) % n]!;
+    if (p.x < -eps && inner.length > 0) {
+      break;
+    }
+    if (p.x >= -eps) {
+      inner.push(p);
+    }
   }
-  pts.push(end);
+  const h = waist / 2;
+  const start: Pt2 = { x: site.x - tx * h, y: site.y - ty * h };
+  const end: Pt2 = { x: site.x + tx * h, y: site.y + ty * h };
+  const world = inner.map((p) => {
+    const inward = p.x;
+    const along = p.y;
+    return {
+      x: site.x - ox * inward + tx * along,
+      y: site.y - oy * inward + ty * along,
+    };
+  });
+  const pts: Pt2[] = [start];
+  for (const p of world) {
+    const last = pts[pts.length - 1]!;
+    if (Math.hypot(p.x - last.x, p.y - last.y) < 0.02) {
+      continue;
+    }
+    pts.push(p);
+  }
+  const last = pts[pts.length - 1]!;
+  if (Math.hypot(end.x - last.x, end.y - last.y) >= 0.02) {
+    pts.push(end);
+  } else {
+    pts[pts.length - 1] = end;
+  }
   return pts;
 }
 
@@ -180,10 +373,7 @@ export function notchPerimeter(
   }
 
   const lobeR = peanutSlotLobeRadiusMm();
-  const half = PEANUT.centerSpacingMm / 2;
-  const chordHalf = Math.sqrt(Math.max(0, lobeR * lobeR - half * half));
-  // Slot must fit on the segment with a little margin past the chord.
-  const fitMargin = chordHalf + 0.35;
+  const fitMargin = peanutWaistWidthMm(lobeR) / 2 + 0.35;
 
   const result: Pt2[] = [];
   const used = new Set<PeanutSlotSite>();

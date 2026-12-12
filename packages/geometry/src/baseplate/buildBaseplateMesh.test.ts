@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import { createEmptyDocument } from "@gridfinity-studio/document";
-import { GRIDFINITY, buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
+import { GRIDFINITY, PEANUT, buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh, socketLevels, ultralightPocketRing } from "./buildBaseplateMesh.js";
 import {
   BaseplateMeshKernel,
@@ -11,21 +11,25 @@ import {
 } from "./kernel.js";
 
 describe("socketLevels", () => {
-  it("uses vertical walls to the bottom with no lower 45° taper", () => {
-    const levels = socketLevels(5, 0.5);
+  it("matches the Gridfinity plate profile bins seat into", () => {
+    const levels = socketLevels();
     expect(levels).toHaveLength(4);
 
-    expect(levels[0]).toMatchObject({ z: 0, insetMm: 2.65 });
-    expect(levels[1]).toMatchObject({ insetMm: 2.65 });
-    expect(levels[0]!.insetMm).toBe(levels[1]!.insetMm);
-    expect(levels[levels.length - 1]).toMatchObject({ z: 5, insetMm: 0.25 });
+    expect(levels[0]!.z).toBe(0);
+    expect(levels[0]!.insetMm).toBeCloseTo(2.85);
+    expect(levels[1]!.z).toBeCloseTo(0.7);
+    expect(levels[1]!.insetMm).toBeCloseTo(2.15);
+    expect(levels[2]!.z).toBeCloseTo(2.5);
+    expect(levels[2]!.insetMm).toBeCloseTo(2.15);
+    expect(levels[levels.length - 1]!.z).toBeCloseTo(4.65);
+    expect(levels[levels.length - 1]!.insetMm).toBe(0);
   });
 });
 
 describe("ultralightPocketRing", () => {
   it("keeps corners inset while opening mid-sides toward the cell edge", () => {
     const pitch = 42;
-    const cornerInset = 2.65;
+    const cornerInset = 2.15;
     const midInset = 0.4;
     const ring = ultralightPocketRing(21, 21, pitch, cornerInset, midInset, 0);
     expect(ring.length).toBeGreaterThan(24);
@@ -42,8 +46,8 @@ describe("ultralightPocketRing", () => {
     const pitch = 42;
     const cx = 21;
     const cy = 21;
-    const ring = ultralightPocketRing(cx, cy, pitch, 2.65, 0.4, 0);
-    const hc = pitch / 2 - 2.65;
+    const ring = ultralightPocketRing(cx, cy, pitch, 2.15, 0.4, 0);
+    const hc = pitch / 2 - 2.15;
 
     const north = ring
       .filter((p) => p.y > cy + hc - 0.01)
@@ -144,6 +148,72 @@ describe("buildBaseplateMesh", () => {
       }
     }
     expect(coversCenter).toBe(false);
+  });
+
+  it("opens the socket wide enough for a Gridfinity magnet base", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const pos = mesh.positions;
+    const idx = mesh.indices;
+    const tris: Array<[number, number, number, number, number, number, number, number, number]> = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      const ia = idx[i]! * 3;
+      const ib = idx[i + 1]! * 3;
+      const ic = idx[i + 2]! * 3;
+      tris.push([
+        pos[ia]!, pos[ia + 1]!, pos[ia + 2]!,
+        pos[ib]!, pos[ib + 1]!, pos[ib + 2]!,
+        pos[ic]!, pos[ic + 1]!, pos[ic + 2]!,
+      ]);
+    }
+    const openingAt = (z: number): number => {
+      let best = Infinity;
+      for (const t of tris) {
+        const e1x = t[3]! - t[0]!;
+        const e1y = t[4]! - t[1]!;
+        const e1z = t[5]! - t[2]!;
+        const e2x = t[6]! - t[0]!;
+        const e2y = t[7]! - t[1]!;
+        const e2z = t[8]! - t[2]!;
+        const nx = e1y * e2z - e1z * e2y;
+        if (Math.abs(nx) < 1e-12) {
+          continue;
+        }
+        const ny = e1z * e2x - e1x * e2z;
+        const nz = e1x * e2y - e1y * e2x;
+        const hit = (nx * (t[0]! - 21) + ny * (t[1]! - 21) + nz * (t[2]! - z)) / nx;
+        if (hit <= 0.05) {
+          continue;
+        }
+        const px = 21 + hit;
+        const py = 21;
+        const pz = z;
+        const v2x = px - t[0]!;
+        const v2y = py - t[1]!;
+        const v2z = pz - t[2]!;
+        const d00 = e1x * e1x + e1y * e1y + e1z * e1z;
+        const d01 = e1x * e2x + e1y * e2y + e1z * e2z;
+        const d11 = e2x * e2x + e2y * e2y + e2z * e2z;
+        const d20 = v2x * e1x + v2y * e1y + v2z * e1z;
+        const d21 = v2x * e2x + v2y * e2y + v2z * e2z;
+        const den = d00 * d11 - d01 * d01;
+        if (Math.abs(den) < 1e-18) {
+          continue;
+        }
+        const v = (d11 * d20 - d01 * d21) / den;
+        const w = (d00 * d21 - d01 * d20) / den;
+        if (v >= -1e-4 && w >= -1e-4 && v + w <= 1 + 1e-4) {
+          best = Math.min(best, hit);
+        }
+      }
+      return 2 * best;
+    };
+    // Male vertical is ~37.2 mm; female throat must be larger (~37.7 mm).
+    expect(openingAt(2.0)).toBeCloseTo(37.7, 1);
+    expect(openingAt(4.65)).toBeGreaterThan(41.4);
   });
 
   it("rounds the outer perimeter (no sharp corner vertices at 0,0)", () => {
@@ -651,6 +721,29 @@ describe("evaluateDocumentMeshes", () => {
     ).toBe(true);
   });
 
+  it("adds extra peanut keys to the export plan", () => {
+    const base = createEmptyDocument();
+    base.features.push(
+      buildBaseplateFeature({
+        unitsX: 3,
+        unitsY: 2,
+        interconnects: true,
+      }),
+    );
+    const extra = createEmptyDocument();
+    extra.features.push(
+      buildBaseplateFeature({
+        unitsX: 3,
+        unitsY: 2,
+        interconnects: true,
+        peanutExtraCount: 4,
+      }),
+    );
+    const without = evaluateDocumentMeshes(base).peanutKeyPlan?.count ?? 0;
+    const withExtra = evaluateDocumentMeshes(extra).peanutKeyPlan?.count ?? 0;
+    expect(withExtra).toBe(without + 4);
+  });
+
   it("adds peanut keys beside the plate for export", async () => {
     const doc = createEmptyDocument();
     doc.features.push(
@@ -687,6 +780,27 @@ describe("evaluateDocumentMeshes", () => {
     }
   });
 
+  it("breaks peanut export keys into rafts of 10", async () => {
+    const doc = createEmptyDocument();
+    doc.features.push(
+      buildBaseplateFeature({
+        unitsX: 3,
+        unitsY: 2,
+        interconnects: true,
+      }),
+    );
+    const preview = evaluateDocumentMeshes(doc);
+    const result = await new BaseplateMeshKernel().withExportParts({
+      ...preview,
+      peanutKeyPlan: {
+        featureId: preview.peanutKeyPlan!.featureId,
+        count: 23,
+      },
+    });
+    const peanuts = result.meshPreview.filter((m) => m.role === "peanut");
+    expect(peanuts).toHaveLength(3);
+  });
+
   it("notches the outer rim when interconnects are enabled", () => {
     const plain = buildBaseplateMesh({
       columns: 3,
@@ -700,6 +814,53 @@ describe("evaluateDocumentMeshes", () => {
       interconnects: true,
     });
     expect(withSlots.indices.length).toBeGreaterThan(plain.indices.length);
+  });
+
+  it("does not glue rectangular pads into T-junction sockets", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 3,
+      rows: 2,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      interconnects: true,
+    });
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const inner = 2.15 + PEANUT.rimPadMm;
+    let boxHits = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      if (Math.abs(x - pitch) < 0.06 && Math.abs(y - inner) < 0.06) {
+        boxHits += 1;
+      }
+    }
+    expect(boxHits).toBe(0);
+  });
+
+  it("thickens the rim behind a 1×1 mid-edge slot", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      interconnects: true,
+    });
+    const pitch = DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
+    const wall = GRIDFINITY.socketBigTaperMm;
+    let maxSouthWallY = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (
+        Math.abs(x - pitch / 2) < 3 &&
+        y > wall - 0.4 &&
+        y < wall + PEANUT.rimPadMm + 0.5 &&
+        z > 0.6 &&
+        z < 2.6
+      ) {
+        maxSouthWallY = Math.max(maxSouthWallY, y);
+      }
+    }
+    expect(maxSouthWallY).toBeGreaterThan(wall + PEANUT.rimPadMm * 0.5);
   });
 
   it("builds an ultralight plate with thinned mid-span walls", () => {

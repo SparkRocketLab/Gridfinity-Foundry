@@ -1,12 +1,16 @@
 import type { GridfinityProfile } from "@gridfinity-studio/document";
 import {
   GRIDFINITY,
+  PEANUT,
   baseplateOuterSizeMm,
   cellCenterMm,
   cornerPadHeightMm,
   magnetCentersInCell,
   normalizeSpacers,
+  peanutSlotHasInteriorBacking,
+  peanutSlotLobeRadiusMm,
   peanutSlotsForSegment,
+  type PeanutSlotSite,
 } from "@gridfinity-studio/gridfinity";
 import earcut from "earcut";
 import {
@@ -43,34 +47,29 @@ type ProfileLevel = {
 /**
  * Lite baseplate socket profile (Z up from plate bottom).
  *
- * Common quick-print style: no lower 45° taper.
- *   top opening → short vertical clearance → 45° upper taper
- *   → vertical wall all the way to the open bottom.
- *
- * Top openings leave bin-clearance webs between neighboring cells so the
- * top-face polygon holes never share edges (earcut breaks on touching holes).
+ * Matches printed Gridfinity plates bins actually seat in:
+ *   0.7 mm lower 45° → 1.8 mm vertical at 2.15 mm inset → 2.15 mm upper 45°
+ *   to a knife-edge top on the 42 mm grid. Open bottom.
+ * Do not add bin-clearance as a top web — that shrinks the throat until
+ * a 41.5 mm magnet-base cannot drop in.
  */
 export function socketLevels(
   topZ: number = GRIDFINITY.socketHeightMm,
-  clearanceMm: number = GRIDFINITY.binClearanceMm,
+  _clearanceMm: number = GRIDFINITY.binClearanceMm,
 ): ProfileLevel[] {
-  const { socketBigTaperMm } = GRIDFINITY;
-  const halfClear = clearanceMm / 2;
-  /** Inset from the 42 mm cell edge; also the half-gap between adjacent sockets. */
-  const insetTop = halfClear;
-  /** After the upper 45° taper (run = socketBigTaperMm). */
-  const insetWall = socketBigTaperMm + halfClear;
-
-  const zTop = topZ;
-  const zAfterClearance = topZ - halfClear;
-  const zAfterBigTaper = topZ - socketBigTaperMm;
-  const zBottom = 0;
+  const small = GRIDFINITY.socketSmallTaperMm;
+  const big = GRIDFINITY.socketBigTaperMm;
+  const insetTop = 0;
+  const insetWall = big;
+  const insetBottom = big + small;
+  const zAfterSmall = small;
+  const zAfterVertical = topZ - big;
 
   return [
-    { z: zBottom, insetMm: insetWall },
-    { z: zAfterBigTaper, insetMm: insetWall },
-    { z: zAfterClearance, insetMm: insetTop },
-    { z: zTop, insetMm: insetTop },
+    { z: 0, insetMm: insetBottom },
+    { z: zAfterSmall, insetMm: insetWall },
+    { z: zAfterVertical, insetMm: insetWall },
+    { z: topZ, insetMm: insetTop },
   ];
 }
 
@@ -223,58 +222,178 @@ export function ultralightPocketRing(
   return points;
 }
 
-function socketPocketRing(
+function densifyLongEdges(ring: Vec3[], sideSamples: number): Vec3[] {
+  if (sideSamples <= 0 || ring.length < 3) {
+    return ring;
+  }
+  const out: Vec3[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    out.push(a);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 2) {
+      continue;
+    }
+    for (let s = 1; s <= sideSamples; s += 1) {
+      const t = s / (sideSamples + 1);
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Extra inner-wall inset at a socket-ring vertex for mid-edge peanut slots.
+ * T-junctions already have the interior web and must not grow a box into
+ * the cell. Scale goes to 0 at the knife-edge so bins still seat.
+ */
+function peanutPadExtraInset(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number,
+  pitch: number,
+  inset: number,
+  sites: PeanutSlotSite[],
+): { dx: number; dy: number } {
+  const wall = GRIDFINITY.socketBigTaperMm;
+  const scale = wall <= 0 ? 0 : Math.min(1, inset / wall);
+  if (scale <= 0 || sites.length === 0) {
+    return { dx: 0, dy: 0 };
+  }
+  const half = pitch / 2;
+  const halfW = peanutSlotLobeRadiusMm() + PEANUT.lineWidthMm;
+  const blend = Math.max(PEANUT.rimPadMm, 1);
+  let dx = 0;
+  let dy = 0;
+  for (const site of sites) {
+    const ox = Math.cos(site.outwardAngleRad);
+    const oy = Math.sin(site.outwardAngleRad);
+    const siteOut = (site.x - cx) * ox + (site.y - cy) * oy;
+    if (Math.abs(siteOut - half) > 1) {
+      continue;
+    }
+    const vOut = (x - cx) * ox + (y - cy) * oy;
+    if (vOut < half - inset - 1.5) {
+      continue;
+    }
+    const tx = -oy;
+    const ty = ox;
+    const along = Math.abs((x - site.x) * tx + (y - site.y) * ty);
+    if (along >= halfW + blend) {
+      continue;
+    }
+    const alongScale =
+      along <= halfW
+        ? 1
+        : 0.5 * (1 + Math.cos((Math.PI * (along - halfW)) / blend));
+    const extra = PEANUT.rimPadMm * scale * alongScale;
+    dx -= extra * ox;
+    dy -= extra * oy;
+  }
+  return { dx, dy };
+}
+
+export function applyPeanutPadsToRing(
+  ring: Vec3[],
+  cx: number,
+  cy: number,
+  pitch: number,
+  inset: number,
+  sites: PeanutSlotSite[],
+): Vec3[] {
+  if (sites.length === 0) {
+    return ring;
+  }
+  return ring.map((p) => {
+    const { dx, dy } = peanutPadExtraInset(
+      p.x,
+      p.y,
+      cx,
+      cy,
+      pitch,
+      inset,
+      sites,
+    );
+    if (dx === 0 && dy === 0) {
+      return p;
+    }
+    return { x: p.x + dx, y: p.y + dy, z: p.z };
+  });
+}
+
+export function socketPocketRing(
   cx: number,
   cy: number,
   pitch: number,
   inset: number,
   z: number,
   ultralight: boolean,
+  padSites: PeanutSlotSite[] = [],
 ): Vec3[] {
-  if (!ultralight) {
-    return pocketRing(cx, cy, pitch, inset, z);
-  }
-  const midInset = Math.min(inset, GRIDFINITY.ultralightWallMm / 2);
-  return ultralightPocketRing(cx, cy, pitch, inset, midInset, z);
+  const raw = ultralight
+    ? ultralightPocketRing(
+        cx,
+        cy,
+        pitch,
+        inset,
+        Math.min(inset, GRIDFINITY.ultralightWallMm / 2),
+        z,
+      )
+    : densifyLongEdges(
+        pocketRing(cx, cy, pitch, inset, z),
+        padSites.length > 0 ? 12 : 0,
+      );
+  return applyPeanutPadsToRing(raw, cx, cy, pitch, inset, padSites);
 }
 
-/** Rings for ultralight: cutout continues through the upper 45°, then full top. */
+/** Rings for ultralight: follow every socket level, thinning mid-span walls. */
 function ultralightSocketRings(
   cx: number,
   cy: number,
   pitch: number,
   levels: ProfileLevel[],
+  padSites: PeanutSlotSite[] = [],
   taperSteps = 6,
 ): Vec3[][] {
-  const wall = levels[0]!;
-  const taperBottom = levels[1]!;
-  const taperTop = levels[2]!;
-  const top = levels[3]!;
   const targetMid = GRIDFINITY.ultralightWallMm / 2;
-  const rings: Vec3[][] = [
-    ultralightPocketRing(cx, cy, pitch, wall.insetMm, targetMid, wall.z),
-    ultralightPocketRing(
-      cx,
-      cy,
-      pitch,
-      wall.insetMm,
-      targetMid,
-      taperBottom.z,
-    ),
-  ];
-
-  for (let i = 1; i <= taperSteps; i += 1) {
-    const t = i / taperSteps;
-    const inset = wall.insetMm + (taperTop.insetMm - wall.insetMm) * t;
-    const z = taperBottom.z + (taperTop.z - taperBottom.z) * t;
-    const mid = Math.min(inset, targetMid);
-    rings.push(ultralightPocketRing(cx, cy, pitch, inset, mid, z));
+  const rings: Vec3[][] = [];
+  const first = levels[0];
+  if (!first) {
+    return rings;
   }
-
-  // Top face: full rim width (mid matches corner inset).
-  rings.push(
-    ultralightPocketRing(cx, cy, pitch, top.insetMm, top.insetMm, top.z),
-  );
+  const push = (inset: number, z: number, top = false) => {
+    const mid = top ? inset : Math.min(inset, targetMid);
+    rings.push(
+      applyPeanutPadsToRing(
+        ultralightPocketRing(cx, cy, pitch, inset, mid, z),
+        cx,
+        cy,
+        pitch,
+        inset,
+        padSites,
+      ),
+    );
+  };
+  push(first.insetMm, first.z);
+  for (let i = 0; i < levels.length - 1; i += 1) {
+    const a = levels[i]!;
+    const b = levels[i + 1]!;
+    const insetChanges = Math.abs(b.insetMm - a.insetMm) > 1e-6;
+    const steps = insetChanges ? taperSteps : 1;
+    const lastSegment = i === levels.length - 2;
+    for (let s = 1; s <= steps; s += 1) {
+      const t = s / steps;
+      const inset = a.insetMm + (b.insetMm - a.insetMm) * t;
+      const z = a.z + (b.z - a.z) * t;
+      push(inset, z, lastSegment && s === steps);
+    }
+  }
   return rings;
 }
 
@@ -535,6 +654,11 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
 
   addVerticalWalls(mb, perimeter, 0, topZ, true);
 
+  const padSites = slotSites.filter(
+    (site) =>
+      !peanutSlotHasInteriorBacking(site, columns, rows, profile, spacers),
+  );
+
   const levels = socketLevels(
     GRIDFINITY.socketHeightMm,
     GRIDFINITY.binClearanceMm,
@@ -552,9 +676,17 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
       const cx = cx0 + spacers.westMm;
       const cy = cy0 + spacers.southMm;
       const rings = ultralight
-        ? ultralightSocketRings(cx, cy, pitch, levels)
+        ? ultralightSocketRings(cx, cy, pitch, levels, padSites)
         : levels.map((level) =>
-            socketPocketRing(cx, cy, pitch, level.insetMm, level.z, false),
+            socketPocketRing(
+              cx,
+              cy,
+              pitch,
+              level.insetMm,
+              level.z,
+              false,
+              padSites,
+            ),
           );
 
       // Open through the pad layer under the socket (same throat as socket bottom).
@@ -566,6 +698,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
           levels[0]!.insetMm,
           0,
           ultralight,
+          padSites,
         );
         mb.addLoftClosed(throatAtBottom, rings[0]!, true);
         bottomHoles.push(throatAtBottom);
@@ -577,7 +710,21 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
         mb.addLoftClosed(rings[li]!, rings[li + 1]!, true);
       }
 
-      topHoles.push(rings[rings.length - 1]!);
+      const topRing = rings[rings.length - 1]!;
+      // Knife-edge tops touch neighboring cells; earcut needs a hairline gap.
+      topHoles.push(
+        levels[levels.length - 1]!.insetMm < 0.08
+          ? socketPocketRing(
+              cx,
+              cy,
+              pitch,
+              0.05,
+              topRing[0]!.z,
+              ultralight,
+              padSites,
+            )
+          : topRing,
+      );
 
       if (wantPads) {
         for (const offset of holeOffsets) {
