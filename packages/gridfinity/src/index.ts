@@ -32,6 +32,8 @@ export {
   socketTaperWidthMm,
   socketVerticalMm,
   spacersFromBias,
+  spacersFromSideBias,
+  endShareFromSpacers,
   stackingLipProfileLevelsMm,
   stackingLipTaperWidthMm,
   unitsFromDrawerMm,
@@ -75,12 +77,31 @@ export type {
 } from "./split.js";
 
 export {
+  BUILD_PLATE_CUSTOM_ID,
+  BUILD_PLATE_PRESETS,
+  matchBuildPlatePreset,
+} from "./printers.js";
+export type { BuildPlatePreset } from "./printers.js";
+
+export {
   PEANUT,
+  clampPeanutExtraCount,
   peanutCountForPlan,
   peanutHalfLengthMm,
+  peanutMaleCenterSpacingMm,
+  peanutMaleHalfLengthMm,
+  peanutMaleLobeRadiusMm,
+  peanutMaleWaistWidthMm,
   peanutSlotDepthMm,
   peanutSlotLobeRadiusMm,
   peanutSlotsForSegment,
+  peanutStripBatchSizes,
+  peanutStripPitchMm,
+  peanutStripSizeMm,
+  peanutWaistWidthMm,
+  peanutWaistFilletRadiusMm,
+  peanutRimPadBounds,
+  peanutSlotHasInteriorBacking,
 } from "./interconnect.js";
 export type { PeanutSlotSite, PlateEdge } from "./interconnect.js";
 

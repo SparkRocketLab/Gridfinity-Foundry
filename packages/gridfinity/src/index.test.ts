@@ -6,6 +6,20 @@ import {
   cellCenterMm,
   clampFloorThicknessMm,
   clampGridSizeMm,
+  BUILD_PLATE_CUSTOM_ID,
+  matchBuildPlatePreset,
+  clampPeanutExtraCount,
+  peanutStripBatchSizes,
+  peanutStripSizeMm,
+  peanutWaistWidthMm,
+  peanutMaleCenterSpacingMm,
+  peanutMaleLobeRadiusMm,
+  peanutMaleWaistWidthMm,
+  peanutSlotLobeRadiusMm,
+  peanutSlotsForSegment,
+  peanutRimPadBounds,
+  peanutSlotHasInteriorBacking,
+  PEANUT,
   clampUnitCount,
   clampWallThicknessMm,
   defaultBinLabelSide,
@@ -17,7 +31,10 @@ import {
   printedLabelPlateSizeMm,
   socketTaperWidthMm,
   socketVerticalMm,
+  DRAWER_EDGE_CLEARANCE_MM,
   spacersFromBias,
+  spacersFromSideBias,
+  endShareFromSpacers,
   unitsFromDrawerMm,
 } from "./index.js";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
@@ -50,12 +67,12 @@ describe("gridfinity math", () => {
     expect(baseplateOuterSizeMm(3, 2)).toEqual({
       widthMm: 126,
       depthMm: 84,
-      heightMm: 5,
+      heightMm: 4.65,
     });
   });
 
   it("matches Gridfinity socket profile derived lengths", () => {
-    expect(socketTaperWidthMm()).toBeCloseTo(3.2);
+    expect(socketTaperWidthMm()).toBeCloseTo(2.85);
     expect(socketVerticalMm()).toBeCloseTo(1.8);
   });
 
@@ -116,6 +133,66 @@ describe("gridfinity math", () => {
     expect(clampUnitCount(3.7)).toBe(4);
     expect(clampUnitCount(0)).toBe(1);
     expect(clampUnitCount(99)).toBe(50);
+    expect(clampPeanutExtraCount(-1)).toBe(0);
+    expect(clampPeanutExtraCount(3.7)).toBe(4);
+    expect(clampPeanutExtraCount(99)).toBe(99);
+    expect(clampPeanutExtraCount(200)).toBe(200);
+    expect(clampPeanutExtraCount(201)).toBe(200);
+  });
+
+  it("breaks peanut rafts into strips of 10", () => {
+    expect(peanutStripBatchSizes(0)).toEqual([]);
+    expect(peanutStripBatchSizes(10)).toEqual([10]);
+    expect(peanutStripBatchSizes(11)).toEqual([10, 1]);
+    expect(peanutStripBatchSizes(23)).toEqual([10, 10, 3]);
+  });
+
+  it("prints male peanuts at 98% of the V3 slot", () => {
+    const slotLobe = 2 * peanutSlotLobeRadiusMm();
+    const maleLobe = 2 * peanutMaleLobeRadiusMm();
+    const opening = peanutWaistWidthMm(peanutSlotLobeRadiusMm());
+    const tipIn =
+      PEANUT.centerSpacingMm / 2 + peanutSlotLobeRadiusMm();
+    expect(PEANUT.maleScale).toBeCloseTo(0.98, 5);
+    expect(PEANUT.lobeRadiusMm).toBeCloseTo(1.48, 5);
+    expect(PEANUT.centerSpacingMm).toBeCloseTo(3, 5);
+    expect(PEANUT.clearanceMm).toBeCloseTo(0.04, 5);
+    expect(peanutMaleLobeRadiusMm()).toBeCloseTo(1.48 * 0.98, 5);
+    expect(peanutMaleCenterSpacingMm()).toBeCloseTo(3 * 0.98, 5);
+    expect(peanutMaleWaistWidthMm()).toBeCloseTo(2 * 0.98, 5);
+    expect(opening).toBeCloseTo(2.08, 5);
+    expect(maleLobe).toBeCloseTo(2.96 * 0.98, 5);
+    expect(maleLobe).toBeLessThan(slotLobe);
+    expect(opening).toBeLessThan(maleLobe);
+    expect(tipIn).toBeCloseTo(3.02, 5);
+    const south = peanutSlotsForSegment(3, 2).find((s) => s.edge === "south");
+    expect(south).toBeDefined();
+    expect(peanutSlotHasInteriorBacking(south!, 3, 2)).toBe(true);
+    const mid = peanutSlotsForSegment(1, 1).find((s) => s.edge === "south");
+    expect(mid).toBeDefined();
+    expect(peanutSlotHasInteriorBacking(mid!, 1, 1)).toBe(false);
+    const pad = peanutRimPadBounds(mid!);
+    expect(pad.minY).toBeGreaterThan(mid!.y);
+    expect(pad.maxY - pad.minY).toBeCloseTo(PEANUT.rimPadMm);
+  });
+
+  it("sizes a snap sprue with mouse ears outside the peanut footprints", () => {
+    const one = peanutStripSizeMm(1);
+    const ten = peanutStripSizeMm(10);
+    expect(one.depthMm).toBe(
+      peanutMaleLobeRadiusMm() * 2 +
+        PEANUT.sprueNubLengthMm +
+        PEANUT.sprueEarMm,
+    );
+    expect(ten.depthMm).toBe(one.depthMm);
+    expect(ten.widthMm).toBeGreaterThan(one.widthMm * 2);
+    expect(ten.widthMm).toBeLessThan(120);
+  });
+
+  it("matches common printer beds including the H2S", () => {
+    expect(matchBuildPlatePreset(340, 320)).toBe("bambu-h2s");
+    expect(matchBuildPlatePreset(256, 256)).toBe("bambu-x1c");
+    expect(matchBuildPlatePreset(220, 220)).toBe(BUILD_PLATE_CUSTOM_ID);
   });
 
   it("fits whole grid units into a drawer with edge clearance", () => {
@@ -131,10 +208,48 @@ describe("gridfinity math", () => {
     });
   });
 
+  it("fills a 25.1875 in drawer exactly when edge clearance is zero", () => {
+    const drawerMm = 25.1875 * 25.4;
+    const fit = unitsFromDrawerMm(drawerMm, drawerMm, 42, 0);
+    expect(fit.unitsX).toBe(15);
+    expect(fit.unitsY).toBe(15);
+    expect(fit.usedWidthMm).toBe(630);
+    expect(fit.spacerBudgetWidthMm).toBeCloseTo(9.7625, 4);
+    expect(fit.spacerBudgetDepthMm).toBeCloseTo(9.7625, 4);
+    expect(fit.usedWidthMm + fit.spacerBudgetWidthMm).toBeCloseTo(drawerMm, 4);
+    expect(fit.usedDepthMm + fit.spacerBudgetDepthMm).toBeCloseTo(drawerMm, 4);
+  });
+
+  it("undersizes a 25.1875 in drawer by 1.5 mm on each side", () => {
+    const drawerMm = 25.1875 * 25.4;
+    const fit = unitsFromDrawerMm(drawerMm, drawerMm, 42);
+    expect(fit.unitsX).toBe(15);
+    expect(fit.unitsY).toBe(15);
+    expect(fit.spacerBudgetWidthMm).toBeCloseTo(6.7625, 4);
+    expect(fit.spacerBudgetDepthMm).toBeCloseTo(6.7625, 4);
+    expect(fit.usedWidthMm + fit.spacerBudgetWidthMm).toBeCloseTo(
+      drawerMm - 2 * DRAWER_EDGE_CLEARANCE_MM,
+      4,
+    );
+    expect(fit.usedDepthMm + fit.spacerBudgetDepthMm).toBeCloseTo(
+      drawerMm - 2 * DRAWER_EDGE_CLEARANCE_MM,
+      4,
+    );
+  });
+
   it("splits spacer budget by bias", () => {
     expect(spacersFromBias(10, 0)).toEqual({ startMm: 0, endMm: 10 });
     expect(spacersFromBias(10, 1)).toEqual({ startMm: 10, endMm: 0 });
     expect(spacersFromBias(10, 0.5)).toEqual({ startMm: 5, endMm: 5 });
+  });
+
+  it("splits leftover toward the end side for a left-to-right slider", () => {
+    expect(spacersFromSideBias(10, 0)).toEqual({ startMm: 10, endMm: 0 });
+    expect(spacersFromSideBias(10, 1)).toEqual({ startMm: 0, endMm: 10 });
+    expect(spacersFromSideBias(10, 0.5)).toEqual({ startMm: 5, endMm: 5 });
+    expect(spacersFromSideBias(10, 0.25)).toEqual({ startMm: 7.5, endMm: 2.5 });
+    expect(endShareFromSpacers(7.5, 2.5)).toBe(0.25);
+    expect(endShareFromSpacers(0, 0)).toBe(0.5);
   });
 
   it("expands outer size with edge spacers", () => {
@@ -148,7 +263,7 @@ describe("gridfinity math", () => {
     ).toEqual({
       widthMm: 132,
       depthMm: 88,
-      heightMm: 5,
+      heightMm: 4.65,
     });
   });
 
@@ -161,7 +276,7 @@ describe("gridfinity math", () => {
       widthMm: 42,
       depthMm: 42,
       heightMm:
-        5 +
+        4.65 +
         DEFAULT_GRIDFINITY_PROFILE.magnetDepthMm +
         0.6,
     });

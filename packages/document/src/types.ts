@@ -198,6 +198,8 @@ export type Feature =
        * separately printed peanut keys beside the plate.
        */
       interconnects: boolean;
+      /** Extra male peanut keys beyond one per receptacle. */
+      peanutExtraCount: number;
       /** When true, split the grid into segments that fit the build plate. */
       splitToBuildPlate: boolean;
       /** Build volume width (mm). Used when splitToBuildPlate is true. */

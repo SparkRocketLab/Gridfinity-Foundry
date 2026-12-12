@@ -6,6 +6,7 @@ import type {
   LipDesign,
 } from "@gridfinity-studio/document";
 import { INSERT_POCKET_OFFSET_DEFAULT_MM } from "./insertHeight.js";
+import { clampPeanutExtraCount } from "./interconnect.js";
 import { clampBuildPlateMm } from "./split.js";
 import {
   clampCompartmentCount,
@@ -277,6 +278,7 @@ export type BaseplateOptions = {
   screws?: boolean;
   ultralight?: boolean;
   interconnects?: boolean;
+  peanutExtraCount?: number;
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
@@ -300,6 +302,7 @@ export function buildBaseplateFeature(options: BaseplateOptions): Feature {
     screws: options.screws ?? false,
     ultralight: options.ultralight ?? false,
     interconnects: options.interconnects ?? false,
+    peanutExtraCount: clampPeanutExtraCount(options.peanutExtraCount ?? 0),
     splitToBuildPlate: options.splitToBuildPlate ?? false,
     buildPlateWidthMm: clampBuildPlateMm(
       options.buildPlateWidthMm ?? DEFAULT_BUILD_PLATE_MM,
@@ -336,6 +339,10 @@ export function normalizeBaseplateFeature(feature: Feature): Feature {
       "interconnects" in feature && typeof feature.interconnects === "boolean"
         ? feature.interconnects
         : false,
+    peanutExtraCount:
+      "peanutExtraCount" in feature && typeof feature.peanutExtraCount === "number"
+        ? feature.peanutExtraCount
+        : 0,
     splitToBuildPlate:
       "splitToBuildPlate" in feature &&
       typeof feature.splitToBuildPlate === "boolean"

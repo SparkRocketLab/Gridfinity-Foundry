@@ -121,6 +121,7 @@ export type ConfigureBaseplateOptions = {
   screws?: boolean;
   ultralight?: boolean;
   interconnects?: boolean;
+  peanutExtraCount?: number;
   splitToBuildPlate?: boolean;
   buildPlateWidthMm?: number;
   buildPlateDepthMm?: number;
@@ -145,6 +146,8 @@ function resolveBaseplateOptions(
     ultralight: options.ultralight ?? existingPlate?.ultralight ?? false,
     interconnects:
       options.interconnects ?? existingPlate?.interconnects ?? false,
+    peanutExtraCount:
+      options.peanutExtraCount ?? existingPlate?.peanutExtraCount ?? 0,
     splitToBuildPlate:
       options.splitToBuildPlate ?? existingPlate?.splitToBuildPlate ?? false,
     buildPlateWidthMm: clampBuildPlateMm(
