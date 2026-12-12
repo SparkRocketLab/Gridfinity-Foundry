@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-take-pending-crash-report"
+description = "Read and clear a panic report saved by the previous launch."
+commands.allow = ["take_pending_crash_report"]
+
+[[permission]]
+identifier = "allow-finish-close"
+description = "Destroy the window after the library has been saved."
+commands.allow = ["finish_close"]

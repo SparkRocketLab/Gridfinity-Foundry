@@ -1,16 +1,169 @@
+use std::fs;
+use std::panic;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{Emitter, Manager, WindowEvent};
+
+static CRASH_REPORT_PATH: OnceLock<PathBuf> = OnceLock::new();
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    .plugin(tauri_plugin_opener::init())
+    .invoke_handler(tauri::generate_handler![
+      take_pending_crash_report,
+      finish_close
+    ])
     .setup(|app| {
-      if cfg!(debug_assertions) {
-        app.handle().plugin(
-          tauri_plugin_log::Builder::default()
-            .level(log::LevelFilter::Info)
-            .build(),
-        )?;
+      install_app_menu(app)?;
+      let report_path = app
+        .path()
+        .app_log_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("last-panic.txt");
+      if let Some(parent) = report_path.parent() {
+        let _ = fs::create_dir_all(parent);
       }
+      let _ = CRASH_REPORT_PATH.set(report_path.clone());
+      app.handle().plugin(
+        tauri_plugin_log::Builder::default()
+          .level(log::LevelFilter::Info)
+          .build(),
+      )?;
+      install_panic_report(report_path);
       Ok(())
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
+}
+
+#[tauri::command]
+fn finish_close(window: tauri::WebviewWindow) {
+  let _ = window.destroy();
+}
+
+fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
+  let handle = app.handle();
+  let preferences = MenuItem::with_id(
+    handle,
+    "preferences",
+    "Preferences…",
+    true,
+    Some("CmdOrCtrl+,"),
+  )?;
+  let import_library = MenuItem::with_id(
+    handle,
+    "import-library",
+    "Import Library…",
+    true,
+    None::<&str>,
+  )?;
+  let export_library = MenuItem::with_id(
+    handle,
+    "export-library",
+    "Export Library…",
+    true,
+    None::<&str>,
+  )?;
+  let app_menu = Submenu::with_items(
+    handle,
+    "Gridfinity Foundry",
+    true,
+    &[
+      &PredefinedMenuItem::about(
+        handle,
+        Some("About Gridfinity Foundry"),
+        None::<AboutMetadata>,
+      )?,
+      &PredefinedMenuItem::separator(handle)?,
+      &preferences,
+      &PredefinedMenuItem::separator(handle)?,
+      &PredefinedMenuItem::quit(handle, None)?,
+    ],
+  )?;
+  let file_menu = Submenu::with_items(
+    handle,
+    "File",
+    true,
+    &[&import_library, &export_library],
+  )?;
+  let menu = Menu::with_items(handle, &[&app_menu, &file_menu])?;
+  app.set_menu(menu)?;
+  app.on_menu_event(|app_handle, event| {
+    let action = event.id().as_ref().to_string();
+    if let Some(window) = app_handle.get_webview_window("main") {
+      let _ = window.emit("menu-action", action);
+    }
+  });
+  if let Some(window) = app.get_webview_window("main") {
+    let closing = Arc::new(AtomicBool::new(false));
+    let emit_window = window.clone();
+    window.on_window_event(move |event| {
+      if let WindowEvent::CloseRequested { api, .. } = event {
+        if closing.swap(true, Ordering::SeqCst) {
+          return;
+        }
+        api.prevent_close();
+        let _ = emit_window.emit("flush-library", ());
+        let closer = emit_window.clone();
+        std::thread::spawn(move || {
+          std::thread::sleep(Duration::from_millis(1500));
+          let _ = closer.destroy();
+        });
+      }
+    });
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn take_pending_crash_report() -> Option<String> {
+  let path = CRASH_REPORT_PATH.get()?;
+  let text = fs::read_to_string(path).ok()?;
+  let _ = fs::remove_file(path);
+  let trimmed = text.trim();
+  if trimmed.is_empty() {
+    None
+  } else {
+    Some(trimmed.to_string())
+  }
+}
+
+fn install_panic_report(path: PathBuf) {
+  let previous = panic::take_hook();
+  panic::set_hook(Box::new(move |info| {
+    let location = info
+      .location()
+      .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+      .unwrap_or_else(|| "unknown location".to_string());
+    let message = if let Some(text) = info.payload().downcast_ref::<&str>() {
+      (*text).to_string()
+    } else if let Some(text) = info.payload().downcast_ref::<String>() {
+      text.clone()
+    } else {
+      "panic".to_string()
+    };
+    let _ = fs::write(&path, format_panic_report(&location, &message));
+    previous(info);
+  }));
+}
+
+pub(crate) fn format_panic_report(location: &str, message: &str) -> String {
+  format!("Rust panic at {location}\n{message}\n")
+}
+
+#[cfg(test)]
+mod tests {
+  use super::format_panic_report;
+
+  #[test]
+  fn panic_report_includes_location_and_message() {
+    let text = format_panic_report("lib.rs:10:1", "geometry exploded");
+    assert!(text.contains("lib.rs:10:1"));
+    assert!(text.contains("geometry exploded"));
+  }
 }

@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-finish-close"
+description = "Close the window after the library has been saved."
+commands.allow = ["finish_close"]
+
+[[permission]]
+identifier = "allow-take-pending-crash-report"
+description = "Read and clear the last panic report."
+commands.allow = ["take_pending_crash_report"]

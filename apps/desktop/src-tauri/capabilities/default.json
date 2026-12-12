@@ -6,6 +6,9 @@
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "opener:default",
+    "allow-take-pending-crash-report",
+    "allow-finish-close"
   ]
 }
