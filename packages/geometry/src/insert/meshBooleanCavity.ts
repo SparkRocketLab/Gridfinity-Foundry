@@ -214,7 +214,7 @@ function meshShapeFromStepHull(solid: Shape3D): MeshShape {
   }
   const target = Math.min(600, vertCount);
   const stride = Math.max(1, Math.ceil(vertCount / target));
-  const parts: Array<{ delete?: () => void }> = [];
+  const parts: Array<ReturnType<typeof api.Manifold.cube>> = [];
   try {
     for (let i = 0; i < vertCount; i += stride) {
       const base = i * 3;
