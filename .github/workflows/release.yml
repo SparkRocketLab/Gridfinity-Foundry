@@ -66,14 +66,12 @@ jobs:
           args: ${{ matrix.args }}
 
   flatpak:
-    permissions:
-      contents: write
     runs-on: ubuntu-22.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
     steps:
       - uses: actions/checkout@v7
-
-      - name: install Flatpak build tools
-        run: sudo apt-get update && sudo apt-get install -y xvfb flatpak flatpak-builder
 
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
@@ -81,6 +79,20 @@ jobs:
           manifest-path: flatpak/com.sparkrocketlab.GridfinityFoundry.yml
           cache-key: flatpak-0.1.0
           arch: x86_64
+          artifact-name: gridfinity-foundry-flatpak
+
+  upload-flatpak:
+    needs: flatpak
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gridfinity-foundry-flatpak
+          path: flatpak-bundle
 
       - name: upload Flatpak to the release
         env:
@@ -100,4 +112,4 @@ jobs:
             gh release create "$tag" --title "Gridfinity Foundry ${tag}" --notes "$notes" && break
             sleep 15
           done
-          gh release upload "$tag" gridfinity-foundry.flatpak --clobber
+          gh release upload "$tag" flatpak-bundle/gridfinity-foundry.flatpak --clobber

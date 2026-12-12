@@ -32,24 +32,24 @@ Run the installer. If SmartScreen says Windows protected your PC, choose **More 
 
 ### Linux
 
-The `.deb` is built for Ubuntu 22.04 and newer Debian-family systems. It depends on WebKitGTK 4.1. The file name contains a space. Install it from the folder where you downloaded it:
+The `.deb` is built for Ubuntu 22.04 and newer Debian-family systems. It depends on WebKitGTK 4.1. Release file names use a period where the product name has a space (`Gridfinity.Foundry_0.1.0_amd64.deb`). Install it from the folder where you downloaded it:
 
 ```bash
-sudo apt install "./Gridfinity Foundry_"*_amd64.deb
+sudo apt install ./Gridfinity.Foundry_*_amd64.deb
 ```
 
-The `.rpm` is for Fedora and other RPM systems. It depends on WebKitGTK 4.1. The file name contains a space:
+The `.rpm` is for Fedora and other RPM systems. It depends on WebKitGTK 4.1:
 
 ```bash
-sudo dnf install "./Gridfinity Foundry-"*-1.x86_64.rpm
+sudo dnf install ./Gridfinity.Foundry-*-1.x86_64.rpm
 ```
 
 The AppImage expects WebKitGTK on the machine. Install it, then run the image:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
-chmod +x "./Gridfinity Foundry_"*_amd64.AppImage
-"./Gridfinity Foundry_"*_amd64.AppImage
+chmod +x ./Gridfinity.Foundry_*_amd64.AppImage
+./Gridfinity.Foundry_*_amd64.AppImage
 ```
 
 The Flatpak bundle is `gridfinity-foundry.flatpak`. It uses the GNOME runtime from Flathub, and it can read your home folder and downloads:
