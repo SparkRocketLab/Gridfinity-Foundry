@@ -32,6 +32,7 @@ import {
   type PaperPresetId,
 } from "@gridfinity-studio/vision";
 import {
+  decodePhotoBlob,
   decodePhotoFile,
   isHeicFile,
   rasterizeForVision,
@@ -148,6 +149,46 @@ export function useInsertPhotoSession({
   useEffect(() => {
     return () => closePhotoSource(photoSourceRef.current);
   }, []);
+
+  const adoptStoredBlobs = async (incoming: Map<string, Blob>) => {
+    for (const [uri, blob] of incoming) {
+      blobs.current.set(uri, blob);
+      if (!blobUrls.current.has(uri)) {
+        blobUrls.current.set(uri, URL.createObjectURL(blob));
+      }
+    }
+    const photoAsset = session.Document.assets.find((asset) => asset.kind === "photo");
+    if (!photoAsset) {
+      return;
+    }
+    const blob = blobs.current.get(photoAsset.uri);
+    if (!blob) {
+      return;
+    }
+    try {
+      const decoded = await decodePhotoBlob(blob, photoAsset.mimeType);
+      const previous = blobUrls.current.get(photoAsset.uri);
+      if (previous && previous !== decoded.objectUrl) {
+        URL.revokeObjectURL(previous);
+      }
+      blobs.current.set(photoAsset.uri, decoded.blob);
+      blobUrls.current.set(photoAsset.uri, decoded.objectUrl);
+      replacePhotoSource(decoded.source);
+      setImageSize({ w: decoded.width, h: decoded.height });
+      const cal = session.Document.calibrations.find(
+        (item) => item.assetId === photoAsset.id,
+      );
+      setPaperImageCorners(
+        cal?.imageCorners && cal.imageCorners.length === 4
+          ? cal.imageCorners.map((point) => ({ x: point.x, y: point.y }))
+          : null,
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "Could not open the saved photo",
+      );
+    }
+  };
 
   const syncPaperCornersFromDoc = (next: StudioDocument) => {
     const photoAsset = next.assets.find((a) => a.kind === "photo");
@@ -825,6 +866,7 @@ export function useInsertPhotoSession({
     clearKnownLength,
     photo,
     photoUrl,
+    adoptStoredBlobs,
     calibration,
       blobs,
     blobUrls,

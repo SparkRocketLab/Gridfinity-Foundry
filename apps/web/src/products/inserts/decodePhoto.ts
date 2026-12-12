@@ -126,6 +126,21 @@ export function rasterizeForVision(
  * iPhone HEIC/HEIF (and the common .hiec misspelling) are converted to JPEG
  * in the browser — Chrome and Firefox cannot display HEIC natively.
  */
+export async function decodePhotoBlob(
+  blob: Blob,
+  mimeType = blob.type || "image/jpeg",
+): Promise<DecodedPhoto> {
+  const decoded = await decodeSource(blob);
+  return {
+    blob,
+    mimeType,
+    width: decoded.width,
+    height: decoded.height,
+    objectUrl: decoded.objectUrl,
+    source: decoded.source,
+  };
+}
+
 export async function decodePhotoFile(file: File): Promise<DecodedPhoto> {
   let blob: Blob = file;
   let mimeType = file.type || "image/jpeg";

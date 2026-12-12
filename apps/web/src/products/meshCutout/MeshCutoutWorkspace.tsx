@@ -13,6 +13,7 @@ import {
   createEntityId,
   findLayoutBoundsIssues,
   type MeshLayoutFace,
+  type StudioDocument,
   type Vec2,
 } from "@gridfinity-studio/document";
 import { insertExportFilename } from "@gridfinity-studio/exporters";
@@ -55,8 +56,16 @@ import {
   DEFAULT_INSERT_COLOR,
 } from "../inserts/colorInsertMeshes";
 import { issueToolIds } from "../inserts/insertIssues";
+import { useDesignSave } from "../../persist/useDesignSave";
+import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 
-function createInitialMeshSession(): DocumentSession {
+function createInitialMeshSession(
+  saved: StudioDocument | undefined,
+  plate: { widthMm: number; depthMm: number },
+): DocumentSession {
+  if (saved) {
+    return new DocumentSession(saved);
+  }
   const doc = createEmptyDocument({ title: "3D Cutout" });
   const { heightUnits } = insertHeightFromPocketing({
     pocketDepthMm: INSERT_POCKET_DEPTH_DEFAULT_MM,
@@ -71,8 +80,8 @@ function createInitialMeshSession(): DocumentSession {
     magnets: false,
     pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
     splitToBuildPlate: false,
-    buildPlateWidthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
-    buildPlateDepthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    buildPlateWidthMm: plate.widthMm,
+    buildPlateDepthMm: plate.depthMm,
   });
   return new DocumentSession({
     ...doc,
@@ -89,15 +98,47 @@ function createInitialMeshSession(): DocumentSession {
   });
 }
 
+function cadBlobs(
+  document: StudioDocument,
+  assetBytes: Record<string, ArrayBuffer>,
+): Map<string, Blob> {
+  const blobs = new Map<string, Blob>();
+  for (const asset of document.assets) {
+    const bytes = assetBytes[asset.uri] ?? assetBytes[asset.id];
+    if (!bytes) {
+      continue;
+    }
+    blobs.set(
+      asset.uri,
+      new Blob([bytes], { type: asset.mimeType || "application/octet-stream" }),
+    );
+  }
+  return blobs;
+}
+
 export function MeshCutoutWorkspace({
   lengthUnit,
   onChromeChange,
   active,
+  saved,
+  buildPlateMm,
+  onSaveError,
 }: ProductWorkspaceProps) {
-  const session = useMemo(() => createInitialMeshSession(), []);
+  const plate = buildPlateMm ?? {
+    widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+  };
+  const session = useMemo(
+    () => createInitialMeshSession(saved?.project.document, plate),
+    // This workspace remounts when a different design is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const measureKernel = useMemo(() => createStudioGeometryKernel(), []);
   const [doc, setDoc] = useState(session.Document);
-  const [mode, setMode] = useState<MeshCutoutMode>("upload");
+  const [mode, setMode] = useState<MeshCutoutMode>(
+    session.Document.tools.some((tool) => isMeshTool(tool)) ? "layout" : "upload",
+  );
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -319,6 +360,87 @@ export function MeshCutoutWorkspace({
   }, [commitPendingOrient]);
 
   useEffect(() => {
+    const incoming = saved?.blobs;
+    if (!incoming || incoming.size === 0) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const bytes: Record<string, ArrayBuffer> = {};
+      for (const [uri, blob] of incoming) {
+        const buffer = await blob.arrayBuffer();
+        bytes[uri] = buffer;
+        const asset = session.Document.assets.find((item) => item.uri === uri);
+        if (asset) {
+          bytes[asset.id] = buffer;
+        }
+      }
+      if (cancelled) {
+        return;
+      }
+      setAssetBytes(bytes);
+      const asset =
+        session.Document.assets.find(
+          (item) => item.kind === "stl" || item.kind === "step",
+        ) ?? null;
+      const buffer = asset ? bytes[asset.uri] : undefined;
+      if (!asset || !buffer) {
+        return;
+      }
+      if (asset.kind === "stl") {
+        setMeshVertices(sampleStlVertices(buffer));
+        setMeshPositions(stlTrianglePositions(buffer));
+        return;
+      }
+      if (!measureKernel.measureCad) {
+        return;
+      }
+      try {
+        const measured = await measureKernel.measureCad(buffer, "step");
+        if (cancelled) {
+          return;
+        }
+        const positions =
+          measured.trianglePositions && measured.trianglePositions.length >= 9
+            ? measured.trianglePositions
+            : null;
+        setMeshPositions(positions);
+        setMeshVertices(positions ? sampleTrianglePositions(positions) : null);
+      } catch (error) {
+        if (!cancelled) {
+          setError(
+            error instanceof Error ? error.message : "Could not open the saved model",
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Restore CAD bytes once for this mounted design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveDesign = useDesignSave({
+    initial: saved
+      ? { id: saved.project.id, title: saved.project.title }
+      : null,
+    buildProject: (id, title) => ({
+      id,
+      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
+      product: "meshCutout",
+      title,
+      updatedAt: new Date().toISOString(),
+      document: {
+        ...doc,
+        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
+      },
+    }),
+    getBlobs: () => cadBlobs(doc, assetBytes),
+    onError: onSaveError,
+  });
+
+  useEffect(() => {
     if (!active) {
       return;
     }
@@ -328,6 +450,13 @@ export function MeshCutoutWorkspace({
       canExport: pipeline.canExport,
       showExport: hasModel,
       showHistory: hasModel,
+      projectTitle: doc.meta.title,
+      onSaveDesign: async (title) => {
+        const stored = await saveDesign(title);
+        if (stored && stored.title !== session.Document.meta.title) {
+          setDoc(session.rename(stored.title));
+        }
+      },
       onUndo: () => setDoc(session.undo()),
       onRedo: () => setDoc(session.redo()),
       onExport: (format) => {
@@ -350,6 +479,7 @@ export function MeshCutoutWorkspace({
     });
   }, [
     active,
+    doc.meta.title,
     goMode,
     hasModel,
     mode,

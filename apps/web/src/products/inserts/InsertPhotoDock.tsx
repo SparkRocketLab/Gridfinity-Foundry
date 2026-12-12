@@ -39,7 +39,6 @@ export type InsertPhotoDockProps = {
   pendingPoints: { x: number; y: number }[];
   error: string | null;
   traceStatus: string | null;
-  saveNotice: string | null;
   onPaperChange: (paper: PaperPresetId) => void;
   onFocusPaperEdit: () => void;
   onFocusToolEdit: (toolId?: string) => void;
@@ -133,7 +132,6 @@ export function InsertPhotoDock({
   pendingPoints,
   error,
   traceStatus,
-  saveNotice,
   onPaperChange,
   onFocusPaperEdit,
   onFocusToolEdit,
@@ -332,7 +330,6 @@ export function InsertPhotoDock({
         ) : null}
         {error ? <p className="error">{error}</p> : null}
         {traceStatus ? <p className="hint">{traceStatus}</p> : null}
-        {saveNotice ? <p className="hint">{saveNotice}</p> : null}
         {action === "calibrate-paper" ? (
           <p className="hint">
             Click corner {pendingPoints.length + 1} of 4, starting bottom-left

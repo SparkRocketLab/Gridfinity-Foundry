@@ -10,6 +10,7 @@ import {
 import {
   createEmptyDocument,
   findLayoutBoundsIssues,
+  type StudioDocument,
   findLayoutOutlineIssues,
   findTraceOutlineIssues,
   toolInWorldSpace,
@@ -32,7 +33,8 @@ import {
   traceOffsetLevelFromMm,
   traceOffsetMm,
 } from "@gridfinity-studio/gridfinity";
-import { saveProject } from "../../persist/projectStore";
+import { useDesignSave } from "../../persist/useDesignSave";
+import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
@@ -58,8 +60,14 @@ import { useInsertLayoutSession } from "./useInsertLayoutSession";
 import { useInsertPhotoSession } from "./useInsertPhotoSession";
 import { traceVerticesLengthMm } from "./insertPhotoMath";
 
-function createInitialInsertSession(): DocumentSession {
-  const doc = createEmptyDocument({ title: "Insert" });
+function createInitialInsertSession(
+  saved: StudioDocument | undefined,
+  plate: { widthMm: number; depthMm: number },
+): DocumentSession {
+  if (saved) {
+    return new DocumentSession(saved);
+  }
+  const doc = createEmptyDocument({ title: "Cutout" });
   const { heightUnits } = insertHeightFromPocketing({
     pocketDepthMm: INSERT_POCKET_DEPTH_DEFAULT_MM,
     pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
@@ -73,8 +81,8 @@ function createInitialInsertSession(): DocumentSession {
     magnets: false,
     pocketOffsetMm: INSERT_POCKET_OFFSET_DEFAULT_MM,
     splitToBuildPlate: false,
-    buildPlateWidthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
-    buildPlateDepthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    buildPlateWidthMm: plate.widthMm,
+    buildPlateDepthMm: plate.depthMm,
   });
   return new DocumentSession({
     ...doc,
@@ -95,14 +103,27 @@ export function InsertWorkspace({
   lengthUnit,
   onChromeChange,
   active,
+  saved,
+  buildPlateMm,
+  onSaveError,
 }: ProductWorkspaceProps) {
-  const session = useMemo(() => createInitialInsertSession(), []);
+  const plate = buildPlateMm ?? {
+    widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+  };
+  const session = useMemo(
+    () => createInitialInsertSession(saved?.project.document, plate),
+    // This workspace remounts when a different design is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const [doc, setDoc] = useState(session.Document);
-  const [mode, setMode] = useState<InsertMode>("photo");
+  const [mode, setMode] = useState<InsertMode>(
+    session.Document.tools.length > 0 ? "layout" : "photo",
+  );
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const defaultDepth = INSERT_POCKET_DEPTH_DEFAULT_MM;
   const [error, setError] = useState<string | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
   const [insertColor, setInsertColor] = useState(DEFAULT_INSERT_COLOR);
 
@@ -278,23 +299,32 @@ export function InsertWorkspace({
   }, [photo.selectedVertices, photo.calibration, photoTools, photo.measuringLength]);
 
   useEffect(() => {
-    if (!active) {
+    if (!saved?.blobs.size) {
       return;
     }
-    const handle = window.setTimeout(() => {
-      void saveProject(
-        {
-          id: doc.id,
-          product: "inserts",
-          title: doc.meta.title,
-          updatedAt: doc.meta.updatedAt,
-          document: doc,
-        },
-        photo.blobs.current,
-      ).then(() => setSaveNotice("Saved"));
-    }, 800);
-    return () => window.clearTimeout(handle);
-  }, [doc, active, photo.blobs]);
+    void photo.adoptStoredBlobs(saved.blobs);
+    // Restore the photo once for this mounted design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveDesign = useDesignSave({
+    initial: saved
+      ? { id: saved.project.id, title: saved.project.title }
+      : null,
+    buildProject: (id, title) => ({
+      id,
+      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
+      product: "inserts",
+      title,
+      updatedAt: new Date().toISOString(),
+      document: {
+        ...doc,
+        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
+      },
+    }),
+    getBlobs: () => photo.blobs.current,
+    onError: onSaveError,
+  });
 
   const undo = () => {
     const next = session.undo();
@@ -389,6 +419,13 @@ export function InsertWorkspace({
         layoutIssues.length === 0,
       showExport: Boolean(photo.photoUrl) && mode === "preview",
       showHistory: Boolean(photo.photoUrl),
+      projectTitle: doc.meta.title,
+      onSaveDesign: async (title) => {
+        const stored = await saveDesign(title);
+        if (stored && stored.title !== session.Document.meta.title) {
+          setDoc(session.rename(stored.title));
+        }
+      },
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
@@ -409,6 +446,7 @@ export function InsertWorkspace({
     });
   }, [
     active,
+    doc.meta.title,
     doc.tools.length,
     pipeline.canExport,
     layoutIssues.length,
@@ -454,7 +492,6 @@ export function InsertWorkspace({
                 pendingPoints={photo.pendingPoints}
                 error={error}
                 traceStatus={photo.traceStatus}
-                saveNotice={saveNotice}
                 onPaperChange={photo.onPaperChange}
                 onFocusPaperEdit={photo.focusPaperEdit}
                 onFocusToolEdit={photo.focusToolEdit}

@@ -37,7 +37,10 @@ import { LABEL_PLATE_TEXT_MIN_MM } from "@gridfinity-studio/geometry";
 import { LengthField } from "../../studio/DraftNumericField";
 import { FieldToggle } from "../../studio/DockControls";
 import { triggerBrowserDownload } from "../../studio/ExportDialog";
+import { LucideIcon } from "../../studio/LucideIcon";
 import type { ProductWorkspaceProps } from "../../studio/types";
+import { useDesignSave } from "../../persist/useDesignSave";
+import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import { ItemIconPicker } from "./ItemIconPicker";
 import { LabelPreview } from "./LabelPreview";
 import { ResistorFields } from "./ResistorFields";
@@ -136,24 +139,21 @@ function downloadBlob(blob: Blob, filename: string, mimeType = "image/png"): voi
   });
 }
 
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path
-        fill="currentColor"
-        d="M6.5 1.5h3a.5.5 0 0 1 .5.5v1H14v1h-1.08l-.72 9.14A1.5 1.5 0 0 1 10.71 15H5.29a1.5 1.5 0 0 1-1.49-1.36L3.08 4H2V3h4V2a.5.5 0 0 1 .5-.5ZM5 3h6V2.5H5V3Zm-.9 1 .7 8.9a.5.5 0 0 0 .5.45h5.4a.5.5 0 0 0 .5-.45L11.9 4H4.1ZM7 6h1v6H7V6Zm2 0h1v6H9V6Z"
-      />
-    </svg>
-  );
-}
 
 export function LabelsWorkspace({
   lengthUnit,
   onChromeChange,
   active,
+  saved,
+  onSaveError,
 }: ProductWorkspaceProps) {
-  const [draft, setDraft] = useState<LabelDraft>(() => emptyFastener());
-  const [batch, setBatch] = useState<LabelDraft[]>([]);
+  const [title, setTitle] = useState(saved?.project.title ?? "Labels");
+  const [draft, setDraft] = useState<LabelDraft>(
+    () => saved?.project.labels?.draft ?? emptyFastener(),
+  );
+  const [batch, setBatch] = useState<LabelDraft[]>(
+    () => saved?.project.labels?.batch ?? [],
+  );
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const editingExisting = Boolean(focusedId);
   const [forceCustomWidth, setForceCustomWidth] = useState(false);
@@ -295,6 +295,21 @@ export function LabelsWorkspace({
     downloadBlob(blob, filename);
   };
 
+  const saveDesign = useDesignSave({
+    initial: saved
+      ? { id: saved.project.id, title: saved.project.title }
+      : null,
+    buildProject: (id, nextTitle) => ({
+      id,
+      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
+      product: "labels",
+      title: nextTitle,
+      updatedAt: new Date().toISOString(),
+      labels: { draft, batch },
+    }),
+    onError: onSaveError,
+  });
+
   useEffect(() => {
     if (!active) {
       return;
@@ -303,6 +318,13 @@ export function LabelsWorkspace({
     onChromeChange({
       canUndo: past.length > 0,
       canRedo: future.length > 0,
+      projectTitle: title,
+      onSaveDesign: async (next) => {
+        const stored = await saveDesign(next);
+        if (stored) {
+          setTitle(stored.title);
+        }
+      },
       canExport,
       showUnits: false,
       exportFormats: [exportMedia === "plate" ? "stl" : "png"],
@@ -354,6 +376,8 @@ export function LabelsWorkspace({
     onChromeChange,
     past.length,
     ready,
+    saveDesign,
+    title,
   ]);
 
   const settings = draft.settings;
@@ -967,7 +991,7 @@ export function LabelsWorkspace({
                       aria-label={`Delete ${row?.title ?? "label"}`}
                       onClick={() => removeBatchItem(entry.id)}
                     >
-                      <TrashIcon />
+                      <LucideIcon name="trash" />
                     </button>
                   </div>
                 );

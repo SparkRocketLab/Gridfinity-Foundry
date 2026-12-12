@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
   DEFAULT_BIN_WALL_THICKNESS_MM,
+  DEFAULT_INSERT_BUILD_PLATE_MM,
   GRIDFINITY,
   buildBinShellFeature,
   clampCompartmentCount,
@@ -46,6 +47,8 @@ import {
 } from "../../studio/GeometryPipelineStatus";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
 import type { ProductWorkspaceProps } from "../../studio/types";
+import { useDesignSave } from "../../persist/useDesignSave";
+import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import {
   interiorWallLimitMessage,
   wallLimitMessage,
@@ -54,7 +57,13 @@ import {
 const DEFAULT_BIN_ID = "bin-1";
 const DEFAULT_CUSTOM_LABEL_MM = 40;
 
-function createInitialSession(): DocumentSession {
+function createInitialSession(
+  saved: StudioDocument | undefined,
+  plate: { widthMm: number; depthMm: number },
+): DocumentSession {
+  if (saved) {
+    return new DocumentSession(saved);
+  }
   const doc = createEmptyDocument({ title: "Bin" });
   return new DocumentSession({
     ...doc,
@@ -75,6 +84,8 @@ function createInitialSession(): DocumentSession {
         labelSlot: false,
         labelStyle: "tape12",
         labelLengthMm: 0,
+        buildPlateWidthMm: plate.widthMm,
+        buildPlateDepthMm: plate.depthMm,
       }),
     ],
   });
@@ -84,8 +95,20 @@ export function BinWorkspace({
   lengthUnit,
   onChromeChange,
   active,
+  saved,
+  buildPlateMm,
+  onSaveError,
 }: ProductWorkspaceProps) {
-  const session = useMemo(() => createInitialSession(), []);
+  const plate = buildPlateMm ?? {
+    widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+    depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
+  };
+  const session = useMemo(
+    () => createInitialSession(saved?.project.document, plate),
+    // This workspace remounts when a different design is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const [doc, setDoc] = useState(session.Document);
   const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -183,6 +206,24 @@ export function BinWorkspace({
     setValidationError(null);
   };
 
+  const saveDesign = useDesignSave({
+    initial: saved
+      ? { id: saved.project.id, title: saved.project.title }
+      : null,
+    buildProject: (id, title) => ({
+      id,
+      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
+      product: "box",
+      title,
+      updatedAt: new Date().toISOString(),
+      document: {
+        ...doc,
+        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
+      },
+    }),
+    onError: onSaveError,
+  });
+
   useEffect(() => {
     if (!active) {
       return;
@@ -191,6 +232,13 @@ export function BinWorkspace({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
       canExport: pipeline.canExport && Boolean(bin),
+      projectTitle: doc.meta.title,
+      onSaveDesign: async (title) => {
+        const stored = await saveDesign(title);
+        if (stored && stored.title !== session.Document.meta.title) {
+          setDoc(session.rename(stored.title));
+        }
+      },
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
