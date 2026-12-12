@@ -129,8 +129,8 @@ export function writeStep(mesh: MeshPreview, partName = "part"): Uint8Array {
   const body = [
     "ISO-10303-21;",
     "HEADER;",
-    "FILE_DESCRIPTION(('Gridfinity Studio'),'2;1');",
-    `FILE_NAME('${name}.step','${isoTimestamp()}',('Gridfinity Studio'),('Gridfinity Studio'),'Gridfinity Studio','Gridfinity Studio','');`,
+    "FILE_DESCRIPTION(('Gridfinity Foundry'),'2;1');",
+    `FILE_NAME('${name}.step','${isoTimestamp()}',('Gridfinity Foundry'),('Gridfinity Foundry'),'Gridfinity Foundry','Gridfinity Foundry','');`,
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
     "ENDSEC;",
     "DATA;",

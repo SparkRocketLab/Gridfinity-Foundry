@@ -1,4 +1,4 @@
-# Gridfinity Studio
+# Gridfinity Foundry
 
 AI-assisted parametric CAD for Gridfinity design and tool organization.
 

@@ -1,6 +1,6 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Gridfinity Studio",
+  "productName": "Gridfinity Foundry",
   "version": "0.1.0",
   "identifier": "studio.gridfinity.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Gridfinity Studio",
+        "title": "Gridfinity Foundry",
         "width": 1440,
         "height": 900,
         "minWidth": 960,

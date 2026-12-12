@@ -1,6 +1,6 @@
 {
-  "name": "Gridfinity Studio",
-  "short_name": "GF Studio",
+  "name": "Gridfinity Foundry",
+  "short_name": "GF Foundry",
   "description": "AI-assisted parametric Gridfinity design studio",
   "start_url": "/",
   "display": "standalone",

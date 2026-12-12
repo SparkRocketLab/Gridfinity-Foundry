@@ -2,7 +2,7 @@
   "name": "gridfinity-studio",
   "private": true,
   "version": "0.1.0",
-  "description": "AI-assisted parametric Gridfinity design studio",
+  "description": "Gridfinity Foundry — AI-assisted parametric Gridfinity design",
   "workspaces": [
     "apps/*",
     "packages/*"

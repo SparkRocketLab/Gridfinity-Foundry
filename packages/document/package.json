@@ -1,7 +1,7 @@
 {
   "name": "@gridfinity-studio/document",
   "version": "0.1.0",
-  "description": "Versioned Gridfinity Studio document model",
+  "description": "Versioned Gridfinity Foundry document model",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

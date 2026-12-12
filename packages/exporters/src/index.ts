@@ -69,7 +69,7 @@ function writeBinaryStl(meshes: MeshPreview[]): Uint8Array {
 
   const buffer = new ArrayBuffer(84 + triCount * 50);
   const view = new DataView(buffer);
-  const header = "Gridfinity Studio";
+  const header = "Gridfinity Foundry";
   for (let i = 0; i < 80; i += 1) {
     view.setUint8(i, i < header.length ? header.charCodeAt(i) : 0);
   }
