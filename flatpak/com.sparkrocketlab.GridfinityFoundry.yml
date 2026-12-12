@@ -16,8 +16,12 @@ finish-args:
   - --filesystem=xdg-download
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+  build-args:
+    - --share=network
   env:
     CARGO_HOME: /run/build/gridfinity-foundry/cargo
+    HOME: /run/build/gridfinity-foundry/home
+    NPM_CONFIG_CACHE: /run/build/gridfinity-foundry/npm-cache
 modules:
   - name: gridfinity-foundry
     buildsystem: simple
@@ -25,7 +29,8 @@ modules:
       - type: dir
         path: ..
     build-commands:
-      - npm ci
+      - mkdir -p "$HOME" "$NPM_CONFIG_CACHE" "$CARGO_HOME"
+      - npm ci --no-audit --no-fund --foreground-scripts --loglevel info
       - npm run build
       - cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       - install -Dm755 apps/desktop/src-tauri/target/release/gridfinity-studio -t /app/bin/
