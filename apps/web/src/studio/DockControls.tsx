@@ -1,5 +1,10 @@
 import type { LipDesign } from "@gridfinity-studio/document";
 import { LIP_DESIGNS } from "@gridfinity-studio/document";
+import {
+  BUILD_PLATE_CUSTOM_ID,
+  BUILD_PLATE_PRESETS,
+  matchBuildPlatePreset,
+} from "@gridfinity-studio/gridfinity";
 import { LengthField } from "./DraftNumericField";
 import type { LengthUnit } from "../units";
 
@@ -89,6 +94,30 @@ export function SplitBuildPlateFields({
       />
       {enabled ? (
         <>
+          <label className="field">
+            <span>Printer</span>
+            <span className="field-shell">
+              <select
+                value={matchBuildPlatePreset(widthMm, depthMm)}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const preset = BUILD_PLATE_PRESETS.find(
+                    (item) => item.id === id,
+                  );
+                  if (preset) {
+                    onSizeChange(preset.widthMm, preset.depthMm);
+                  }
+                }}
+              >
+                {BUILD_PLATE_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+                <option value={BUILD_PLATE_CUSTOM_ID}>Custom</option>
+              </select>
+            </span>
+          </label>
           <label className="field">
             <span>Width</span>
             <LengthField

@@ -13,10 +13,12 @@ import {
 import {
   DEFAULT_BUILD_PLATE_MM,
   DRAWER_EDGE_CLEARANCE_MM,
+  PEANUT,
   baseplateOuterSizeMm,
   buildBaseplateFeature,
   clampGridSizeMm,
-  spacersFromBias,
+  spacersFromSideBias,
+  endShareFromSpacers,
   splitBaseplatePlan,
   unitsFromDrawerMm,
 } from "@gridfinity-studio/gridfinity";
@@ -28,6 +30,7 @@ import {
   formatLengthProduct,
 } from "../../units";
 import { LengthField, NumericField } from "../../studio/DraftNumericField";
+import { SplitBuildPlateFields } from "../../studio/DockControls";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import {
   GeometryPipelineStatus,
@@ -38,6 +41,53 @@ import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
 import type { ProductWorkspaceProps } from "../../studio/types";
 
 type PlateStyle = "ultralightweight" | "lightweight" | "magnets" | "screws";
+type DrawerFitMode = "undersize" | "exact";
+
+function SpacerBiasSlider({
+  startLabel,
+  endLabel,
+  endShare,
+  startMm,
+  endMm,
+  lengthUnit,
+  onChange,
+}: {
+  startLabel: string;
+  endLabel: string;
+  endShare: number;
+  startMm: number;
+  endMm: number;
+  lengthUnit: ProductWorkspaceProps["lengthUnit"];
+  onChange: (endShare: number) => void;
+}) {
+  const endPct = Math.round(endShare * 100);
+  const startPct = 100 - endPct;
+  return (
+    <label className="field bias-field">
+      <span className="bias-field-head">
+        <span>{startLabel}</span>
+        <span>
+          {startPct}% / {endPct}%
+        </span>
+        <span>{endLabel}</span>
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={endPct}
+        aria-label={`${startLabel} to ${endLabel} spacer split`}
+        onChange={(event) => onChange(Number(event.target.value) / 100)}
+      />
+      <span className="field-note">
+        {formatLength(startMm, lengthUnit)} {startLabel.toLowerCase()}
+        {" / "}
+        {formatLength(endMm, lengthUnit)} {endLabel.toLowerCase()}
+      </span>
+    </label>
+  );
+}
 
 function plateStyleFromFlags(
   magnets: boolean,
@@ -95,10 +145,13 @@ export function BaseplateWorkspace({
   const [doc, setDoc] = useState(session.Document);
   const [customGridSize, setCustomGridSize] = useState(false);
   const [sizeByDrawer, setSizeByDrawer] = useState(false);
+  const [drawerFitMode, setDrawerFitMode] = useState<DrawerFitMode>("undersize");
   const [drawerWidth, setDrawerWidth] = useState(126);
   const [drawerDepth, setDrawerDepth] = useState(84);
   const [widthSpacers, setWidthSpacers] = useState(false);
   const [depthSpacers, setDepthSpacers] = useState(false);
+  const [widthBias, setWidthBias] = useState(0.5);
+  const [depthBias, setDepthBias] = useState(0.5);
   const [plateColor, setPlateColor] = useState(DEFAULT_BASEPLATE_COLOR);
 
   const plate = doc.features.find((feature) => feature.kind === "baseplate");
@@ -133,14 +186,18 @@ export function BaseplateWorkspace({
     [pipeline.evaluation?.meshPreview, plateColor],
   );
 
+  const drawerClearanceMm =
+    drawerFitMode === "exact" ? 0 : DRAWER_EDGE_CLEARANCE_MM;
+
   const drawerFit = useMemo(
     () =>
       unitsFromDrawerMm(
         drawerWidth,
         drawerDepth,
         clampGridSizeMm(doc.gridfinity.gridSizeMm),
+        drawerClearanceMm,
       ),
-    [drawerWidth, drawerDepth, doc.gridfinity.gridSizeMm],
+    [drawerWidth, drawerDepth, doc.gridfinity.gridSizeMm, drawerClearanceMm],
   );
 
   const edgeSpacers = useMemo(() => {
@@ -148,10 +205,10 @@ export function BaseplateWorkspace({
       return { westMm: 0, eastMm: 0, southMm: 0, northMm: 0 };
     }
     const x = widthSpacers
-      ? spacersFromBias(drawerFit.spacerBudgetWidthMm, 0.5)
+      ? spacersFromSideBias(drawerFit.spacerBudgetWidthMm, widthBias)
       : { startMm: 0, endMm: 0 };
     const y = depthSpacers
-      ? spacersFromBias(drawerFit.spacerBudgetDepthMm, 0.5)
+      ? spacersFromSideBias(drawerFit.spacerBudgetDepthMm, depthBias)
       : { startMm: 0, endMm: 0 };
     return {
       westMm: x.startMm,
@@ -163,6 +220,8 @@ export function BaseplateWorkspace({
     sizeByDrawer,
     widthSpacers,
     depthSpacers,
+    widthBias,
+    depthBias,
     drawerFit.spacerBudgetWidthMm,
     drawerFit.spacerBudgetDepthMm,
   ]);
@@ -176,6 +235,12 @@ export function BaseplateWorkspace({
           buildPlateDepthMm: plate.buildPlateDepthMm,
           splitToBuildPlate: plate.splitToBuildPlate,
           profile: doc.gridfinity,
+          spacers: {
+            westMm: plate.spacerWestMm,
+            eastMm: plate.spacerEastMm,
+            southMm: plate.spacerSouthMm,
+            northMm: plate.spacerNorthMm,
+          },
         })
       : null;
 
@@ -263,8 +328,12 @@ export function BaseplateWorkspace({
     }
     setDrawerWidth(base.unitsX * next.gridfinity.gridSizeMm);
     setDrawerDepth(base.unitsY * next.gridfinity.gridSizeMm);
-    setWidthSpacers(base.spacerWestMm + base.spacerEastMm > 0);
-    setDepthSpacers(base.spacerSouthMm + base.spacerNorthMm > 0);
+    const widthTotal = base.spacerWestMm + base.spacerEastMm;
+    const depthTotal = base.spacerSouthMm + base.spacerNorthMm;
+    setWidthSpacers(widthTotal > 0);
+    setDepthSpacers(depthTotal > 0);
+    setWidthBias(endShareFromSpacers(base.spacerWestMm, base.spacerEastMm));
+    setDepthBias(endShareFromSpacers(base.spacerSouthMm, base.spacerNorthMm));
   };
 
   const undo = () => applyDoc(session.undo());
@@ -374,6 +443,29 @@ export function BaseplateWorkspace({
                     onCommitMm={setDrawerDepth}
                   />
                 </label>
+                <span className="field-label">Fit</span>
+                <div className="mode-switch" role="radiogroup" aria-label="Fit">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={drawerFitMode === "undersize"}
+                    className={
+                      drawerFitMode === "undersize" ? "active" : undefined
+                    }
+                    onClick={() => setDrawerFitMode("undersize")}
+                  >
+                    Undersize
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={drawerFitMode === "exact"}
+                    className={drawerFitMode === "exact" ? "active" : undefined}
+                    onClick={() => setDrawerFitMode("exact")}
+                  >
+                    Exact
+                  </button>
+                </div>
                 <label
                   className={`field toggle${drawerFit.spacerBudgetWidthMm <= 0 ? " is-disabled" : ""}`}
                 >
@@ -390,6 +482,17 @@ export function BaseplateWorkspace({
                   </span>
                   <span>Width spacers</span>
                 </label>
+                {widthSpacers && drawerFit.spacerBudgetWidthMm > 0 ? (
+                  <SpacerBiasSlider
+                    startLabel="Left"
+                    endLabel="Right"
+                    endShare={widthBias}
+                    startMm={edgeSpacers.westMm}
+                    endMm={edgeSpacers.eastMm}
+                    lengthUnit={lengthUnit}
+                    onChange={setWidthBias}
+                  />
+                ) : null}
                 <label
                   className={`field toggle${drawerFit.spacerBudgetDepthMm <= 0 ? " is-disabled" : ""}`}
                 >
@@ -406,6 +509,17 @@ export function BaseplateWorkspace({
                   </span>
                   <span>Depth spacers</span>
                 </label>
+                {depthSpacers && drawerFit.spacerBudgetDepthMm > 0 ? (
+                  <SpacerBiasSlider
+                    startLabel="Front"
+                    endLabel="Back"
+                    endShare={depthBias}
+                    startMm={edgeSpacers.southMm}
+                    endMm={edgeSpacers.northMm}
+                    lengthUnit={lengthUnit}
+                    onChange={setDepthBias}
+                  />
+                ) : null}
               </>
             ) : null}
             <label className="field">
@@ -438,55 +552,29 @@ export function BaseplateWorkspace({
 
           <section>
             <h2>Advanced Options</h2>
-            <label className="field toggle">
-              <span className="toggle-control">
-                <input
-                  type="checkbox"
-                  checked={Boolean(plate && plate.splitToBuildPlate)}
-                  onChange={(e) =>
-                    patchPlate({ splitToBuildPlate: e.target.checked })
-                  }
-                />
-                <span className="toggle-track" aria-hidden="true" />
-              </span>
-              <span>Split to build plate</span>
-            </label>
-            {plate && plate.splitToBuildPlate ? (
-              <>
-                <label className="field">
-                  <span>Width</span>
-                  <LengthField
-                    valueMm={plate.buildPlateWidthMm}
-                    minMm={40}
-                    maxMm={600}
-                    stepMm={1}
-                    unit={lengthUnit}
-                    onCommitMm={(mm) =>
-                      patchPlate(
-                        { buildPlateWidthMm: mm },
-                        { coalesce: true },
-                      )
-                    }
-                  />
-                </label>
-                <label className="field">
-                  <span>Depth</span>
-                  <LengthField
-                    valueMm={plate.buildPlateDepthMm}
-                    minMm={40}
-                    maxMm={600}
-                    stepMm={1}
-                    unit={lengthUnit}
-                    onCommitMm={(mm) =>
-                      patchPlate(
-                        { buildPlateDepthMm: mm },
-                        { coalesce: true },
-                      )
-                    }
-                  />
-                </label>
-              </>
-            ) : null}
+            <SplitBuildPlateFields
+              enabled={Boolean(plate && plate.splitToBuildPlate)}
+              widthMm={
+                plate && plate.kind === "baseplate"
+                  ? plate.buildPlateWidthMm
+                  : DEFAULT_BUILD_PLATE_MM
+              }
+              depthMm={
+                plate && plate.kind === "baseplate"
+                  ? plate.buildPlateDepthMm
+                  : DEFAULT_BUILD_PLATE_MM
+              }
+              lengthUnit={lengthUnit}
+              onEnabledChange={(checked) =>
+                patchPlate({ splitToBuildPlate: checked })
+              }
+              onSizeChange={(widthMm, depthMm) =>
+                patchPlate(
+                  { buildPlateWidthMm: widthMm, buildPlateDepthMm: depthMm },
+                  { coalesce: true },
+                )
+              }
+            />
             <label className="field toggle">
               <span className="toggle-control">
                 <input
@@ -500,6 +588,20 @@ export function BaseplateWorkspace({
               </span>
               <span>Interconnects</span>
             </label>
+            {plate?.interconnects === true ? (
+              <label className="field">
+                <span>Extra peanuts</span>
+                <NumericField
+                  min={0}
+                  max={PEANUT.extraMaxCount}
+                  step={1}
+                  value={plate.peanutExtraCount}
+                  onCommit={(value) =>
+                    patchPlate({ peanutExtraCount: value }, { coalesce: true })
+                  }
+                />
+              </label>
+            ) : null}
             <label className="field toggle">
               <span className="toggle-control">
                 <input
@@ -545,16 +647,23 @@ export function BaseplateWorkspace({
                   [outer.widthMm, outer.depthMm, outer.heightMm],
                   lengthUnit,
                 )}
+                {sizeByDrawer
+                  ? ` in a ${formatLengthProduct(
+                      [drawerWidth, drawerDepth],
+                      lengthUnit,
+                    )} drawer`
+                  : ""}
               </p>
             ) : (
               <p>No baseplate yet</p>
             )}
             {sizeByDrawer ? (
               <p>
-                {formatLength(DRAWER_EDGE_CLEARANCE_MM, lengthUnit)} clearance
-                each side
+                {drawerFitMode === "exact"
+                  ? "Spacers fill the drawer"
+                  : `${formatLength(DRAWER_EDGE_CLEARANCE_MM, lengthUnit)} clearance each side`}
                 {widthSpacers || depthSpacers
-                  ? ` ù spacers ${formatLengthProduct(
+                  ? ` ó spacers ${formatLengthProduct(
                       [
                         widthSpacers ? drawerFit.spacerBudgetWidthMm : 0,
                         depthSpacers ? drawerFit.spacerBudgetDepthMm : 0,
@@ -563,7 +672,7 @@ export function BaseplateWorkspace({
                     )}`
                   : drawerFit.spacerBudgetWidthMm > 0 ||
                       drawerFit.spacerBudgetDepthMm > 0
-                    ? ` ù spacer budget ${formatLengthProduct(
+                    ? ` ó spacer budget ${formatLengthProduct(
                         [
                           drawerFit.spacerBudgetWidthMm,
                           drawerFit.spacerBudgetDepthMm,
@@ -577,8 +686,9 @@ export function BaseplateWorkspace({
               <p>
                 {plan.segments.length} segment
                 {plan.segments.length === 1 ? "" : "s"}
-                {" ù "}
-                max {plan.maxCellsX}ù{plan.maxCellsY} per bed
+                {" ó "}
+                max {plan.maxCellsX}◊{plan.maxCellsY} per bed
+                {plan.rotateOnBed ? " (best bed orientation)" : ""}
               </p>
             ) : null}
             <GeometryPipelineStatus
