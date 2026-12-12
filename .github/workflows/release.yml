@@ -73,13 +73,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: add swap
-        run: |
-          fallocate -l 8G /swapfile
-          chmod 600 /swapfile
-          mkswap /swapfile
-          swapon /swapfile
-
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: gridfinity-foundry.flatpak
