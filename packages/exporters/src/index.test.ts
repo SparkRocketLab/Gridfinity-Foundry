@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import {
-  GRIDFINITY,
   PEANUT,
-  magnetCentersInCell,
-  peanutHalfLengthMm,
+  peanutMaleHalfLengthMm,
+  peanutMaleLobeRadiusMm,
 } from "@gridfinity-studio/gridfinity";
 import { buildBaseplateMesh } from "@gridfinity-studio/geometry";
 import type { MeshPreview } from "@gridfinity-studio/geometry";
@@ -15,13 +14,53 @@ import {
   exportModel,
 } from "./index.js";
 
+function peanutStripBoxMesh(
+  id: string,
+  label: string,
+  widthMm = 40,
+  depthMm = 8,
+  heightMm = PEANUT.heightMm + PEANUT.raftThicknessMm,
+): MeshPreview {
+  const verts = [
+    [0, 0, 0],
+    [widthMm, 0, 0],
+    [widthMm, depthMm, 0],
+    [0, depthMm, 0],
+    [0, 0, heightMm],
+    [widthMm, 0, heightMm],
+    [widthMm, depthMm, heightMm],
+    [0, depthMm, heightMm],
+  ];
+  const faces = [
+    [0, 1, 2],
+    [0, 2, 3],
+    [4, 6, 5],
+    [4, 7, 6],
+    [0, 4, 5],
+    [0, 5, 1],
+    [1, 5, 6],
+    [1, 6, 2],
+    [2, 6, 7],
+    [2, 7, 3],
+    [3, 7, 4],
+    [3, 4, 0],
+  ];
+  return {
+    positions: new Float32Array(verts.flat()),
+    indices: new Uint32Array(faces.flat()),
+    id,
+    label,
+    role: "peanut",
+  };
+}
+
 function peanutBoxMesh(
   id: string,
   label: string,
   heightMm = PEANUT.heightMm,
 ): MeshPreview {
-  const hx = peanutHalfLengthMm();
-  const hy = PEANUT.lobeRadiusMm;
+  const hx = peanutMaleHalfLengthMm();
+  const hy = peanutMaleLobeRadiusMm();
   const hz = heightMm;
   const verts = [
     [-hx, -hy, 0],
@@ -373,7 +412,7 @@ describe("exportModel bambu-3mf", () => {
     expect(vertexCount).toBeLessThan(triangleCount * 3);
   });
 
-  it("puts each segment on its own plate and nests peanuts in the first segment", async () => {
+  it("puts each segment on its own plate and packs a peanut raft on the first", async () => {
     const a = buildBaseplateMesh({
       columns: 1,
       rows: 1,
@@ -402,8 +441,7 @@ describe("exportModel bambu-3mf", () => {
             label: "segment-0-1-1x1",
             role: "baseplate-segment",
           },
-          peanutBoxMesh("peanut-0", "peanut-1"),
-          peanutBoxMesh("peanut-1", "peanut-2"),
+          peanutStripBoxMesh("peanut-0", "peanut-strip-2"),
         ],
       },
       "bambu-3mf",
@@ -421,15 +459,15 @@ describe("exportModel bambu-3mf", () => {
     expect(plates[0]).toEqual(
       expect.arrayContaining([
         ids.get("segment-0-0-1x1"),
-        ids.get("peanut-1"),
-        ids.get("peanut-2"),
+        ids.get("peanut-strip-2"),
       ]),
     );
-    expect(plates[0]).toHaveLength(3);
+    expect(plates[0]).toHaveLength(2);
     expect(plates[1]).toEqual([ids.get("segment-0-1-1x1")]);
 
     const first = meshWorldBounds(model, ids.get("segment-0-0-1x1")!);
     const second = meshWorldBounds(model, ids.get("segment-0-1-1x1")!);
+    const strip = meshWorldBounds(model, ids.get("peanut-strip-2")!);
     const stride = 256 * 1.2;
     expect(first.minX).toBeGreaterThanOrEqual(0);
     expect(first.maxX).toBeLessThanOrEqual(256);
@@ -437,72 +475,8 @@ describe("exportModel bambu-3mf", () => {
     expect(first.maxY).toBeLessThanOrEqual(256);
     expect(second.minX - first.minX).toBeCloseTo(stride, 5);
     expect(second.minY - first.minY).toBeCloseTo(0, 5);
-    const wallInset =
-      GRIDFINITY.socketBigTaperMm + GRIDFINITY.binClearanceMm / 2;
-    const cellCx = (first.minX + first.maxX) / 2;
-    const cellCy = (first.minY + first.maxY) / 2;
-    const firstPeanut = meshWorldBounds(model, ids.get("peanut-1")!);
-    expect((firstPeanut.minX + firstPeanut.maxX) / 2).toBeCloseTo(cellCx, 5);
-    expect((firstPeanut.minY + firstPeanut.maxY) / 2).toBeCloseTo(cellCy, 5);
-    for (const name of ["peanut-1", "peanut-2"]) {
-      const peanut = meshWorldBounds(model, ids.get(name)!);
-      expect(peanut.minX).toBeGreaterThanOrEqual(first.minX + wallInset - 1e-3);
-      expect(peanut.maxX).toBeLessThanOrEqual(first.maxX - wallInset + 1e-3);
-      expect(peanut.minY).toBeGreaterThanOrEqual(first.minY + wallInset - 1e-3);
-      expect(peanut.maxY).toBeLessThanOrEqual(first.maxY - wallInset + 1e-3);
-      expect(peanut.maxZ - peanut.minZ).toBeCloseTo(first.maxZ - first.minZ, 5);
-    }
-  });
-
-  it("nests peanuts in true cell centers when the plate has spacers", async () => {
-    const pitch = 42;
-    const west = 18;
-    const south = 12;
-    const plate = buildBaseplateMesh({
-      columns: 2,
-      rows: 1,
-      profile: DEFAULT_GRIDFINITY_PROFILE,
-      magnets: true,
-      spacers: { westMm: west, eastMm: 0, southMm: south, northMm: 0 },
-    });
-    const result = await exportModel(
-      {
-        solids: [],
-        curves: [],
-        diagnostics: [],
-        meshPreview: [
-          {
-            ...plate,
-            id: "seg-0-0",
-            label: "segment-0-0-2x1",
-            role: "baseplate-segment",
-            grid: {
-              columns: 2,
-              rows: 1,
-              pitchMm: pitch,
-              originX: west,
-              originY: south,
-            },
-          },
-          peanutBoxMesh("peanut-0", "peanut-1"),
-        ],
-      },
-      "bambu-3mf",
-    );
-
-    const files = unzipSync(result.bytes);
-    const model = strFromU8(files["3D/3dmodel.model"]!);
-    const ids = namedObjectIds(model);
-    const first = meshWorldBounds(model, ids.get("segment-0-0-2x1")!);
-    const peanut = meshWorldBounds(model, ids.get("peanut-1")!);
-    expect((peanut.minX + peanut.maxX) / 2).toBeCloseTo(
-      first.minX + west + pitch / 2,
-      5,
-    );
-    expect((peanut.minY + peanut.maxY) / 2).toBeCloseTo(
-      first.minY + south + pitch / 2,
-      5,
-    );
+    expect(aabbOverlap(first, strip)).toBe(false);
+    expect(strip.maxY).toBeLessThanOrEqual(first.minY + 1e-3);
   });
 
   it("places four plates on Bambu's PartPlate grid", async () => {
@@ -606,28 +580,14 @@ describe("exportModel bambu-3mf", () => {
     expect(bounds.maxY).toBeLessThanOrEqual(320);
   });
 
-  it("keeps nested peanuts off magnet corner pads", async () => {
-    const plate = buildBaseplateMesh({
-      columns: 1,
-      rows: 1,
-      profile: DEFAULT_GRIDFINITY_PROFILE,
-      magnets: true,
-    });
+  it("rotates a part that only fits the bed after a 90 degree turn", async () => {
+    const tall = peanutStripBoxMesh("tall", "segment-0-0-5x8", 210, 336, 4.65);
     const result = await exportModel(
       {
         solids: [],
         curves: [],
         diagnostics: [],
-        meshPreview: [
-          {
-            ...plate,
-            id: "seg-0-0",
-            label: "segment-0-0-1x1",
-            role: "baseplate-segment",
-          },
-          peanutBoxMesh("peanut-0", "peanut-1"),
-          peanutBoxMesh("peanut-1", "peanut-2"),
-        ],
+        meshPreview: [{ ...tall, role: "baseplate-segment" }],
       },
       "bambu-3mf",
     );
@@ -635,22 +595,10 @@ describe("exportModel bambu-3mf", () => {
     const files = unzipSync(result.bytes);
     const model = strFromU8(files["3D/3dmodel.model"]!);
     const ids = namedObjectIds(model);
-    const first = meshWorldBounds(model, ids.get("segment-0-0-1x1")!);
-    const cx = (first.minX + first.maxX) / 2;
-    const cy = (first.minY + first.maxY) / 2;
-    const padHalf = GRIDFINITY.cornerPadSizeMm / 2;
-    const pads = magnetCentersInCell().map((offset) => ({
-      minX: cx + offset.x - padHalf,
-      maxX: cx + offset.x + padHalf,
-      minY: cy + offset.y - padHalf,
-      maxY: cy + offset.y + padHalf,
-    }));
-
-    for (const name of ["peanut-1", "peanut-2"]) {
-      const peanut = meshWorldBounds(model, ids.get(name)!);
-      for (const pad of pads) {
-        expect(aabbOverlap(peanut, pad)).toBe(false);
-      }
-    }
+    const bounds = meshWorldBounds(model, ids.get("segment-0-0-5x8")!);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(336, 5);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(210, 5);
+    expect(bounds.maxX).toBeLessThanOrEqual(340);
+    expect(bounds.maxY).toBeLessThanOrEqual(320);
   });
 });

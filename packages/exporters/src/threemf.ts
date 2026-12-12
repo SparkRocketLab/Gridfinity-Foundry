@@ -1,6 +1,5 @@
 import { strToU8, zipSync } from "fflate";
 import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
-import { GRIDFINITY, magnetCentersInCell } from "@gridfinity-studio/gridfinity";
 import type { MeshPreview } from "@gridfinity-studio/geometry";
 
 export type Bambu3mfOptions = {
@@ -192,124 +191,82 @@ function partName(mesh: MeshPreview, index: number): string {
   return `part-${index + 1}`;
 }
 
-function aabbOverlap(
-  a: { minX: number; maxX: number; minY: number; maxY: number },
-  b: { minX: number; maxX: number; minY: number; maxY: number },
-  pad = 0,
+function partFitsBed(
+  widthMm: number,
+  depthMm: number,
+  printer: BambuPrinter,
 ): boolean {
   return (
-    a.minX < b.maxX + pad &&
-    a.maxX > b.minX - pad &&
-    a.minY < b.maxY + pad &&
-    a.maxY > b.minY - pad
+    widthMm <= printer.widthMm + 1e-6 && depthMm <= printer.depthMm + 1e-6
   );
 }
 
-function scaleMeshZ(local: LocalMesh, heightMm: number): LocalMesh {
-  const current = local.aabb.maxZ - local.aabb.minZ;
-  if (!(current > 1e-9) || !(heightMm > 1e-9)) {
-    return local;
-  }
-  const scale = heightMm / current;
-  if (Math.abs(scale - 1) < 1e-9) {
-    return local;
-  }
+/** Rotate 90° CCW about Z so X maps to Y and the AABB stays at the origin. */
+function rotateLocalMesh90(local: LocalMesh): LocalMesh {
+  const width = local.aabb.maxX;
   const positions = new Float32Array(local.positions.length);
   for (let i = 0; i < local.positions.length; i += 3) {
-    positions[i] = local.positions[i]!;
-    positions[i + 1] = local.positions[i + 1]!;
-    positions[i + 2] =
-      local.aabb.minZ + (local.positions[i + 2]! - local.aabb.minZ) * scale;
+    const x = local.positions[i]!;
+    const y = local.positions[i + 1]!;
+    positions[i] = y;
+    positions[i + 1] = width - x;
+    positions[i + 2] = local.positions[i + 2]!;
   }
   return {
     ...local,
     positions,
-    aabb: { ...local.aabb, maxZ: local.aabb.minZ + heightMm },
+    aabb: {
+      ...local.aabb,
+      maxX: local.aabb.maxY,
+      maxY: width,
+    },
+    grid: undefined,
   };
 }
 
-function nestGridForPlate(plate: LocalMesh, pitchMm: number): NestGrid {
-  if (plate.grid && plate.grid.columns > 0 && plate.grid.rows > 0) {
-    return plate.grid;
+function orientOnBed(local: LocalMesh, printer: BambuPrinter): LocalMesh {
+  const width = local.aabb.maxX;
+  const depth = local.aabb.maxY;
+  if (partFitsBed(width, depth, printer)) {
+    return local;
   }
-  return {
-    columns: Math.max(1, Math.round(plate.aabb.maxX / pitchMm)),
-    rows: Math.max(1, Math.round(plate.aabb.maxY / pitchMm)),
-    pitchMm,
-    originX: 0,
-    originY: 0,
-  };
+  if (partFitsBed(depth, width, printer)) {
+    return rotateLocalMesh90(local);
+  }
+  return local;
 }
 
-function peanutNestSlots(
-  grid: NestGrid,
-  peanutWidthMm: number,
-  peanutDepthMm: number,
-): Array<{
-  x: number;
-  y: number;
-}> {
-  const { columns: cols, rows, pitchMm, originX, originY } = grid;
-  const wallInset =
-    GRIDFINITY.socketBigTaperMm + GRIDFINITY.binClearanceMm / 2 + 1.5;
-  const padHalf = GRIDFINITY.cornerPadSizeMm / 2;
-  const centers: Array<{ x: number; y: number }> = [];
-  const extras: Array<{ x: number; y: number }> = [];
-  const axisRings: Array<[number, number]> = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      const cx = originX + (col + 0.5) * pitchMm;
-      const cy = originY + (row + 0.5) * pitchMm;
-      const pads = magnetCentersInCell().map((offset) => ({
-        minX: cx + offset.x - padHalf,
-        maxX: cx + offset.x + padHalf,
-        minY: cy + offset.y - padHalf,
-        maxY: cy + offset.y + padHalf,
-      }));
-      const inner = {
-        minX: originX + col * pitchMm + wallInset,
-        maxX: originX + (col + 1) * pitchMm - wallInset,
-        minY: originY + row * pitchMm + wallInset,
-        maxY: originY + (row + 1) * pitchMm - wallInset,
-      };
-      const overlapsPad = (x: number, y: number) => {
-        const peanut = {
-          minX: x - peanutWidthMm / 2,
-          maxX: x + peanutWidthMm / 2,
-          minY: y - peanutDepthMm / 2,
-          maxY: y + peanutDepthMm / 2,
-        };
-        return pads.some((pad) => aabbOverlap(peanut, pad, 0.5));
-      };
-      const fitsPocket = (x: number, y: number) =>
-        x - peanutWidthMm / 2 >= inner.minX - 1e-9 &&
-        x + peanutWidthMm / 2 <= inner.maxX + 1e-9 &&
-        y - peanutDepthMm / 2 >= inner.minY - 1e-9 &&
-        y + peanutDepthMm / 2 <= inner.maxY + 1e-9 &&
-        !overlapsPad(x, y);
-
-      if (fitsPocket(cx, cy)) {
-        centers.push({ x: cx, y: cy });
-      }
-
-      for (const dist of [8, 16]) {
-        for (const [ux, uy] of axisRings) {
-          const x = cx + ux * dist;
-          const y = cy + uy * dist;
-          if (fitsPocket(x, y)) {
-            extras.push({ x, y });
-          }
-        }
-      }
-    }
+function packPlateAndStrip(
+  plateW: number,
+  plateD: number,
+  stripW: number,
+  stripD: number,
+  printer: BambuPrinter,
+  gapMm = 4,
+): { stack: "x" | "y"; groupW: number; groupD: number } | null {
+  const southMargin = (printer.depthMm - plateD) / 2;
+  const westMargin = (printer.widthMm - plateW) / 2;
+  if (
+    Math.max(plateW, stripW) <= printer.widthMm + 1e-6 &&
+    southMargin >= stripD + gapMm - 1e-6
+  ) {
+    return {
+      stack: "y",
+      groupW: Math.max(plateW, stripW),
+      groupD: plateD + gapMm + stripD,
+    };
   }
-  return [...centers, ...extras];
+  if (
+    Math.max(plateD, stripD) <= printer.depthMm + 1e-6 &&
+    westMargin >= stripW + gapMm - 1e-6
+  ) {
+    return {
+      stack: "x",
+      groupW: plateW + gapMm + stripW,
+      groupD: Math.max(plateD, stripD),
+    };
+  }
+  return null;
 }
 
 function weldMesh(local: LocalMesh): {
@@ -382,28 +339,49 @@ function writeMeshXml(local: LocalMesh): { vertices: string; triangles: string }
 
 function placeObjects(
   meshes: MeshPreview[],
-  gridSizeMm: number,
+  _gridSizeMm: number,
 ): { placed: PlacedObject[]; printer: BambuPrinter } {
   const segments = meshes.filter((mesh) => mesh.role === "baseplate-segment");
   const peanuts = meshes.filter((mesh) => mesh.role === "peanut");
   const leftover = meshes.filter(
     (mesh) => mesh.role !== "baseplate-segment" && mesh.role !== "peanut",
   );
-  const plates = (segments.length > 0 ? segments : leftover).map((mesh, index) => ({
-    mesh: localizeMesh(mesh),
-    source: mesh,
-    index,
-  }));
-  if (plates.length === 0) {
+  const rawPlates = (segments.length > 0 ? segments : leftover).map(
+    (mesh, index) => ({
+      mesh: localizeMesh(mesh),
+      source: mesh,
+      index,
+    }),
+  );
+  if (rawPlates.length === 0) {
     throw new Error("No mesh available to export");
   }
 
   const printer = chooseBambuPrinter(
-    plates.map((plate) => ({
+    rawPlates.map((plate) => ({
       widthMm: plate.mesh.aabb.maxX,
       depthMm: plate.mesh.aabb.maxY,
     })),
   );
+  const plates = rawPlates.map((plate) => ({
+    ...plate,
+    mesh: orientOnBed(plate.mesh, printer),
+  }));
+  const strips = peanuts.map((mesh) => orientOnBed(localizeMesh(mesh), printer));
+  const firstStrip = strips[0];
+  const pack =
+    firstStrip && strips.length === 1
+      ? packPlateAndStrip(
+          plates[0]!.mesh.aabb.maxX,
+          plates[0]!.mesh.aabb.maxY,
+          firstStrip.aabb.maxX,
+          firstStrip.aabb.maxY,
+          printer,
+        )
+      : null;
+  const extraStripPlate = strips.length > 0 && !pack;
+  const plateCount = plates.length + (extraStripPlate ? 1 : 0);
+
   const placed: PlacedObject[] = [];
   let nextId = 1;
   const allocIds = () => {
@@ -413,7 +391,6 @@ function placeObjects(
     nextId += 1;
     return { meshId, objectId };
   };
-  const plateCount = plates.length;
   const plateCorner = (plateIndex: number, widthMm: number, depthMm: number) => {
     const origin = bambuPlateOrigin(plateIndex, plateCount, printer);
     return {
@@ -437,46 +414,58 @@ function placeObjects(
     });
   }
 
-  const plateHeight = plates[0]!.mesh.aabb.maxZ;
-  const remaining = peanuts.map((mesh) =>
-    scaleMeshZ(localizeMesh(mesh), plateHeight),
-  );
-  for (let plateIndex = 0; plateIndex < plates.length && remaining.length > 0; plateIndex += 1) {
-    const plate = plates[plateIndex]!;
-    const sample = remaining[0]!;
-    const slots = peanutNestSlots(
-      nestGridForPlate(plate.mesh, gridSizeMm),
-      sample.aabb.maxX,
-      sample.aabb.maxY,
-    );
-    const pose = plateCorner(plateIndex, plate.mesh.aabb.maxX, plate.mesh.aabb.maxY);
-    while (remaining.length > 0 && slots.length > 0) {
-      const peanut = remaining.shift()!;
-      const slot = slots.shift()!;
-      placed.push({
-        ...allocIds(),
-        name: partName(peanut.mesh, placed.length),
-        mesh: peanut,
-        plateIndex,
-        tx: pose.tx + slot.x - peanut.aabb.maxX / 2,
-        ty: pose.ty + slot.y - peanut.aabb.maxY / 2,
-        tz: 0,
-      });
-    }
-  }
-
-  if (remaining.length > 0) {
+  if (firstStrip && pack) {
+    const plate = plates[0]!;
     const origin = bambuPlateOrigin(0, plateCount, printer);
-    for (const peanut of remaining) {
+    const gap = 4;
+    const platePose = plateCorner(0, plate.mesh.aabb.maxX, plate.mesh.aabb.maxY);
+    const pose =
+      pack.stack === "y"
+        ? {
+            tx: origin.x + (printer.widthMm - firstStrip.aabb.maxX) / 2,
+            ty: platePose.ty - gap - firstStrip.aabb.maxY,
+          }
+        : {
+            tx: platePose.tx - gap - firstStrip.aabb.maxX,
+            ty: origin.y + (printer.depthMm - firstStrip.aabb.maxY) / 2,
+          };
+    placed.push({
+      ...allocIds(),
+      name: partName(firstStrip.mesh, placed.length),
+      mesh: firstStrip,
+      plateIndex: 0,
+      tx: pose.tx,
+      ty: pose.ty,
+      tz: 0,
+    });
+  } else if (strips.length > 0) {
+    const stripPlate = plates.length;
+    const origin = bambuPlateOrigin(stripPlate, plateCount, printer);
+    const gap = 4;
+    let cursorX = origin.x + gap;
+    let cursorY = origin.y + gap;
+    let rowHeight = 0;
+    const maxX = origin.x + printer.widthMm - gap;
+    for (const strip of strips) {
+      if (
+        cursorX > origin.x + gap + 1e-6 &&
+        cursorX + strip.aabb.maxX > maxX
+      ) {
+        cursorX = origin.x + gap;
+        cursorY += rowHeight + gap;
+        rowHeight = 0;
+      }
       placed.push({
         ...allocIds(),
-        name: partName(peanut.mesh, placed.length),
-        mesh: peanut,
-        plateIndex: 0,
-        tx: origin.x + (printer.widthMm - peanut.aabb.maxX) / 2,
-        ty: origin.y + (printer.depthMm - peanut.aabb.maxY) / 2,
+        name: partName(strip.mesh, placed.length),
+        mesh: strip,
+        plateIndex: stripPlate,
+        tx: cursorX,
+        ty: cursorY,
         tz: 0,
       });
+      cursorX += strip.aabb.maxX + gap;
+      rowHeight = Math.max(rowHeight, strip.aabb.maxY);
     }
   }
 
