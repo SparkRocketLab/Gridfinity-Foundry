@@ -89,15 +89,19 @@ export const GRIDFINITY = {
   fingerScoopSideInsetMm: 0.8,
 
   /**
-   * Baseplate socket (female) profile — Gridfinity rebuilt / common lite plates.
-   * Lite plates use the upper 45° taper + vertical walls only (no lower taper).
+   * Baseplate socket (female) profile. Matches common Gridfinity plates
+   * (Zack / rebuilt lite): 0.7 mm lower 45° + 1.8 mm vertical + 2.15 mm
+   * upper 45° = 4.65 mm, knife-edge top on the 42 mm grid.
    * See https://gridfinity.xyz/specification/
    */
-  socketHeightMm: 5,
-  /** Lower 45° chamfer on full bin bases (not used on lite baseplates). */
-  socketSmallTaperMm: 0.8,
+  socketHeightMm: 4.65,
+  /**
+   * Lower 45° on the female socket (mm). 0.1 mm shorter than the 0.8 mm
+   * male chamfer so the bin's bottom taper does not bind.
+   */
+  socketSmallTaperMm: 0.7,
   /** Upper 45° chamfer height (and horizontal run) below the top rim. */
-  socketBigTaperMm: 2.4,
+  socketBigTaperMm: 2.15,
   /**
    * Extra floor thickness for weighted/solid baseplates only.
    * Lite (default) plates are open-bottom and ignore this.
@@ -700,4 +704,27 @@ export function spacersFromBias(
   const startMm = Math.round(budget * t * 1000) / 1000;
   const endMm = Math.round((budget - startMm) * 1000) / 1000;
   return { startMm, endMm };
+}
+
+/**
+ * Split leftover for a left→right / front→back slider.
+ * endShare 0 → all on start (west/south); 1 → all on end (east/north).
+ */
+export function spacersFromSideBias(
+  budgetMm: number,
+  endShare: number,
+): { startMm: number; endMm: number } {
+  const t = Number.isFinite(endShare) ? Math.min(1, Math.max(0, endShare)) : 0.5;
+  return spacersFromBias(budgetMm, 1 - t);
+}
+
+/** Recover the end-side share (0–1) from a start/end spacer pair. */
+export function endShareFromSpacers(startMm: number, endMm: number): number {
+  const start = Math.max(0, Number.isFinite(startMm) ? startMm : 0);
+  const end = Math.max(0, Number.isFinite(endMm) ? endMm : 0);
+  const total = start + end;
+  if (total <= 0) {
+    return 0.5;
+  }
+  return Math.round((end / total) * 1000) / 1000;
 }
