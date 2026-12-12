@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportModel } from "@gridfinity-studio/exporters";
+import { filamentExportName, readPreferences } from "../persist/preferences";
 import type { StudioDocument } from "@gridfinity-studio/document";
 import {
   isEvaluationCancelled,
@@ -20,6 +21,7 @@ import {
   WAITING_SOLID,
   fatalEvaluationMessage,
 } from "./geometryPipeline";
+import { presentErrorReport } from "./errorReport";
 
 export type GeometryPipelineKind = "bin" | "baseplate" | "insert" | "meshCutout";
 
@@ -74,6 +76,16 @@ export function useGeometryPipeline({
   assetBytesRef.current = assetBytes;
   const evaluationRef = useRef(evaluation);
   evaluationRef.current = evaluation;
+  const reportedMessage = useRef<string | null>(null);
+  const offerReport = (source: string, err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    const key = `${source}\n${message}`;
+    if (reportedMessage.current === key) {
+      return;
+    }
+    reportedMessage.current = key;
+    presentErrorReport({ source, error: err });
+  };
   const solidProgressRef = useRef(solidProgress);
   solidProgressRef.current = solidProgress;
 
@@ -147,6 +159,7 @@ export function useGeometryPipeline({
             setBuildStartedAt(null);
             return;
           }
+          reportedMessage.current = null;
           setMeshProgress({ label: "Mesh ready", fraction: 1 });
           if (eagerSolid) {
             setSolidProgress({
@@ -170,6 +183,7 @@ export function useGeometryPipeline({
           }
           const message =
             err instanceof Error ? err.message : "Evaluation failed";
+          offerReport("geometry evaluation", err);
           setError(message);
           setMeshProgress({ label: message, fraction: 0 });
           meshBusyRef.current = false;
@@ -275,6 +289,7 @@ export function useGeometryPipeline({
         if (cancelled || isEvaluationCancelled(err)) {
           return;
         }
+        offerReport("solid generation", err);
         setSolidProgress({
           phase: "error",
           label: err instanceof Error ? err.message : "Solid failed",
@@ -345,9 +360,16 @@ export function useGeometryPipeline({
             : current,
         );
         const splitZip = splitZipRef.current?.(result);
+        let filament: "PLA" | "PETG" = "PLA";
+        try {
+          filament = filamentExportName(readPreferences().filament);
+        } catch {
+          filament = "PLA";
+        }
         const file = await exportModel(result, format, {
           filename: filenameRef.current(result, format),
           gridSizeMm: docRef.current.gridfinity.gridSizeMm,
+          filament,
           ...(splitZip !== undefined ? { splitZip } : {}),
         });
         setExportUi((current) =>
@@ -357,8 +379,10 @@ export function useGeometryPipeline({
         );
         triggerBrowserDownload(file);
         await holdCompletedExport();
+        reportedMessage.current = null;
         setExportUi(null);
       } catch (err: unknown) {
+        offerReport("export", err);
         const message = err instanceof Error ? err.message : "Export failed";
         setExportUi((current) =>
           current

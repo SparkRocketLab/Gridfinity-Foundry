@@ -1,0 +1,20 @@
+name: Bug report
+description: Paste an error report from Gridfinity Foundry.
+title: "[bug] "
+labels: ["from-app"]
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: Paste the report from Gridfinity Foundry. You can delete anything you do not want to share.
+      placeholder: Gridfinity Foundry error report
+    validations:
+      required: true
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing?
+      description: Optional. Add anything the pasted report does not already say.
+    validations:
+      required: false
