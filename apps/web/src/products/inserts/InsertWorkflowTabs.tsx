@@ -1,3 +1,5 @@
+import { LucideIcon } from "../../studio/LucideIcon";
+
 export type InsertMode = "photo" | "layout" | "preview";
 
 export type InsertWorkflowChrome = {
@@ -30,16 +32,7 @@ export function InsertWorkflowTabs({
           Trace
         </button>
         <span className="topbar-tabs-sep" aria-hidden="true">
-          <svg viewBox="0 0 8 12" width="8" height="12">
-            <path
-              d="M1.5 1.5 6 6 1.5 10.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <LucideIcon name="chevron-right" className="topbar-tabs-sep-icon" />
         </span>
         <button
           type="button"
@@ -51,16 +44,7 @@ export function InsertWorkflowTabs({
           Layout
         </button>
         <span className="topbar-tabs-sep" aria-hidden="true">
-          <svg viewBox="0 0 8 12" width="8" height="12">
-            <path
-              d="M1.5 1.5 6 6 1.5 10.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <LucideIcon name="chevron-right" className="topbar-tabs-sep-icon" />
         </span>
         <button
           type="button"

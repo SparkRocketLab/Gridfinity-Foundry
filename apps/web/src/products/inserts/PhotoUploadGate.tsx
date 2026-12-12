@@ -1,4 +1,5 @@
 import { useState, type DragEvent } from "react";
+import { LucideIcon } from "../../studio/LucideIcon";
 
 type PhotoUploadGateProps = {
   onBrowse: () => void;
@@ -67,15 +68,7 @@ export function PhotoUploadGate({
           }
         }}
       >
-        <svg className="upload-gate-folder" viewBox="0 0 64 52" aria-hidden="true">
-          <path
-            d="M4 14.5 C4 11.5 6.4 9 9.5 9 H24 L29 14.5 H54.5 C57.6 14.5 60 16.9 60 19.9 V43.5 C60 46.5 57.6 49 54.5 49 H9.5 C6.4 49 4 46.5 4 43.5 Z"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <LucideIcon name="folder" className="upload-gate-folder" />
         <p className="upload-gate-copy">
           <span className="upload-gate-browse">Browse Files</span>
           {" or drag and drop to upload"}

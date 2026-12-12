@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { LucideIcon } from "../studio/LucideIcon";
 import {
   ISOMETRIC_VIEWS,
   STANDARD_VIEWS,
@@ -20,23 +21,6 @@ const AXIS_COLORS = {
   z: "var(--accent)",
 } as const;
 const AXIS_LABELS = { x: "X", y: "Y", z: "Z" } as const;
-
-function HomeIcon() {
-  return (
-    <svg
-      className="view-home-icon"
-      viewBox="0 0 16 16"
-      width="15"
-      height="15"
-      aria-hidden="true"
-    >
-      <path
-        d="M2.5 7.25 8 2.75l5.5 4.5V13a.75.75 0 0 1-.75.75H9.25v-3.5h-2.5v3.5H3.25A.75.75 0 0 1 2.5 13V7.25Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
 
 function ViewCubeIcon({ viewId }: { viewId: ViewId }) {
   const faces = viewCubeIconFaces(viewId);
@@ -110,7 +94,7 @@ function ViewMenu({
           aria-label="Home view"
           onClick={onHome}
         >
-          <HomeIcon />
+          <LucideIcon name="house" className="view-home-icon" />
         </button>
         <button
           type="button"
@@ -120,7 +104,7 @@ function ViewMenu({
           onClick={() => setOpen((value) => !value)}
         >
           View
-          <span className="export-caret" aria-hidden="true" />
+          <LucideIcon name="chevron-down" className="export-caret" />
         </button>
       </div>
       {open ? (

@@ -1,0 +1,17 @@
+---
+description: Use the Lucide icon set for interface icons
+alwaysApply: true
+---
+
+# Icons
+
+Use Lucide for interface icons. The set is `@iconify-json/lucide`. Render icons with `LucideIcon` from `apps/web/src/studio/LucideIcon.tsx`.
+
+```tsx
+<LucideIcon name="pencil-line" />
+<LucideIcon name="trash" className="btn-icon" />
+```
+
+Pick a name that already exists in the installed set (`pencil-line`, `trash`, `folder-input`, `settings`). Confirm the name before using it.
+
+Draw a custom SVG only for product artwork: the brand mark, home-card product photos, camera view-cube faces, generated model silhouettes, and label preview geometry.

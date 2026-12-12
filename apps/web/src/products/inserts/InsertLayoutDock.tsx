@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { LucideIcon } from "../../studio/LucideIcon";
 import type { Command } from "@gridfinity-studio/app-core";
 import {
   prepareInsertLayoutCommand,
@@ -637,27 +638,7 @@ export function InsertLayoutDock({
                 </button>
               ) : null}
               <button type="button" className="danger" onClick={onDeleteSelected}>
-                <svg
-                  className="btn-icon"
-                  viewBox="0 0 16 16"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M3.5 4.5h9M6.5 4.5V3.25h3V4.5M5 4.5l.5 8.25h5L11 4.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M7 7v4M9 7v4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
+                <LucideIcon name="trash" className="btn-icon" />
                 Delete
               </button>
             </div>
