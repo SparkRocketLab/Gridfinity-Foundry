@@ -1,26 +1,122 @@
 # Gridfinity Foundry
 
-AI-assisted parametric CAD for Gridfinity design and tool organization.
+Parametric Gridfinity design that runs on your computer. Draw bins and baseplates, fit inserts from a photo or a 3D model, and print labels. Designs stay in a local library.
 
-Web-first, local-first studio for generating baseplates, bins, labels, and custom inserts; tracing tools from photographs; arranging multi-tool layouts; and exporting manufacturing files (STL, 3MF, STEP, DXF, SVG, PDF). Desktop offline and mobile capture are planned as shells around the same core—not separate products.
+The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
+
+## Install
+
+Download the latest release: [SparkRocketLab/Gridfinity-Foundry releases](https://github.com/SparkRocketLab/Gridfinity-Foundry/releases/latest).
+
+| System | File on the release |
+| --- | --- |
+| macOS, Apple Silicon (macOS 11 or later) | Disk image ending in `_aarch64.dmg` |
+| Windows 10 or later | Installer ending in `_x64-setup.exe` |
+| Linux, x86_64 | `.deb`, `.rpm`, `.AppImage`, or `gridfinity-foundry.flatpak` |
+
+This release is unsigned. macOS Gatekeeper and Windows SmartScreen ask you to confirm the app the first time you open it.
+
+### macOS
+
+Open the disk image and drag **Gridfinity Foundry** to Applications. The first launch needs a confirmation: right-click the app, choose **Open**, then **Open** again. On recent macOS you can also use **System Settings → Privacy & Security → Open Anyway**.
+
+If macOS says the app is damaged, clear the download quarantine and open it again:
+
+```bash
+xattr -cr "/Applications/Gridfinity Foundry.app"
+```
+
+### Windows
+
+Run the installer. If SmartScreen says Windows protected your PC, choose **More info**, then **Run anyway**. The installer uses Microsoft Edge WebView2 and downloads it when Windows does not already have it.
+
+### Linux
+
+The `.deb` is built for Ubuntu 22.04 and newer Debian-family systems. It depends on WebKitGTK 4.1. The file name contains a space. Install it from the folder where you downloaded it:
+
+```bash
+sudo apt install "./Gridfinity Foundry_"*_amd64.deb
+```
+
+The `.rpm` is for Fedora and other RPM systems. It depends on WebKitGTK 4.1. The file name contains a space:
+
+```bash
+sudo dnf install "./Gridfinity Foundry-"*-1.x86_64.rpm
+```
+
+The AppImage expects WebKitGTK on the machine. Install it, then run the image:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
+chmod +x "./Gridfinity Foundry_"*_amd64.AppImage
+"./Gridfinity Foundry_"*_amd64.AppImage
+```
+
+The Flatpak bundle is `gridfinity-foundry.flatpak`. It uses the GNOME runtime from Flathub, and it can read your home folder and downloads:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./gridfinity-foundry.flatpak
+flatpak run com.sparkrocketlab.GridfinityFoundry
+```
+
+## What you can make
+
+- **Bin.** Open Gridfinity bins with magnets and a label ledge. Export STL or STEP.
+- **Baseplate.** A grid sized to a drawer, split across the build plate, with connector peanuts. Export STL, STEP, a Bambu Studio 3MF, or a Prusa 3MF.
+- **Cutout.** Photograph tools and cut a fitted insert. Export STL or STEP.
+- **3D Cutout.** Load an STL or STEP model and cut a clearance cavity. Export STL or STEP.
+- **Labels.** Fastener and bin labels for 9 mm and 12 mm tape, or a printable plate. Export PNG or STL.
+
+**Preferences** stores the filament (PLA or PETG) written into 3MF exports, the default printer bed, the theme, and the length unit. Saved designs keep their own bed size.
+
+**Export library** writes the library to one zip. **Import library** reads that zip back. Both are in the app menu.
+
+## Report a problem
+
+An unexpected crash opens a report in the app. **File report** copies that text and opens the [bug report form](https://github.com/SparkRocketLab/Gridfinity-Foundry/issues/new?template=bug_report.yml). Sign in with your own GitHub account, paste the report, and submit it. The app does not send the report by itself. You can delete anything you do not want public before pasting.
+
+A bin that does not fit, or any other ordinary geometry message, stays in the app and is not a bug report.
+
+## Development
+
+Node.js 20 or later. The desktop shell also needs [Rust](https://rustup.rs/). Linux and Windows builds need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for that system, including WebKitGTK on Linux.
+
+```bash
+npm install
+npm run dev
+```
+
+The studio opens at <http://localhost:5173>.
+
+```bash
+npm test
+npm run build
+npm run desktop:dev
+```
+
+`npm run desktop:build` produces an unsigned Apple Silicon `.dmg` on an Apple Silicon Mac. The file lands under `apps/desktop/src-tauri/target/`. On Windows or Linux, build the shell for the machine you are on:
+
+```bash
+npm run tauri -w @gridfinity-studio/desktop -- build
+```
 
 ## Architecture
 
-**Meshes and Three.js scenes are never the source of truth.**
+Meshes and Three.js scenes are previews. The document is the source of truth.
 
 | Layer | Package | Role |
 | --- | --- | --- |
-| Document model | `@gridfinity-studio/document` | Versioned project schema (tools, depths, features, assets) |
-| Gridfinity domain | `@gridfinity-studio/gridfinity` | Pure grid math and parametric feature builders |
-| Geometry kernel | `@gridfinity-studio/geometry` | OpenCascade WASM worker (evaluate B-rep) |
-| Exporters | `@gridfinity-studio/exporters` | STL / 3MF / STEP / DXF / SVG / PDF adapters |
-| Vision / AI | `@gridfinity-studio/vision` | Photo calibrate, measure, trace → document patches |
-| App core | `@gridfinity-studio/app-core` | Commands, undo/redo, layout packing, session services |
-| Web client | `apps/web` | React + Vite PWA studio |
+| Document model | `@gridfinity-studio/document` | Versioned project schema |
+| Gridfinity domain | `@gridfinity-studio/gridfinity` | Grid math and parametric features |
+| Geometry kernel | `@gridfinity-studio/geometry` | Open Cascade WASM worker |
+| Exporters | `@gridfinity-studio/exporters` | STL, 3MF, and STEP |
+| Vision | `@gridfinity-studio/vision` | Photo calibrate, measure, and trace |
+| App core | `@gridfinity-studio/app-core` | Commands, undo, and layout |
+| Web client | `apps/web` | React and Vite studio |
+| Desktop shell | `apps/desktop` | Tauri window around the studio |
 
-Evaluation runs client-side in a Web Worker. Cloud is optional (AI, sync, community). Future Tauri desktop and mobile capture reuse these packages.
-
-## Monorepo
+Geometry evaluation runs in a Web Worker on the machine.
 
 ```
 apps/web
@@ -33,31 +129,8 @@ packages/vision
 packages/app-core
 ```
 
-## Development
-
-```bash
-npm install
-npm run dev
-```
-
-Open the baseplate generator: set grid size (default 42 mm), columns, and rows. Preview updates live; use **Download STL** for a printable file.
-
-```bash
-npm test
-npm run build
-```
-
-### Desktop (macOS Apple Silicon)
-
-Requires [Rust](https://rustup.rs/) (`rustc` / `cargo`). Builds an unsigned `.app` / `.dmg` only for `aarch64-apple-darwin`.
-
-```bash
-npm run desktop:dev    # Vite + Tauri window
-npm run desktop:build  # packages under apps/desktop/src-tauri/target/...
-```
-
-First open of an unsigned build: right-click the app → **Open** (Gatekeeper).
-
 ## License
 
-MIT — see [LICENSE.md](LICENSE.md).
+Gridfinity Foundry is [MIT](LICENSE.md).
+
+The geometry kernel includes Open CASCADE Technology under the LGPL-2.1. That license stays on Open Cascade. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

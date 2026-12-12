@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gridfinity Foundry
+Comment=Parametric Gridfinity design
+Exec=gridfinity-studio
+Icon=com.sparkrocketlab.GridfinityFoundry
+Categories=Utility;
+StartupWMClass=gridfinity-studio
+Terminal=false

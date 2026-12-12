@@ -1,0 +1,100 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  publish:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target aarch64-apple-darwin --bundles app,dmg
+          - platform: ubuntu-22.04
+            args: --bundles deb,rpm,appimage
+          - platform: windows-latest
+            args: --bundles nsis
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils rpm libfuse2
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: install frontend dependencies
+        run: npm ci
+
+      - name: ad-hoc sign the macOS build
+        if: matrix.platform == 'macos-latest'
+        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop/src-tauri
+          tagName: v__VERSION__
+          releaseName: Gridfinity Foundry v__VERSION__
+          releaseBody: |
+            Installers for macOS (Apple Silicon), Windows, and Linux.
+
+            Install steps are in the README. Open Cascade stays under the LGPL-2.1. See THIRD_PARTY_NOTICES.md.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  flatpak:
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: gridfinity-foundry.flatpak
+          manifest-path: flatpak/com.sparkrocketlab.GridfinityFoundry.yml
+          cache-key: flatpak-0.1.0
+          arch: x86_64
+
+      - name: upload Flatpak to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("apps/desktop/src-tauri/tauri.conf.json"))["version"])')
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v${version}"
+          fi
+          notes="Installers for macOS (Apple Silicon), Windows, and Linux.
+
+          Install steps are in the README. Open Cascade stays under the LGPL-2.1. See THIRD_PARTY_NOTICES.md."
+          for _ in 1 2 3 4 5; do
+            gh release view "$tag" && break
+            gh release create "$tag" --title "Gridfinity Foundry ${tag}" --notes "$notes" && break
+            sleep 15
+          done
+          gh release upload "$tag" gridfinity-foundry.flatpak --clobber

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.sparkrocketlab.GridfinityFoundry</id>
+  <name>Gridfinity Foundry</name>
+  <summary>Parametric Gridfinity design</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT AND LGPL-2.1-only</project_license>
+  <developer id="com.sparkrocketlab">
+    <name>Spark Rocket Lab</name>
+  </developer>
+  <launchable type="desktop-id">com.sparkrocketlab.GridfinityFoundry.desktop</launchable>
+  <url type="homepage">https://github.com/SparkRocketLab/Gridfinity-Foundry</url>
+  <description>
+    <p>Design Gridfinity bins, baseplates, photo cutouts, 3D cutouts, and labels on your computer.</p>
+  </description>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-12"/>
+  </releases>
+</component>

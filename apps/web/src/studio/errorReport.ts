@@ -2,7 +2,7 @@ import { version as appVersion } from "../../package.json";
 
 /** Public issue form. People paste the report after signing in with their own account. */
 export const GITHUB_NEW_ISSUE_URL =
-  "https://github.com/SparkRocketLab/Gridfinity-Design-Studio/issues/new?template=bug_report.yml";
+  "https://github.com/SparkRocketLab/Gridfinity-Foundry/issues/new?template=bug_report.yml";
 
 const BREADCRUMB_LIMIT = 8;
 const DUPLICATE_WINDOW_MS = 1500;

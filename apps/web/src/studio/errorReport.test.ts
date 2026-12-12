@@ -83,7 +83,7 @@ describe("presentErrorReport", () => {
     expect(seen[0]).toContain("render failed");
     expect(seen[0]).toContain("Opened Baseplate");
     expect(GITHUB_NEW_ISSUE_URL).toBe(
-      "https://github.com/SparkRocketLab/Gridfinity-Design-Studio/issues/new?template=bug_report.yml",
+      "https://github.com/SparkRocketLab/Gridfinity-Foundry/issues/new?template=bug_report.yml",
     );
     stop();
   });

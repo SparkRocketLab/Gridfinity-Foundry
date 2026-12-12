@@ -1,0 +1,35 @@
+app-id: com.sparkrocketlab.GridfinityFoundry
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: gridfinity-studio
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --share=network
+  - --filesystem=home
+  - --filesystem=xdg-download
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+  env:
+    CARGO_HOME: /run/build/gridfinity-foundry/cargo
+modules:
+  - name: gridfinity-foundry
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ..
+    build-commands:
+      - npm ci
+      - npm run build
+      - cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - install -Dm755 apps/desktop/src-tauri/target/release/gridfinity-studio -t /app/bin/
+      - install -Dm644 flatpak/com.sparkrocketlab.GridfinityFoundry.desktop /app/share/applications/com.sparkrocketlab.GridfinityFoundry.desktop
+      - install -Dm644 flatpak/com.sparkrocketlab.GridfinityFoundry.metainfo.xml /app/share/metainfo/com.sparkrocketlab.GridfinityFoundry.metainfo.xml
+      - install -Dm644 apps/desktop/src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.sparkrocketlab.GridfinityFoundry.png
+      - install -Dm644 apps/desktop/src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/com.sparkrocketlab.GridfinityFoundry.png
