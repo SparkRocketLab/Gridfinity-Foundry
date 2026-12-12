@@ -14,6 +14,13 @@ describe("export dialog copy", () => {
     );
   });
 
+  it("titles a Prusa 3MF export", () => {
+    expect(exportDialogTitle("prusa-3mf")).toBe("Exporting Prusa 3MF");
+    expect(exportDialogIntro("baseplate", "prusa-3mf")).toMatch(
+      /PrusaSlicer 3MF/i,
+    );
+  });
+
   it("describes a baseplate solid rebuild", () => {
     expect(exportDialogIntro("baseplate", "stl")).toMatch(/watertight solid/i);
     expect(exportDialogIntro("baseplate", "step")).toMatch(/STEP/i);

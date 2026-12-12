@@ -1,14 +1,44 @@
 import { strToU8, zipSync } from "fflate";
-import { DEFAULT_GRIDFINITY_PROFILE } from "@gridfinity-studio/document";
 import type { MeshPreview } from "@gridfinity-studio/geometry";
+
+export const FILAMENT_TYPES = ["PLA", "PETG"] as const;
+export type FilamentType = (typeof FILAMENT_TYPES)[number];
 
 export type Bambu3mfOptions = {
   gridSizeMm?: number;
+  filament?: FilamentType;
 };
 
+export type Prusa3mfOptions = {
+  gridSizeMm?: number;
+  filament?: FilamentType;
+};
+
+function filamentType(value: FilamentType | undefined): FilamentType {
+  return value === "PETG" ? "PETG" : "PLA";
+}
+
+function filamentSettingsId(filament: FilamentType): string {
+  return filament === "PETG" ? "Generic PETG" : "Generic PLA";
+}
+
 const BAMBU_STUDIO_VERSION = "02.02.00.00";
+const PRUSA_SLICER_VERSION = "2.9.2";
 /** PartPlate stride is bed * (1 + 1/5). */
 const BAMBU_PART_PLATE_GAP = 1 / 5;
+const PACK_GAP_MM = 4;
+
+type PrinterBed = {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+};
+
+type PlateOriginFn = (
+  plateIndex: number,
+  plateCount: number,
+  printer: PrinterBed,
+) => { x: number; y: number };
 
 type BambuPrinter = {
   model: string;
@@ -43,7 +73,7 @@ const BAMBU_H2S: BambuPrinter = {
 function partFitsPrinter(
   widthMm: number,
   depthMm: number,
-  printer: BambuPrinter,
+  printer: PrinterBed,
 ): boolean {
   return (
     (widthMm <= printer.widthMm && depthMm <= printer.depthMm) ||
@@ -69,7 +99,7 @@ function bambuPlateColumnCount(plateCount: number): number {
 function bambuPlateOrigin(
   plateIndex: number,
   plateCount: number,
-  printer: BambuPrinter,
+  printer: PrinterBed,
 ): { x: number; y: number } {
   const cols = Math.max(1, bambuPlateColumnCount(plateCount));
   const col = plateIndex % cols;
@@ -194,7 +224,7 @@ function partName(mesh: MeshPreview, index: number): string {
 function partFitsBed(
   widthMm: number,
   depthMm: number,
-  printer: BambuPrinter,
+  printer: PrinterBed,
 ): boolean {
   return (
     widthMm <= printer.widthMm + 1e-6 && depthMm <= printer.depthMm + 1e-6
@@ -224,7 +254,7 @@ function rotateLocalMesh90(local: LocalMesh): LocalMesh {
   };
 }
 
-function orientOnBed(local: LocalMesh, printer: BambuPrinter): LocalMesh {
+function orientOnBed(local: LocalMesh, printer: PrinterBed): LocalMesh {
   const width = local.aabb.maxX;
   const depth = local.aabb.maxY;
   if (partFitsBed(width, depth, printer)) {
@@ -236,34 +266,84 @@ function orientOnBed(local: LocalMesh, printer: BambuPrinter): LocalMesh {
   return local;
 }
 
-function packPlateAndStrip(
+type StripPack = {
+  packW: number;
+  packD: number;
+  local: Array<{ tx: number; ty: number }>;
+};
+
+type PlateStripPack = {
+  stack: "x" | "y";
+  pack: StripPack;
+  groupW: number;
+  groupD: number;
+};
+
+/** Pack strips in rows along X, wrapping when they exceed maxWidthMm. */
+function layoutStripPack(
+  strips: Array<{ widthMm: number; depthMm: number }>,
+  maxWidthMm: number,
+  gapMm: number,
+): StripPack {
+  let cursorX = 0;
+  let cursorY = 0;
+  let rowHeight = 0;
+  let packW = 0;
+  const local: Array<{ tx: number; ty: number }> = [];
+  for (const strip of strips) {
+    if (cursorX > 1e-6 && cursorX + strip.widthMm > maxWidthMm + 1e-6) {
+      cursorX = 0;
+      cursorY += rowHeight + gapMm;
+      rowHeight = 0;
+    }
+    local.push({ tx: cursorX, ty: cursorY });
+    cursorX += strip.widthMm + gapMm;
+    rowHeight = Math.max(rowHeight, strip.depthMm);
+    packW = Math.max(packW, cursorX - gapMm);
+  }
+  return {
+    packW,
+    packD: strips.length === 0 ? 0 : cursorY + rowHeight,
+    local,
+  };
+}
+
+/**
+ * Fit peanuts on the same bed as a plate by shifting the plate off-center.
+ * Prefer stacking peanuts below (south / −Y) when plate + gap + pack fits.
+ */
+function packPlateAndStrips(
   plateW: number,
   plateD: number,
-  stripW: number,
-  stripD: number,
-  printer: BambuPrinter,
-  gapMm = 4,
-): { stack: "x" | "y"; groupW: number; groupD: number } | null {
-  const southMargin = (printer.depthMm - plateD) / 2;
-  const westMargin = (printer.widthMm - plateW) / 2;
+  strips: Array<{ widthMm: number; depthMm: number }>,
+  printer: PrinterBed,
+  gapMm = PACK_GAP_MM,
+): PlateStripPack | null {
+  if (strips.length === 0) {
+    return null;
+  }
+  const yPack = layoutStripPack(strips, printer.widthMm, gapMm);
   if (
-    Math.max(plateW, stripW) <= printer.widthMm + 1e-6 &&
-    southMargin >= stripD + gapMm - 1e-6
+    Math.max(plateW, yPack.packW) <= printer.widthMm + 1e-6 &&
+    plateD + gapMm + yPack.packD <= printer.depthMm + 1e-6
   ) {
     return {
       stack: "y",
-      groupW: Math.max(plateW, stripW),
-      groupD: plateD + gapMm + stripD,
+      pack: yPack,
+      groupW: Math.max(plateW, yPack.packW),
+      groupD: plateD + gapMm + yPack.packD,
     };
   }
+  const xPack = layoutStripPack(strips, printer.depthMm, gapMm);
   if (
-    Math.max(plateD, stripD) <= printer.depthMm + 1e-6 &&
-    westMargin >= stripW + gapMm - 1e-6
+    Math.max(plateD, xPack.packD) <= printer.depthMm + 1e-6 &&
+    plateW + gapMm + xPack.packW <= printer.widthMm + 1e-6
   ) {
     return {
       stack: "x",
-      groupW: plateW + gapMm + stripW,
-      groupD: Math.max(plateD, stripD),
+      pack: xPack,
+      groupW: plateW + gapMm + xPack.packW,
+      groupD: Math.max(plateD, xPack.packD),
     };
   }
   return null;
@@ -319,7 +399,11 @@ function weldMesh(local: LocalMesh): {
   return { vertices: indexOf.vertices, triangles };
 }
 
-function writeMeshXml(local: LocalMesh): { vertices: string; triangles: string } {
+function writeMeshXml(local: LocalMesh): {
+  vertices: string;
+  triangles: string;
+  triangleCount: number;
+} {
   const welded = weldMesh(local);
   return {
     vertices: welded.vertices
@@ -334,52 +418,75 @@ function writeMeshXml(local: LocalMesh): { vertices: string; triangles: string }
           `          <triangle v1="${a}" v2="${b}" v3="${c}"/>`,
       )
       .join("\n"),
+    triangleCount: welded.triangles.length,
   };
 }
 
-function placeObjects(
-  meshes: MeshPreview[],
-  _gridSizeMm: number,
-): { placed: PlacedObject[]; printer: BambuPrinter } {
+function collectParts(meshes: MeshPreview[]): {
+  plates: Array<{ mesh: LocalMesh; source: MeshPreview; index: number }>;
+  strips: MeshPreview[];
+} {
   const segments = meshes.filter((mesh) => mesh.role === "baseplate-segment");
   const peanuts = meshes.filter((mesh) => mesh.role === "peanut");
   const leftover = meshes.filter(
     (mesh) => mesh.role !== "baseplate-segment" && mesh.role !== "peanut",
   );
-  const rawPlates = (segments.length > 0 ? segments : leftover).map(
+  const plates = (segments.length > 0 ? segments : leftover).map(
     (mesh, index) => ({
       mesh: localizeMesh(mesh),
       source: mesh,
       index,
     }),
   );
-  if (rawPlates.length === 0) {
+  if (plates.length === 0) {
     throw new Error("No mesh available to export");
   }
+  return { plates, strips: peanuts };
+}
 
-  const printer = chooseBambuPrinter(
-    rawPlates.map((plate) => ({
-      widthMm: plate.mesh.aabb.maxX,
-      depthMm: plate.mesh.aabb.maxY,
-    })),
-  );
+function stackedGroupOrigin(
+  origin: { x: number; y: number },
+  printer: PrinterBed,
+  groupW: number,
+  groupD: number,
+): { x: number; y: number } {
+  return {
+    x: origin.x + (printer.widthMm - groupW) / 2,
+    y: origin.y + (printer.depthMm - groupD) / 2,
+  };
+}
+
+function placeCollected(
+  rawPlates: Array<{ mesh: LocalMesh; source: MeshPreview; index: number }>,
+  rawStrips: MeshPreview[],
+  printer: PrinterBed,
+  plateOrigin: PlateOriginFn,
+): PlacedObject[] {
   const plates = rawPlates.map((plate) => ({
     ...plate,
     mesh: orientOnBed(plate.mesh, printer),
   }));
-  const strips = peanuts.map((mesh) => orientOnBed(localizeMesh(mesh), printer));
-  const firstStrip = strips[0];
-  const pack =
-    firstStrip && strips.length === 1
-      ? packPlateAndStrip(
-          plates[0]!.mesh.aabb.maxX,
-          plates[0]!.mesh.aabb.maxY,
-          firstStrip.aabb.maxX,
-          firstStrip.aabb.maxY,
-          printer,
-        )
-      : null;
-  const extraStripPlate = strips.length > 0 && !pack;
+  const strips = rawStrips.map((mesh) =>
+    orientOnBed(localizeMesh(mesh), printer),
+  );
+  const stripSizes = strips.map((strip) => ({
+    widthMm: strip.aabb.maxX,
+    depthMm: strip.aabb.maxY,
+  }));
+  let packed: { plateIndex: number; layout: PlateStripPack } | null = null;
+  for (const plate of plates) {
+    const layout = packPlateAndStrips(
+      plate.mesh.aabb.maxX,
+      plate.mesh.aabb.maxY,
+      stripSizes,
+      printer,
+    );
+    if (layout) {
+      packed = { plateIndex: plate.index, layout };
+      break;
+    }
+  }
+  const extraStripPlate = strips.length > 0 && !packed;
   const plateCount = plates.length + (extraStripPlate ? 1 : 0);
 
   const placed: PlacedObject[] = [];
@@ -392,7 +499,7 @@ function placeObjects(
     return { meshId, objectId };
   };
   const plateCorner = (plateIndex: number, widthMm: number, depthMm: number) => {
-    const origin = bambuPlateOrigin(plateIndex, plateCount, printer);
+    const origin = plateOrigin(plateIndex, plateCount, printer);
     return {
       tx: origin.x + (printer.widthMm - widthMm) / 2,
       ty: origin.y + (printer.depthMm - depthMm) / 2,
@@ -402,7 +509,26 @@ function placeObjects(
   for (const plate of plates) {
     const width = plate.mesh.aabb.maxX;
     const depth = plate.mesh.aabb.maxY;
-    const pose = plateCorner(plate.index, width, depth);
+    const origin = plateOrigin(plate.index, plateCount, printer);
+    let pose = plateCorner(plate.index, width, depth);
+    if (packed && packed.plateIndex === plate.index) {
+      const group = stackedGroupOrigin(
+        origin,
+        printer,
+        packed.layout.groupW,
+        packed.layout.groupD,
+      );
+      pose =
+        packed.layout.stack === "y"
+          ? {
+              tx: origin.x + (printer.widthMm - width) / 2,
+              ty: group.y + packed.layout.pack.packD + PACK_GAP_MM,
+            }
+          : {
+              tx: group.x + packed.layout.pack.packW + PACK_GAP_MM,
+              ty: origin.y + (printer.depthMm - depth) / 2,
+            };
+    }
     placed.push({
       ...allocIds(),
       name: partName(plate.source, plate.index),
@@ -414,45 +540,50 @@ function placeObjects(
     });
   }
 
-  if (firstStrip && pack) {
-    const plate = plates[0]!;
-    const origin = bambuPlateOrigin(0, plateCount, printer);
-    const gap = 4;
-    const platePose = plateCorner(0, plate.mesh.aabb.maxX, plate.mesh.aabb.maxY);
-    const pose =
-      pack.stack === "y"
+  if (packed) {
+    const origin = plateOrigin(packed.plateIndex, plateCount, printer);
+    const group = stackedGroupOrigin(
+      origin,
+      printer,
+      packed.layout.groupW,
+      packed.layout.groupD,
+    );
+    const packOrigin =
+      packed.layout.stack === "y"
         ? {
-            tx: origin.x + (printer.widthMm - firstStrip.aabb.maxX) / 2,
-            ty: platePose.ty - gap - firstStrip.aabb.maxY,
+            x: origin.x + (printer.widthMm - packed.layout.pack.packW) / 2,
+            y: group.y,
           }
         : {
-            tx: platePose.tx - gap - firstStrip.aabb.maxX,
-            ty: origin.y + (printer.depthMm - firstStrip.aabb.maxY) / 2,
+            x: group.x,
+            y: origin.y + (printer.depthMm - packed.layout.pack.packD) / 2,
           };
-    placed.push({
-      ...allocIds(),
-      name: partName(firstStrip.mesh, placed.length),
-      mesh: firstStrip,
-      plateIndex: 0,
-      tx: pose.tx,
-      ty: pose.ty,
-      tz: 0,
-    });
+    for (const [index, strip] of strips.entries()) {
+      const local = packed.layout.pack.local[index]!;
+      placed.push({
+        ...allocIds(),
+        name: partName(strip.mesh, placed.length),
+        mesh: strip,
+        plateIndex: packed.plateIndex,
+        tx: packOrigin.x + local.tx,
+        ty: packOrigin.y + local.ty,
+        tz: 0,
+      });
+    }
   } else if (strips.length > 0) {
     const stripPlate = plates.length;
-    const origin = bambuPlateOrigin(stripPlate, plateCount, printer);
-    const gap = 4;
-    let cursorX = origin.x + gap;
-    let cursorY = origin.y + gap;
+    const origin = plateOrigin(stripPlate, plateCount, printer);
+    let cursorX = origin.x + PACK_GAP_MM;
+    let cursorY = origin.y + PACK_GAP_MM;
     let rowHeight = 0;
-    const maxX = origin.x + printer.widthMm - gap;
+    const maxX = origin.x + printer.widthMm - PACK_GAP_MM;
     for (const strip of strips) {
       if (
-        cursorX > origin.x + gap + 1e-6 &&
+        cursorX > origin.x + PACK_GAP_MM + 1e-6 &&
         cursorX + strip.aabb.maxX > maxX
       ) {
-        cursorX = origin.x + gap;
-        cursorY += rowHeight + gap;
+        cursorX = origin.x + PACK_GAP_MM;
+        cursorY += rowHeight + PACK_GAP_MM;
         rowHeight = 0;
       }
       placed.push({
@@ -464,12 +595,12 @@ function placeObjects(
         ty: cursorY,
         tz: 0,
       });
-      cursorX += strip.aabb.maxX + gap;
+      cursorX += strip.aabb.maxX + PACK_GAP_MM;
       rowHeight = Math.max(rowHeight, strip.aabb.maxY);
     }
   }
 
-  return { placed, printer };
+  return placed;
 }
 
 function modelXml(placed: PlacedObject[]): string {
@@ -599,7 +730,10 @@ function modelRelsXml(): string {
  * parses into a non-empty print config. Without it, Studio treats the file as
  * an old project and dumps every object onto one bed.
  */
-function projectSettingsJson(printer: BambuPrinter): string {
+function projectSettingsJson(
+  printer: BambuPrinter,
+  filament: FilamentType,
+): string {
   return `${JSON.stringify(
     {
       version: BAMBU_STUDIO_VERSION,
@@ -611,9 +745,9 @@ function projectSettingsJson(printer: BambuPrinter): string {
       nozzle_diameter: ["0.4"],
       extruder_type: ["DirectDrive"],
       filament_colour: ["#018001"],
-      filament_type: ["PLA"],
+      filament_type: [filament],
       filament_diameter: ["1.75"],
-      filament_settings_id: ["Generic PLA"],
+      filament_settings_id: [filamentSettingsId(filament)],
       print_settings_id: printer.printSettingsId,
       printable_area: [
         "0x0",
@@ -631,7 +765,8 @@ function projectSettingsJson(printer: BambuPrinter): string {
 
 /**
  * Bambu Studio project 3MF: one object per mesh, one plate per baseplate
- * segment, peanuts nested in grid cells. Not a generic or Prusa 3MF.
+ * segment. Peanuts share a plate when the plate can shift off-center to
+ * leave room below; otherwise they occupy their own plate.
  */
 export function writeBambu3mf(
   meshes: MeshPreview[],
@@ -640,15 +775,223 @@ export function writeBambu3mf(
   if (meshes.length === 0) {
     throw new Error("No mesh available to export");
   }
-  const gridSizeMm =
-    options.gridSizeMm ?? DEFAULT_GRIDFINITY_PROFILE.gridSizeMm;
-  const { placed, printer } = placeObjects(meshes, gridSizeMm);
+  const parts = collectParts(meshes);
+  const printer = chooseBambuPrinter(
+    parts.plates.map((plate) => ({
+      widthMm: plate.mesh.aabb.maxX,
+      depthMm: plate.mesh.aabb.maxY,
+    })),
+  );
+  const placed = placeCollected(
+    parts.plates,
+    parts.strips,
+    printer,
+    bambuPlateOrigin,
+  );
   return zipSync({
     "[Content_Types].xml": strToU8(contentTypesXml()),
     "_rels/.rels": strToU8(rootRelsXml()),
     "3D/3dmodel.model": strToU8(modelXml(placed)),
     "3D/_rels/3dmodel.model.rels": strToU8(modelRelsXml()),
     "Metadata/model_settings.config": strToU8(modelSettingsXml(placed)),
-    "Metadata/project_settings.config": strToU8(projectSettingsJson(printer)),
+    "Metadata/project_settings.config": strToU8(
+      projectSettingsJson(printer, filamentType(options.filament)),
+    ),
+  });
+}
+
+type PrusaPrinter = PrinterBed & {
+  printerModel: string;
+};
+
+const PRUSA_MK4: PrusaPrinter = {
+  printerModel: "MK4",
+  widthMm: 250,
+  depthMm: 210,
+  heightMm: 220,
+};
+
+const PRUSA_XL: PrusaPrinter = {
+  printerModel: "XL",
+  widthMm: 360,
+  depthMm: 360,
+  heightMm: 360,
+};
+
+function choosePrusaPrinter(
+  parts: Array<{ widthMm: number; depthMm: number }>,
+): PrusaPrinter {
+  if (
+    parts.every((part) => partFitsPrinter(part.widthMm, part.depthMm, PRUSA_MK4))
+  ) {
+    return PRUSA_MK4;
+  }
+  return PRUSA_XL;
+}
+
+function prusaBedGap(printer: PrinterBed): number {
+  return Math.min(100, Math.hypot(printer.widthMm, printer.depthMm) * 0.3);
+}
+
+/** PrusaSlicer 2.9 infers extra beds from this spiral grid of object positions. */
+function prusaGridCoords(index: number): { x: number; y: number } {
+  if (index === 0) {
+    return { x: 0, y: 0 };
+  }
+  let id = index + 1;
+  let a = 1;
+  while ((a + 1) * (a + 1) < id) {
+    a += 1;
+  }
+  id -= a * a;
+  let x = a;
+  let y = a;
+  if (id <= a) {
+    y = id - 1;
+  } else {
+    x = id - a - 1;
+  }
+  return { x, y };
+}
+
+function prusaPlateOrigin(
+  plateIndex: number,
+  _plateCount: number,
+  printer: PrinterBed,
+): { x: number; y: number } {
+  const coords = prusaGridCoords(plateIndex);
+  const gap = prusaBedGap(printer);
+  return {
+    x: coords.x * (printer.widthMm + gap),
+    y: coords.y * (printer.depthMm + gap),
+  };
+}
+
+function prusaIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function prusaModelXml(placed: PlacedObject[]): string {
+  const resources = placed.map((object, index) => {
+    const { vertices, triangles } = writeMeshXml(object.mesh);
+    const objectId = index + 1;
+    return `      <object id="${objectId}" name="${xmlEscape(object.name)}" type="model">
+        <mesh>
+          <vertices>
+${vertices}
+          </vertices>
+          <triangles>
+${triangles}
+          </triangles>
+        </mesh>
+      </object>`;
+  });
+  const items = placed.map(
+    (object, index) =>
+      `      <item objectid="${index + 1}" transform="1 0 0 0 1 0 0 0 1 ${fmt(object.tx)} ${fmt(object.ty)} ${fmt(object.tz)}"/>`,
+  );
+  const date = prusaIsoDate();
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">
+  <metadata name="slic3rpe:Version3mf">1</metadata>
+  <metadata name="Title">baseplate</metadata>
+  <metadata name="Designer"></metadata>
+  <metadata name="Description">baseplate</metadata>
+  <metadata name="Copyright"></metadata>
+  <metadata name="LicenseTerms"></metadata>
+  <metadata name="Rating"></metadata>
+  <metadata name="CreationDate">${date}</metadata>
+  <metadata name="ModificationDate">${date}</metadata>
+  <metadata name="Application">PrusaSlicer-${PRUSA_SLICER_VERSION}</metadata>
+  <resources>
+${resources.join("\n")}
+  </resources>
+  <build>
+${items.join("\n")}
+  </build>
+</model>
+`;
+}
+
+function prusaPrintConfig(printer: PrusaPrinter, filament: FilamentType): string {
+  const bed = `0x0,${printer.widthMm}x0,${printer.widthMm}x${printer.depthMm},0x${printer.depthMm}`;
+  return `; generated by PrusaSlicer ${PRUSA_SLICER_VERSION} on ${prusaIsoDate()} at 00:00:00 UTC
+
+; printer_model = ${printer.printerModel}
+; printer_variant = 0.4
+; bed_shape = ${bed}
+; max_print_height = ${printer.heightMm}
+; nozzle_diameter = 0.4
+; filament_type = ${filament}
+; filament_colour = #018001
+; layer_height = 0.2
+; fill_density = 20%
+; perimeters = 3
+`;
+}
+
+function prusaModelConfig(placed: PlacedObject[]): string {
+  const objects = placed.map((object, index) => {
+    const { triangleCount } = writeMeshXml(object.mesh);
+    const lastid = Math.max(0, triangleCount - 1);
+    return `  <object id="${index + 1}" instancescount="1">
+    <metadata type="object" key="name" value="${xmlEscape(object.name)}"/>
+    <volume firstid="0" lastid="${lastid}">
+      <metadata type="volume" key="name" value="${xmlEscape(object.name)}"/>
+      <metadata type="volume" key="volume_type" value="ModelPart"/>
+      <metadata type="volume" key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
+      <mesh edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>
+    </volume>
+  </object>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+${objects.join("\n")}
+</config>
+`;
+}
+
+function prusaContentTypesXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+  <Default Extension="config" ContentType="application/octet-stream"/>
+</Types>
+`;
+}
+
+/**
+ * PrusaSlicer project 3MF: one object per mesh, split segments on inferred
+ * extra beds. Peanuts share a bed when the plate can shift off-center.
+ */
+export function writePrusa3mf(
+  meshes: MeshPreview[],
+  options: Prusa3mfOptions = {},
+): Uint8Array {
+  if (meshes.length === 0) {
+    throw new Error("No mesh available to export");
+  }
+  const parts = collectParts(meshes);
+  const printer = choosePrusaPrinter(
+    parts.plates.map((plate) => ({
+      widthMm: plate.mesh.aabb.maxX,
+      depthMm: plate.mesh.aabb.maxY,
+    })),
+  );
+  const placed = placeCollected(
+    parts.plates,
+    parts.strips,
+    printer,
+    prusaPlateOrigin,
+  );
+  return zipSync({
+    "[Content_Types].xml": strToU8(prusaContentTypesXml()),
+    "_rels/.rels": strToU8(rootRelsXml()),
+    "3D/3dmodel.model": strToU8(prusaModelXml(placed)),
+    "Metadata/Slic3r_PE.config": strToU8(
+      prusaPrintConfig(printer, filamentType(options.filament)),
+    ),
+    "Metadata/Slic3r_PE_model.config": strToU8(prusaModelConfig(placed)),
   });
 }

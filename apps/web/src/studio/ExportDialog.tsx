@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-export type GeometryExportFormat = "stl" | "step" | "bambu-3mf";
+export type GeometryExportFormat = "stl" | "step" | "bambu-3mf" | "prusa-3mf";
 
 export type ExportUiState = {
   format: GeometryExportFormat;
@@ -46,6 +46,9 @@ export function exportDialogTitle(format: GeometryExportFormat): string {
   if (format === "bambu-3mf") {
     return "Exporting Bambu 3MF";
   }
+  if (format === "prusa-3mf") {
+    return "Exporting Prusa 3MF";
+  }
   return format === "step" ? "Exporting STEP" : "Exporting STL";
 }
 
@@ -55,6 +58,9 @@ export function exportDialogIntro(
 ): string {
   if (format === "bambu-3mf") {
     return "Writing a Bambu Studio 3MF with one plate per baseplate segment.";
+  }
+  if (format === "prusa-3mf") {
+    return "Writing a PrusaSlicer 3MF with one bed per baseplate segment.";
   }
   if (kind === "insert" || kind === "meshCutout") {
     return format === "step"

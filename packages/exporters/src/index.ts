@@ -1,12 +1,13 @@
 import { zipSync } from "fflate";
 import type { EvaluationResult, MeshPreview, SolidPreview } from "@gridfinity-studio/geometry";
 import { writeStep } from "./step.js";
-import { writeBambu3mf } from "./threemf.js";
+import { writeBambu3mf, writePrusa3mf, type FilamentType } from "./threemf.js";
 
 export type ExportFormat =
   | "stl"
   | "3mf"
   | "bambu-3mf"
+  | "prusa-3mf"
   | "step"
   | "dxf"
   | "svg"
@@ -28,6 +29,8 @@ export type ExportOptions = {
   splitZip?: boolean;
   /** Grid pitch used to nest peanuts in Bambu 3MF plates. */
   gridSizeMm?: number;
+  /** Filament written into Bambu and Prusa 3MF project settings. */
+  filament?: FilamentType;
 };
 
 function triangleNormal(
@@ -213,21 +216,35 @@ export async function exportModel(
   format: ExportFormat,
   options: ExportOptions = {},
 ): Promise<ExportResult> {
-  if (format !== "stl" && format !== "step" && format !== "bambu-3mf") {
+  if (
+    format !== "stl" &&
+    format !== "step" &&
+    format !== "bambu-3mf" &&
+    format !== "prusa-3mf"
+  ) {
     throw new Error(`Exporter for "${format}" is not implemented yet`);
   }
   if (evaluation.meshPreview.length === 0) {
     throw new Error("No mesh available to export");
   }
 
-  if (format === "bambu-3mf") {
-    const bytes = writeBambu3mf(evaluation.meshPreview, {
-      gridSizeMm: options.gridSizeMm,
-    });
+  if (format === "bambu-3mf" || format === "prusa-3mf") {
+    const bytes =
+      format === "prusa-3mf"
+        ? writePrusa3mf(evaluation.meshPreview, {
+            gridSizeMm: options.gridSizeMm,
+            filament: options.filament,
+          })
+        : writeBambu3mf(evaluation.meshPreview, {
+            gridSizeMm: options.gridSizeMm,
+            filament: options.filament,
+          });
     return {
       format,
       mimeType: "model/3mf",
-      filename: options.filename ?? "baseplate-bambu.3mf",
+      filename:
+        options.filename ??
+        (format === "prusa-3mf" ? "baseplate-prusa.3mf" : "baseplate-bambu.3mf"),
       bytes,
     };
   }
@@ -304,6 +321,9 @@ export function baseplateExportFilename(
   if (format === "bambu-3mf") {
     return `${base}-bambu.3mf`;
   }
+  if (format === "prusa-3mf") {
+    return `${base}-prusa.3mf`;
+  }
   if (multiPart) {
     return `${base}.zip`;
   }
@@ -349,6 +369,7 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "stl",
   "3mf",
   "bambu-3mf",
+  "prusa-3mf",
   "step",
   "dxf",
   "svg",
@@ -356,7 +377,8 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
 ];
 
 export { writeStep } from "./step.js";
-export { writeBambu3mf } from "./threemf.js";
+export { writeBambu3mf, writePrusa3mf } from "./threemf.js";
+export type { FilamentType } from "./threemf.js";
 
 /** Binary STL for one or more meshes (e.g. label plates). */
 export function writeMeshesStl(meshes: MeshPreview[]): Uint8Array {

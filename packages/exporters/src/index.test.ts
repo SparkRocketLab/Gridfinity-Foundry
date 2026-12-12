@@ -392,6 +392,7 @@ describe("exportModel bambu-3mf", () => {
     ) as {
       name?: string;
       filament_colour?: string[];
+      filament_type?: string[];
       printer_model?: string;
     };
     expect(project.name).toBe("project_settings");
@@ -410,6 +411,40 @@ describe("exportModel bambu-3mf", () => {
     const triangleCount = model.match(/<triangle\b/g)?.length ?? 0;
     expect(triangleCount).toBeGreaterThan(0);
     expect(vertexCount).toBeLessThan(triangleCount * 3);
+    expect(project.filament_type).toEqual(["PLA"]);
+  });
+
+  it("writes the chosen filament into Bambu and Prusa 3MF", async () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const evaluation = {
+      solids: [],
+      curves: [],
+      diagnostics: [],
+      meshPreview: [
+        {
+          ...mesh,
+          id: "seg-0-0",
+          label: "segment-0-0-1x1",
+          role: "baseplate-segment" as const,
+        },
+      ],
+    };
+    const bambu = await exportModel(evaluation, "bambu-3mf", { filament: "PETG" });
+    const bambuFiles = unzipSync(bambu.bytes);
+    const bambuProject = JSON.parse(
+      strFromU8(bambuFiles["Metadata/project_settings.config"]!),
+    ) as { filament_type?: string[]; filament_settings_id?: string[] };
+    expect(bambuProject.filament_type).toEqual(["PETG"]);
+    expect(bambuProject.filament_settings_id).toEqual(["Generic PETG"]);
+
+    const prusa = await exportModel(evaluation, "prusa-3mf", { filament: "PETG" });
+    const prusaFiles = unzipSync(prusa.bytes);
+    const config = strFromU8(prusaFiles["Metadata/Slic3r_PE.config"]!);
+    expect(config).toContain("; filament_type = PETG");
   });
 
   it("puts each segment on its own plate and packs a peanut raft on the first", async () => {
@@ -474,9 +509,79 @@ describe("exportModel bambu-3mf", () => {
     expect(first.minY).toBeGreaterThanOrEqual(0);
     expect(first.maxY).toBeLessThanOrEqual(256);
     expect(second.minX - first.minX).toBeCloseTo(stride, 5);
-    expect(second.minY - first.minY).toBeCloseTo(0, 5);
+    expect(first.minY).toBeGreaterThan(second.minY);
     expect(aabbOverlap(first, strip)).toBe(false);
     expect(strip.maxY).toBeLessThanOrEqual(first.minY + 1e-3);
+  });
+
+  it("shifts a plate off-center so peanuts sit below it on the same plate", async () => {
+    const plate = peanutStripBoxMesh(
+      "seg-0-0",
+      "segment-0-0-5x5",
+      220,
+      220,
+      4.65,
+    );
+    const strip = peanutStripBoxMesh("peanut-0", "peanut-strip-4", 40, 20, 4.65);
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [{ ...plate, role: "baseplate-segment" }, strip],
+      },
+      "bambu-3mf",
+    );
+
+    const files = unzipSync(result.bytes);
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const config = strFromU8(files["Metadata/model_settings.config"]!);
+    const ids = namedObjectIds(model);
+    const plates = plateObjectIds(config);
+    const plateBounds = meshWorldBounds(model, ids.get("segment-0-0-5x5")!);
+    const stripBounds = meshWorldBounds(model, ids.get("peanut-strip-4")!);
+
+    expect(plates).toHaveLength(1);
+    expect(plates[0]).toHaveLength(2);
+    expect(aabbOverlap(plateBounds, stripBounds)).toBe(false);
+    expect(stripBounds.maxY).toBeLessThanOrEqual(plateBounds.minY + 1e-3);
+    expect(plateBounds.minY).toBeGreaterThan((256 - 220) / 2 + 1);
+    expect(plateBounds.maxY).toBeLessThanOrEqual(256);
+    expect(stripBounds.minY).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps peanuts on a separate plate when they still do not fit after a shift", async () => {
+    const plate = peanutStripBoxMesh(
+      "seg-0-0",
+      "segment-0-0-6x6",
+      250,
+      250,
+      4.65,
+    );
+    const strip = peanutStripBoxMesh("peanut-0", "peanut-strip-4", 40, 20, 4.65);
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [{ ...plate, role: "baseplate-segment" }, strip],
+      },
+      "bambu-3mf",
+    );
+
+    const files = unzipSync(result.bytes);
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const config = strFromU8(files["Metadata/model_settings.config"]!);
+    const ids = namedObjectIds(model);
+    const plates = plateObjectIds(config);
+    const plateBounds = meshWorldBounds(model, ids.get("segment-0-0-6x6")!);
+    const stripBounds = meshWorldBounds(model, ids.get("peanut-strip-4")!);
+
+    expect(plates).toHaveLength(2);
+    expect(plates[0]).toEqual([ids.get("segment-0-0-6x6")]);
+    expect(plates[1]).toEqual([ids.get("peanut-strip-4")]);
+    expect(aabbOverlap(plateBounds, stripBounds)).toBe(false);
+    expect(stripBounds.minX).toBeGreaterThan(plateBounds.maxX);
   });
 
   it("places four plates on Bambu's PartPlate grid", async () => {
@@ -600,5 +705,144 @@ describe("exportModel bambu-3mf", () => {
     expect(bounds.maxY - bounds.minY).toBeCloseTo(210, 5);
     expect(bounds.maxX).toBeLessThanOrEqual(340);
     expect(bounds.maxY).toBeLessThanOrEqual(320);
+  });
+});
+
+describe("exportModel prusa-3mf", () => {
+  it("writes a PrusaSlicer 3MF with split segments on inferred beds", async () => {
+    const a = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const b = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          {
+            ...a,
+            id: "seg-0-0",
+            label: "segment-0-0-1x1",
+            role: "baseplate-segment",
+          },
+          {
+            ...b,
+            id: "seg-0-1",
+            label: "segment-0-1-1x1",
+            role: "baseplate-segment",
+          },
+          peanutStripBoxMesh("peanut-0", "peanut-strip-2"),
+        ],
+      },
+      "prusa-3mf",
+      { filename: baseplateExportFilename(2, 1, 42, true, "prusa-3mf") },
+    );
+
+    expect(result.format).toBe("prusa-3mf");
+    expect(result.mimeType).toBe("model/3mf");
+    expect(result.filename).toBe("baseplate-2x1-42mm-prusa.3mf");
+    expect(baseplateExportFilename(1, 1, 42, false, "prusa-3mf")).toBe(
+      "baseplate-1x1-42mm-prusa.3mf",
+    );
+
+    const files = unzipSync(result.bytes);
+    const names = Object.keys(files);
+    expect(names).toContain("3D/3dmodel.model");
+    expect(names).toContain("Metadata/Slic3r_PE.config");
+    expect(names).toContain("Metadata/Slic3r_PE_model.config");
+    expect(names.some((name) => /BambuStudio|project_settings/i.test(name))).toBe(
+      false,
+    );
+
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const printConfig = strFromU8(files["Metadata/Slic3r_PE.config"]!);
+    const modelConfig = strFromU8(files["Metadata/Slic3r_PE_model.config"]!);
+    expect(model).toContain("xmlns:slic3rpe=");
+    expect(model).toContain("slic3rpe:Version3mf");
+    expect(model).toMatch(/<metadata name="Application">PrusaSlicer-/);
+    expect(printConfig).toMatch(/printer_model\s*=\s*MK4/);
+    expect(printConfig).toMatch(/bed_shape\s*=\s*0x0,250x0,250x210,0x210/);
+    expect(modelConfig).toContain('key="name" value="segment-0-0-1x1"');
+    expect(modelConfig).toContain('key="name" value="peanut-strip-2"');
+
+    const ids = namedObjectIds(model);
+    const first = meshWorldBounds(model, ids.get("segment-0-0-1x1")!);
+    const second = meshWorldBounds(model, ids.get("segment-0-1-1x1")!);
+    const strip = meshWorldBounds(model, ids.get("peanut-strip-2")!);
+    const gap = Math.min(100, Math.hypot(250, 210) * 0.3);
+    expect(second.minX - first.minX).toBeCloseTo(250 + gap, 5);
+    expect(aabbOverlap(first, strip)).toBe(false);
+    expect(strip.maxY).toBeLessThanOrEqual(first.minY + 1e-3);
+    expect(first.minY).toBeGreaterThan(second.minY);
+  });
+
+  it("uses an XL bed when a segment is larger than MK4", async () => {
+    const mesh = peanutStripBoxMesh(
+      "seg-0-0",
+      "segment-0-0-6x6",
+      252,
+      252,
+      4.65,
+    );
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [{ ...mesh, role: "baseplate-segment" }],
+      },
+      "prusa-3mf",
+    );
+
+    const files = unzipSync(result.bytes);
+    const printConfig = strFromU8(files["Metadata/Slic3r_PE.config"]!);
+    expect(printConfig).toMatch(/printer_model\s*=\s*XL/);
+    expect(printConfig).toMatch(/bed_shape\s*=\s*0x0,360x0,360x360,0x360/);
+
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const ids = namedObjectIds(model);
+    const bounds = meshWorldBounds(model, ids.get("segment-0-0-6x6")!);
+    expect(bounds.minX).toBeGreaterThanOrEqual(0);
+    expect(bounds.maxX).toBeLessThanOrEqual(360);
+    expect(bounds.minY).toBeGreaterThanOrEqual(0);
+    expect(bounds.maxY).toBeLessThanOrEqual(360);
+  });
+
+  it("shifts a Prusa plate off-center so peanuts sit below it", async () => {
+    const plate = peanutStripBoxMesh(
+      "seg-0-0",
+      "segment-0-0-5x4",
+      200,
+      180,
+      4.65,
+    );
+    const strip = peanutStripBoxMesh("peanut-0", "peanut-strip-4", 40, 20, 4.65);
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [{ ...plate, role: "baseplate-segment" }, strip],
+      },
+      "prusa-3mf",
+    );
+
+    const files = unzipSync(result.bytes);
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const ids = namedObjectIds(model);
+    const plateBounds = meshWorldBounds(model, ids.get("segment-0-0-5x4")!);
+    const stripBounds = meshWorldBounds(model, ids.get("peanut-strip-4")!);
+    expect(aabbOverlap(plateBounds, stripBounds)).toBe(false);
+    expect(stripBounds.maxY).toBeLessThanOrEqual(plateBounds.minY + 1e-3);
+    expect(plateBounds.minY).toBeGreaterThan((210 - 180) / 2 + 1);
+    expect(plateBounds.maxY).toBeLessThanOrEqual(210);
+    expect(stripBounds.minY).toBeGreaterThanOrEqual(0);
   });
 });
