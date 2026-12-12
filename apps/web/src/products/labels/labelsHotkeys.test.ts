@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { shouldAddLabelOnReturn } from "./labelsHotkeys";
 
-function targetMatching(selectorPart: string) {
+function targetMatching(selectorPart: string): EventTarget {
   return {
     closest: (selector: string) =>
       selector.includes(selectorPart) ? {} : null,
-  };
+  } as unknown as EventTarget;
 }
 
 describe("shouldAddLabelOnReturn", () => {
@@ -13,7 +13,7 @@ describe("shouldAddLabelOnReturn", () => {
     expect(
       shouldAddLabelOnReturn({
         key: "Enter",
-        target: targetMatching("input") as EventTarget,
+        target: targetMatching("input"),
       }),
     ).toBe(true);
   });
@@ -22,7 +22,7 @@ describe("shouldAddLabelOnReturn", () => {
     expect(
       shouldAddLabelOnReturn({
         key: "Enter",
-        target: targetMatching("label-picker-menu") as EventTarget,
+        target: targetMatching("label-picker-menu"),
       }),
     ).toBe(false);
   });
@@ -31,13 +31,13 @@ describe("shouldAddLabelOnReturn", () => {
     expect(
       shouldAddLabelOnReturn({
         key: "Enter",
-        target: targetMatching("button") as EventTarget,
+        target: targetMatching("button"),
       }),
     ).toBe(false);
     expect(
       shouldAddLabelOnReturn({
         key: "Enter",
-        target: targetMatching("select") as EventTarget,
+        target: targetMatching("select"),
       }),
     ).toBe(false);
   });
