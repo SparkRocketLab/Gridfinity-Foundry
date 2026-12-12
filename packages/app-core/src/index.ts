@@ -39,6 +39,15 @@ export class DocumentSession {
     return this.document;
   }
 
+  /** Sets the design name without recording an undo step. */
+  rename(title: string): StudioDocument {
+    this.document = {
+      ...this.document,
+      meta: { ...this.document.meta, title },
+    };
+    return this.document;
+  }
+
   dispatch(command: Command, options?: { coalesce?: boolean }): StudioDocument {
     if (options?.coalesce && this.undoStack.length > 0) {
       const last = this.undoStack[this.undoStack.length - 1]!;
@@ -84,7 +93,14 @@ export class DocumentSession {
       return this.document;
     }
     const current = this.document;
-    this.document = command.invert(current);
+    const restored = command.invert(current);
+    this.document =
+      command.type === "SetTitle"
+        ? restored
+        : {
+            ...restored,
+            meta: { ...restored.meta, title: current.meta.title },
+          };
     this.redoStack.push(command);
     return this.document;
   }
@@ -102,7 +118,7 @@ export class DocumentSession {
 
 export function setTitleCommand(title: string): Command {
   return {
-    id: `set-title-${Date.now()}`,
+    id: "set-title",
     type: "SetTitle",
     label: `Rename to "${title}"`,
     apply: (doc) => ({

@@ -38,6 +38,19 @@ import {
 } from "./index.js";
 
 describe("DocumentSession", () => {
+  it("renames without clearing undo", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "A" }));
+    session.dispatch(
+      configureBaseplateCommand({ unitsX: 4, unitsY: 2 }),
+    );
+    session.rename("Shelf");
+    expect(session.Document.meta.title).toBe("Shelf");
+    expect(session.CanUndo).toBe(true);
+    session.undo();
+    expect(session.Document.meta.title).toBe("Shelf");
+    expect(session.CanUndo).toBe(false);
+  });
+
   it("applies commands and supports undo", () => {
     const session = new DocumentSession(createEmptyDocument({ title: "A" }));
     session.dispatch(setTitleCommand("B"));
