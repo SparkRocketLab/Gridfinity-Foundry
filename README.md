@@ -4,6 +4,15 @@ Parametric Gridfinity design that runs on your computer. Draw bins and baseplate
 
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
+## The studio
+
+<img src="docs/screenshots/home.png" alt="Home screen. Choose a bin, baseplate, photo cutout, 3D cutout, or labels." width="900">
+
+<img src="docs/screenshots/bin.png" alt="A 2 by 1 by 6 bin, 83.5 by 41.5 by 42 millimeters." width="440">
+<img src="docs/screenshots/baseplate.png" alt="A 3 by 2 lightweight baseplate, 126 by 84 millimeters." width="440">
+
+<img src="docs/screenshots/labels.png" alt="An M3 by 12 millimeter DIN 912 label for 12 millimeter tape." width="900">
+
 ## Install
 
 Download the latest release: [SparkRocketLab/Gridfinity-Foundry releases](https://github.com/SparkRocketLab/Gridfinity-Foundry/releases/latest).
