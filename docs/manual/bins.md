@@ -1,6 +1,6 @@
 ---
 title: Bins
-description: Size a Gridfinity bin, add magnets, a label ledge, a scoop, and dividers, then export STL or STEP.
+description: Size a Gridfinity bin, add magnets, a label ledge, a scoop, and dividers, then export STL, STEP, or 3MF.
 order: 2
 ---
 
@@ -38,4 +38,11 @@ Turn on **Magnet holes** to add the corner pockets. The Gridfinity magnet is 6.5
 
 ## Preview and export
 
-Bin color changes the preview only. Export writes the solid as STL or STEP. The button stays quiet until the solid is ready. A message about the bin not fitting stays in the app. It is a geometry note, and it is not sent anywhere.
+Bin color changes the preview only. The button stays quiet until the solid is ready.
+
+- **STL.** A mesh for a slicer.
+- **STEP.** A solid for another CAD tool.
+- **Bambu 3MF.** A Bambu Studio project with the bin on the bed and the filament from Preferences.
+- **Prusa 3MF.** A PrusaSlicer project with the same filament note.
+
+The filament setting is written into the 3MF. It does not change the bin. A message about the bin not fitting stays in the app. It is a geometry note, and it is not sent anywhere.

@@ -57,9 +57,15 @@ export function exportDialogIntro(
   format: GeometryExportFormat,
 ): string {
   if (format === "bambu-3mf") {
+    if (kind === "bin") {
+      return "Writing a Bambu Studio 3MF of the bin.";
+    }
     return "Writing a Bambu Studio 3MF with one plate per baseplate segment.";
   }
   if (format === "prusa-3mf") {
+    if (kind === "bin") {
+      return "Writing a PrusaSlicer 3MF of the bin.";
+    }
     return "Writing a PrusaSlicer 3MF with one bed per baseplate segment.";
   }
   if (kind === "insert" || kind === "meshCutout") {

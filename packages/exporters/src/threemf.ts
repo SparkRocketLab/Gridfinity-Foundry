@@ -871,7 +871,16 @@ function prusaIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function prusaModelXml(placed: PlacedObject[]): string {
+function prusaProjectTitle(
+  plates: Array<{ source: MeshPreview }>,
+): string {
+  if (plates.length > 0 && plates.every((plate) => plate.source.role === "bin")) {
+    return "bin";
+  }
+  return "baseplate";
+}
+
+function prusaModelXml(placed: PlacedObject[], title = "baseplate"): string {
   const resources = placed.map((object, index) => {
     const { vertices, triangles } = writeMeshXml(object.mesh);
     const objectId = index + 1;
@@ -894,9 +903,9 @@ ${triangles}
   return `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">
   <metadata name="slic3rpe:Version3mf">1</metadata>
-  <metadata name="Title">baseplate</metadata>
+  <metadata name="Title">${xmlEscape(title)}</metadata>
   <metadata name="Designer"></metadata>
-  <metadata name="Description">baseplate</metadata>
+  <metadata name="Description">${xmlEscape(title)}</metadata>
   <metadata name="Copyright"></metadata>
   <metadata name="LicenseTerms"></metadata>
   <metadata name="Rating"></metadata>
@@ -988,7 +997,9 @@ export function writePrusa3mf(
   return zipSync({
     "[Content_Types].xml": strToU8(prusaContentTypesXml()),
     "_rels/.rels": strToU8(rootRelsXml()),
-    "3D/3dmodel.model": strToU8(prusaModelXml(placed)),
+    "3D/3dmodel.model": strToU8(
+      prusaModelXml(placed, prusaProjectTitle(parts.plates)),
+    ),
     "Metadata/Slic3r_PE.config": strToU8(
       prusaPrintConfig(printer, filamentType(options.filament)),
     ),

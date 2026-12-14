@@ -359,6 +359,12 @@ export function binExportFilename(
     ? String(heightUnits)
     : heightUnits.toFixed(1);
   const base = `bin-${unitsX}x${unitsY}x${heightLabel}u`;
+  if (format === "bambu-3mf") {
+    return `${base}-bambu.3mf`;
+  }
+  if (format === "prusa-3mf") {
+    return `${base}-prusa.3mf`;
+  }
   if (format === "step") {
     return `${base}.step`;
   }

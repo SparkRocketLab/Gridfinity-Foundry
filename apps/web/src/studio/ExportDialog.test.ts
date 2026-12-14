@@ -35,4 +35,13 @@ describe("export dialog copy", () => {
     expect(exportDialogIntro("bin", "stl")).toMatch(/bin solid/i);
     expect(exportDialogIntro("bin", "step")).toMatch(/STEP/i);
   });
+
+  it("describes a bin 3MF as the bin", () => {
+    expect(exportDialogIntro("bin", "bambu-3mf")).toBe(
+      "Writing a Bambu Studio 3MF of the bin.",
+    );
+    expect(exportDialogIntro("bin", "prusa-3mf")).toBe(
+      "Writing a PrusaSlicer 3MF of the bin.",
+    );
+  });
 });

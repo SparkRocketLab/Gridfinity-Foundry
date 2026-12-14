@@ -26,7 +26,7 @@ Preferences is in the same menu.
 
 - **STL** is a mesh of the solid for a slicer. Bins, baseplates, photo cutouts, 3D cutouts, and printed label plates can all write one.
 - **STEP** is the same solid for another CAD tool. Label plates do not write STEP. They write STL.
-- **Bambu 3MF** and **Prusa 3MF** are for baseplates. A split plate becomes one plate, or one bed, per segment, and the file carries the filament from Preferences.
+- **Bambu 3MF** and **Prusa 3MF** are for bins and baseplates. A bin is one object on the bed. A split plate becomes one plate, or one bed, per segment. The file carries the filament from Preferences.
 - **PNG** is a tape label, at 9 mm or 12 mm tall.
 
 Preview colors, the theme, and the length unit are not in the STL or STEP. Open the design from the library when you want those again.

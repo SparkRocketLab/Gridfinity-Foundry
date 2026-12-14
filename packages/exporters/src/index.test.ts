@@ -11,6 +11,7 @@ import type { MeshPreview } from "@gridfinity-studio/geometry";
 import {
   baseplateExportFilename,
   baseplateStlFilename,
+  binExportFilename,
   exportModel,
 } from "./index.js";
 
@@ -844,5 +845,94 @@ describe("exportModel prusa-3mf", () => {
     expect(plateBounds.minY).toBeGreaterThan((210 - 180) / 2 + 1);
     expect(plateBounds.maxY).toBeLessThanOrEqual(210);
     expect(stripBounds.minY).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("exportModel bin 3mf", () => {
+  function shiftedBin(label: string): MeshPreview {
+    const mesh = peanutStripBoxMesh("bin-1", label, 83.5, 41.5, 42);
+    const positions = new Float32Array(mesh.positions);
+    for (let i = 0; i < positions.length; i += 3) {
+      positions[i] = positions[i]! + 120;
+      positions[i + 1] = positions[i + 1]! + 40;
+      positions[i + 2] = positions[i + 2]! + 12;
+    }
+    return { ...mesh, positions, role: "bin" };
+  }
+
+  it("names Bambu and Prusa bin files", () => {
+    expect(binExportFilename(2, 1, 6, "bambu-3mf")).toBe("bin-2x1x6u-bambu.3mf");
+    expect(binExportFilename(2, 1, 6, "prusa-3mf")).toBe("bin-2x1x6u-prusa.3mf");
+    expect(binExportFilename(1, 2, 3.5, "stl")).toBe("bin-1x2x3.5u.stl");
+    expect(binExportFilename(1, 1, 6, "step")).toBe("bin-1x1x6u.step");
+  });
+
+  it("writes a Bambu Studio 3MF with the bin on the bed", async () => {
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [shiftedBin("bin-2x1x6")],
+      },
+      "bambu-3mf",
+      {
+        filename: binExportFilename(2, 1, 6, "bambu-3mf"),
+        filament: "PETG",
+      },
+    );
+
+    expect(result.filename).toBe("bin-2x1x6u-bambu.3mf");
+    expect(result.mimeType).toBe("model/3mf");
+
+    const files = unzipSync(result.bytes);
+    const project = JSON.parse(
+      strFromU8(files["Metadata/project_settings.config"]!),
+    ) as { printer_model?: string; filament_type?: string[] };
+    expect(project.printer_model).toBe("Bambu Lab X1 Carbon");
+    expect(project.filament_type).toEqual(["PETG"]);
+
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const bounds = meshWorldBounds(model, namedObjectIds(model).get("bin-2x1x6")!);
+    expect(bounds.minZ).toBeCloseTo(0, 5);
+    expect(bounds.maxZ).toBeCloseTo(42, 5);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(83.5, 5);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(41.5, 5);
+    expect(bounds.minX).toBeCloseTo((256 - 83.5) / 2, 5);
+    expect(bounds.minY).toBeCloseTo((256 - 41.5) / 2, 5);
+  });
+
+  it("writes a PrusaSlicer 3MF titled as a bin", async () => {
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [shiftedBin("bin-2x1x6")],
+      },
+      "prusa-3mf",
+      {
+        filename: binExportFilename(2, 1, 6, "prusa-3mf"),
+        filament: "PETG",
+      },
+    );
+
+    expect(result.filename).toBe("bin-2x1x6u-prusa.3mf");
+
+    const files = unzipSync(result.bytes);
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const printConfig = strFromU8(files["Metadata/Slic3r_PE.config"]!);
+    expect(model).toContain('<metadata name="Title">bin</metadata>');
+    expect(model).toContain('<metadata name="Description">bin</metadata>');
+    expect(printConfig).toMatch(/printer_model\s*=\s*MK4/);
+    expect(printConfig).toMatch(/filament_type\s*=\s*PETG/);
+
+    const bounds = meshWorldBounds(model, namedObjectIds(model).get("bin-2x1x6")!);
+    expect(bounds.minZ).toBeCloseTo(0, 5);
+    expect(bounds.maxZ).toBeCloseTo(42, 5);
+    expect(bounds.maxX - bounds.minX).toBeCloseTo(83.5, 5);
+    expect(bounds.maxY - bounds.minY).toBeCloseTo(41.5, 5);
+    expect(bounds.minX).toBeCloseTo((250 - 83.5) / 2, 5);
+    expect(bounds.minY).toBeCloseTo((210 - 41.5) / 2, 5);
   });
 });

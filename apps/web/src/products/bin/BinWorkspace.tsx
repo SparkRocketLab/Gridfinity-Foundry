@@ -232,6 +232,7 @@ export function BinWorkspace({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
       canExport: pipeline.canExport && Boolean(bin),
+      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf"],
       projectTitle: doc.meta.title,
       onSaveDesign: async (title) => {
         const stored = await saveDesign(title);
@@ -242,7 +243,7 @@ export function BinWorkspace({
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
-        if (format !== "stl" && format !== "step") {
+        if (format === "png") {
           return;
         }
         void pipeline.download(format);
