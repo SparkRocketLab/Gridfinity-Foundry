@@ -10,18 +10,12 @@ import {
 import { getManifold, importSTLAsMesh, MeshShape, type Shape3D } from "replicad";
 import type { BuiltMesh } from "../baseplate/meshBuilder.js";
 import {
+  blobFromBytes,
   formatCadError,
   importCadSolid,
   offsetSolid,
 } from "../opencascade/importCad.js";
 import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
-
-function blobFromBytes(bytes: ArrayBuffer | Uint8Array): Blob {
-  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
-  return new Blob([copy.buffer], { type: "model/stl" });
-}
 
 type MeshBBox = {
   sizeX: number;
@@ -457,7 +451,7 @@ export async function cutBinWithStlMeshes(
       report(`Importing ${kindLabel} “${tool.name}”…`, base);
       let cutter: MeshShape;
       if (kind === "stl") {
-        cutter = await importSTLAsMesh(blobFromBytes(bytes));
+        cutter = await importSTLAsMesh(blobFromBytes(bytes, "model/stl"));
         if (clearance > 1e-6) {
           report(
             `Offsetting ${kindLabel} by ${clearance.toFixed(2)} mm…`,

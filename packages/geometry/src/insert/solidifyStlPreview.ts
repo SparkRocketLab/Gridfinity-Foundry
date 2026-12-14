@@ -1,5 +1,5 @@
 import { importSTLAsMesh } from "replicad";
-import { formatCadError } from "../opencascade/importCad.js";
+import { blobFromBytes, formatCadError } from "../opencascade/importCad.js";
 import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
 import { isOpenCascadeReady } from "../opencascade/runtime.js";
 import { solidifyMeshShape } from "./solidifyMesh.js";
@@ -23,13 +23,6 @@ export type SolidifyStlResult = {
   stlBytes: ArrayBuffer;
   warning?: string;
 };
-
-function blobFromBytes(bytes: ArrayBuffer | Uint8Array): Blob {
-  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
-  return new Blob([copy.buffer], { type: "model/stl" });
-}
 
 function flatNormals(
   positions: Float32Array,
@@ -81,7 +74,7 @@ export async function solidifyStlForPreview(
   }
 
   onProgress?.({ label: "Importing STL…", fraction: 0.15 });
-  let shape = await importSTLAsMesh(blobFromBytes(bytes));
+  let shape = await importSTLAsMesh(blobFromBytes(bytes, "model/stl"));
 
   onProgress?.({ label: "Filling hollow core…", fraction: 0.45 });
   const solidified = solidifyMeshShape(shape);

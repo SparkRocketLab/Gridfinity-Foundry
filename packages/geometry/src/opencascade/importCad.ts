@@ -22,7 +22,10 @@ export type CadBoundsMm = {
   center: { x: number; y: number; z: number };
 };
 
-function blobFromBytes(bytes: ArrayBuffer | Uint8Array, mimeType: string): Blob {
+export function blobFromBytes(
+  bytes: ArrayBuffer | Uint8Array,
+  mimeType: string,
+): Blob {
   const view =
     bytes instanceof Uint8Array
       ? bytes
