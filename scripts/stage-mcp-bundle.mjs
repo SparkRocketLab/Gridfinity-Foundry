@@ -19,6 +19,13 @@ import { fileURLToPath } from "node:url";
 
 const NODE_VERSION = "22.24.0";
 
+function run(file, args, options = {}) {
+  execFileSync(file, args, {
+    ...options,
+    shell: process.platform === "win32" && file === "npm",
+  });
+}
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = path.join(repoRoot, "apps/desktop/src-tauri/resources/mcp");
 const cacheDir = path.join(repoRoot, "apps/desktop/src-tauri/resources/.cache");
@@ -82,9 +89,11 @@ async function downloadNode(target) {
   if (!existsSync(path.join(extracted, target.binary))) {
     rmSync(extracted, { recursive: true, force: true });
     mkdirSync(extracted, { recursive: true });
-    execFileSync("tar", ["-xf", archive, "-C", extracted, "--strip-components=1"], {
-      stdio: "inherit",
-    });
+    execFileSync(
+      "tar",
+      ["-xf", archive, "-C", extracted, "--strip-components=1", "--no-same-owner"],
+      { stdio: "inherit" },
+    );
   }
   return path.join(extracted, target.binary);
 }
@@ -188,7 +197,7 @@ set "GRIDFINITY_FOUNDRY_MCP_BIN=%~dp0gridfinity-foundry-mcp.cmd"
 }
 
 const target = nodeTarget();
-execFileSync("npm", ["run", "build", "-w", "@gridfinity-studio/mcp"], {
+run("npm", ["run", "build", "-w", "@gridfinity-studio/mcp"], {
   cwd: repoRoot,
   stdio: "inherit",
 });
@@ -231,7 +240,7 @@ try {
       2,
     )}\n`,
   );
-  execFileSync(
+  run(
     "npm",
     ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"],
     {
