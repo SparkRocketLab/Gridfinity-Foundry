@@ -16,7 +16,7 @@ Pick the face that points down into the bin: Front, Back, Left, Right, Top, or B
 
 For the whistle shown here, select **Bottom**. Check the ring end in the solid preview before choosing **Use this face**.
 
-<!-- whistle-orient -->
+![Whistle model with the bottom face selected in Orient](../screenshots/whistle-orient.png)
 
 ## Layout
 
@@ -35,13 +35,13 @@ Lip Design and the bin size follow the same ideas as a [photo cutout](cutouts.md
 
 Choose **3D mesh** and **Small** clearance. This adds 1.5 mm on each side. Leave **Pocket offset** at 0 mm to keep half the whistle above the insert. Check the ring end for space along the bin wall.
 
-<!-- whistle-layout -->
+![Whistle positioned in the bin with 1.5 mm of clearance on every side](../screenshots/whistle-layout.png)
 
 ## Preview and export
 
 Orbit the pocket to inspect the recess around the ring. If the fit looks too tight, increase **Clearance** in Layout. Increase **Pocket offset** only if you want the whistle to sit deeper.
 
-<!-- whistle-preview -->
+![Preview of the whistle cavity in a 1 × 2 Gridfinity bin](../screenshots/whistle-preview.png)
 
 Preview colors for the bin and the insert stay in the app. Export writes the cutout solid.
 

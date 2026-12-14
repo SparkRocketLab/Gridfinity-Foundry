@@ -12,11 +12,11 @@ Put the tools on a Letter or A4 sheet and take a photo from above. The file can 
 
 The editor has two modes, Paper and Tool. In Paper, click the four corners of the sheet, starting at the bottom left. That calibration is what turns pixels into millimeters. Until the corners are set, Find tools stays off.
 
-In this example, the four corners of a Letter sheet set the scale. Keep the whole sheet in view until you have marked them.
+In this example, a vegetable peeler sits on the paper. The four corners of a Letter sheet set the scale. Keep the whole sheet in view until you have marked them.
 
 ## Trace
 
-<!-- photo-trace -->
+![Vegetable peeler outline traced on a photograph scaled with a sheet of Letter paper](../screenshots/photo-trace.png)
 
 **Find tools** looks for outlines on the page. **Add tool** starts a trace you click in yourself. Each tool has a name you can edit. A listed problem is a button: click it to select that outline.
 
@@ -24,7 +24,7 @@ In this example, the four corners of a Letter sheet set the scale. Keep the whol
 
 Zoom in where the outline changes direction. Drag a point to follow the edge, click an edge to add a point, or choose **Remove point** and click a stray point. Check a known length before moving to Layout.
 
-<!-- photo-detail -->
+![Zoomed view of the peeler handle with individual points ready to edit](../screenshots/photo-detail.png)
 
 ## Layout
 
@@ -51,13 +51,13 @@ Select a tool in the list to rotate or delete it. A collision is marked on that 
 
 In this 2 × 6 layout, the finger notch is 30 mm across and 18 mm deep. Drag it across the pocket where you would grip the tool. Check that the ends extend beyond the traced outline so your fingertips have room on both sides.
 
-<!-- photo-layout -->
+![2 × 6 insert layout with a 30 mm finger notch selected](../screenshots/photo-layout.png)
 
 ## Preview and export
 
 Orbit the insert and check where the notch meets the tool pocket. If the grip is hard to reach, go back to **Layout** and move the notch.
 
-<!-- photo-preview -->
+![Preview of the fitted insert with the finger notch crossing the peeler pocket](../screenshots/photo-preview.png)
 
 Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes the insert solid.
 

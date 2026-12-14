@@ -10,17 +10,17 @@ The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The
 
 ## Two ways to fit a tool
 
-**[Start with a photo](docs/manual/cutouts.md).** Use the corners of a sheet of paper to scale the photo, refine the outline, and put a finger notch where you grip the tool. The example fits a 2 × 6 bin.
+**[Start with a photo](docs/manual/cutouts.md).** Put a peeler on a sheet of paper. Use the corners of a sheet of paper to scale the photo, refine the outline, and put a finger notch where you grip the tool. The example fits a 2 × 6 bin.
 
-<!-- photo-trace -->
+![Vegetable peeler outline traced on a photograph scaled with a sheet of Letter paper](docs/screenshots/photo-trace.png)
 
-<!-- photo-preview -->
+![Preview of the fitted insert with the finger notch crossing the peeler pocket](docs/screenshots/photo-preview.png)
 
 **[Start with a 3D model](docs/manual/3d-cutouts.md).** Choose which face points down and set the clearance. The whistle below sits halfway into a 1 × 2 bin with 1.5 mm of room on each side.
 
-<!-- whistle-orient -->
+![Whistle model with the bottom face selected in Orient](docs/screenshots/whistle-orient.png)
 
-<!-- whistle-preview -->
+![Preview of the whistle cavity in a 1 × 2 Gridfinity bin](docs/screenshots/whistle-preview.png)
 
 ## The studio
 
