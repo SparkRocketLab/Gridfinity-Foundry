@@ -73,7 +73,11 @@ export const GRIDFINITY = {
    * Matching label plates should use the same (or slightly smaller) radius.
    */
   labelPrintedSlotCornerRadiusMm: 1.2,
-  /** @deprecated Full-side ledges span wall-to-wall; kept for legacy labelSlotBox. */
+  /**
+   * Older full-side ledges inset from the compartment ends.
+   * Live ledges span wall to wall. Kept so existing readers of the profile
+   * still see 0.8.
+   */
   labelLedgeSideInsetMm: 0.8,
   /** Minimum custom along-wall label length (mm). */
   labelLengthMinMm: 8,

@@ -354,18 +354,6 @@ export function lightweightScoopSpecs(
   return specs;
 }
 
-/** @deprecated Prefer lightweightScoopSpecs for chamfered rib scoops. */
-export function lightweightTopScoopPockets(
-  params: InsertMeshParams,
-  stack: BinFloorStack,
-): PocketRegion[] {
-  return lightweightScoopSpecs(params, stack).map((scoop) => ({
-    points: scoop.bottomPoints,
-    depthMm: Math.max(0.4, stack.cavityTopZ - scoop.scoopZ),
-    role: "pocket" as const,
-  }));
-}
-
 /**
  * Open-bin pockets: one cavity, or a compartment grid with interior walls.
  * Lightweight scoops are applied separately (chamfered) so tool cutouts keep
@@ -707,69 +695,4 @@ export function fingerScoopSpecs(
     });
   }
   return specs;
-}
-
-/** @deprecated Outer-wall cut boxes are replaced by interior labelLedgeSpecs. */
-export type LabelSlotBox = {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-  minZ: number;
-  maxZ: number;
-};
-
-/** @deprecated Use labelLedgeSpecs for interior 45° ledges. */
-export function labelSlotBox(
-  widthMm: number,
-  depthMm: number,
-  cavityTopZ: number,
-  frontSide: BinFrontSide = "south",
-): LabelSlotBox {
-  const depth = GRIDFINITY.labelTape12DepthMm;
-  const inset = GRIDFINITY.labelLedgeSideInsetMm;
-  const minZ = Math.max(
-    0,
-    cavityTopZ - GRIDFINITY.labelLedgeThicknessMm - depth,
-  );
-  const maxZ = cavityTopZ + 0.2;
-  switch (frontSide) {
-    case "north":
-      return {
-        minX: inset,
-        maxX: widthMm - inset,
-        minY: depthMm - depth,
-        maxY: depthMm,
-        minZ,
-        maxZ,
-      };
-    case "east":
-      return {
-        minX: widthMm - depth,
-        maxX: widthMm,
-        minY: inset,
-        maxY: depthMm - inset,
-        minZ,
-        maxZ,
-      };
-    case "west":
-      return {
-        minX: 0,
-        maxX: depth,
-        minY: inset,
-        maxY: depthMm - inset,
-        minZ,
-        maxZ,
-      };
-    case "south":
-    default:
-      return {
-        minX: inset,
-        maxX: widthMm - inset,
-        minY: 0,
-        maxY: depth,
-        minZ,
-        maxZ,
-      };
-  }
 }
