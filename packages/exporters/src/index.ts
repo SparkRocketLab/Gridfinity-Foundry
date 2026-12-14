@@ -161,6 +161,22 @@ function partNameForMesh(mesh: MeshPreview, index: number): string {
   return `part-${index + 1}`;
 }
 
+/** `base.ext`, then `base-2.ext`, `base-3.ext`, … for names already taken. */
+function takeUniqueEntryName(
+  usedNames: Set<string>,
+  base: string,
+  ext: string,
+): string {
+  let filename = `${base}.${ext}`;
+  let suffix = 2;
+  while (usedNames.has(filename)) {
+    filename = `${base}-${suffix}.${ext}`;
+    suffix += 1;
+  }
+  usedNames.add(filename);
+  return filename;
+}
+
 function localizeMeshXY(mesh: MeshPreview): MeshPreview {
   let minX = Infinity;
   let minY = Infinity;
@@ -293,14 +309,11 @@ export async function exportModel(
   const usedNames = new Set<string>();
   for (const [index, mesh] of meshes.entries()) {
     const local = localizeMeshXY(mesh);
-    let base = partNameForMesh(mesh, index);
-    let filename = `${base}.${ext}`;
-    let suffix = 2;
-    while (usedNames.has(filename)) {
-      filename = `${base}-${suffix}.${ext}`;
-      suffix += 1;
-    }
-    usedNames.add(filename);
+    const filename = takeUniqueEntryName(
+      usedNames,
+      partNameForMesh(mesh, index),
+      ext,
+    );
     files[filename] =
       format === "step"
         ? stepBytesForPart(evaluation, mesh, index)
@@ -328,22 +341,31 @@ export function baseplateStlFilename(
   return `baseplate-${columns}x${rows}-${gridSizeMm}mm.stl`;
 }
 
-export function baseplateExportFilename(
-  columns: number,
-  rows: number,
-  gridSizeMm: number,
-  multiPart: boolean,
-  format: ExportFormat = "stl",
+const MODEL_EXPORT_SUFFIX: Partial<Record<ExportFormat, string>> = {
+  "bambu-3mf": "-bambu.3mf",
+  "prusa-3mf": "-prusa.3mf",
+  solidcraft: ".sc",
+};
+
+function heightUnitsLabel(heightUnits: number): string {
+  return Number.isInteger(heightUnits)
+    ? String(heightUnits)
+    : heightUnits.toFixed(1);
+}
+
+/**
+ * Filename for a bin or baseplate.
+ * Slicer and SolidCraft suffixes win over the multi-part zip name.
+ * Other formats fall through to `.step`, `.stl`, or `.zip`.
+ */
+function modelExportFilename(
+  base: string,
+  format: ExportFormat,
+  multiPart = false,
 ): string {
-  const base = `baseplate-${columns}x${rows}-${gridSizeMm}mm`;
-  if (format === "bambu-3mf") {
-    return `${base}-bambu.3mf`;
-  }
-  if (format === "prusa-3mf") {
-    return `${base}-prusa.3mf`;
-  }
-  if (format === "solidcraft") {
-    return `${base}.sc`;
+  const suffix = MODEL_EXPORT_SUFFIX[format];
+  if (suffix) {
+    return `${base}${suffix}`;
   }
   if (multiPart) {
     return `${base}.zip`;
@@ -354,20 +376,30 @@ export function baseplateExportFilename(
   return `${base}.stl`;
 }
 
+export function baseplateExportFilename(
+  columns: number,
+  rows: number,
+  gridSizeMm: number,
+  multiPart: boolean,
+  format: ExportFormat = "stl",
+): string {
+  return modelExportFilename(
+    `baseplate-${columns}x${rows}-${gridSizeMm}mm`,
+    format,
+    multiPart,
+  );
+}
+
 export function insertExportFilename(
   unitsX: number,
   unitsY: number,
   heightUnits: number,
   format: ExportFormat = "stl",
 ): string {
-  const heightLabel = Number.isInteger(heightUnits)
-    ? String(heightUnits)
-    : heightUnits.toFixed(1);
-  const base = `insert-${unitsX}x${unitsY}x${heightLabel}u`;
-  if (format === "step") {
-    return `${base}.step`;
-  }
-  return `${base}.stl`;
+  return modelExportFilename(
+    `insert-${unitsX}x${unitsY}x${heightUnitsLabel(heightUnits)}u`,
+    format,
+  );
 }
 
 export function binExportFilename(
@@ -376,23 +408,10 @@ export function binExportFilename(
   heightUnits: number,
   format: ExportFormat = "stl",
 ): string {
-  const heightLabel = Number.isInteger(heightUnits)
-    ? String(heightUnits)
-    : heightUnits.toFixed(1);
-  const base = `bin-${unitsX}x${unitsY}x${heightLabel}u`;
-  if (format === "bambu-3mf") {
-    return `${base}-bambu.3mf`;
-  }
-  if (format === "prusa-3mf") {
-    return `${base}-prusa.3mf`;
-  }
-  if (format === "solidcraft") {
-    return `${base}.sc`;
-  }
-  if (format === "step") {
-    return `${base}.step`;
-  }
-  return `${base}.stl`;
+  return modelExportFilename(
+    `bin-${unitsX}x${unitsY}x${heightUnitsLabel(heightUnits)}u`,
+    format,
+  );
 }
 
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
@@ -438,14 +457,11 @@ export function exportMeshesStlBundle(
   const files: Record<string, Uint8Array> = {};
   const usedNames = new Set<string>();
   for (const [index, mesh] of meshes.entries()) {
-    let base = partNameForMesh(mesh, index);
-    let filename = `${base}.stl`;
-    let suffix = 2;
-    while (usedNames.has(filename)) {
-      filename = `${base}-${suffix}.stl`;
-      suffix += 1;
-    }
-    usedNames.add(filename);
+    const filename = takeUniqueEntryName(
+      usedNames,
+      partNameForMesh(mesh, index),
+      "stl",
+    );
     files[filename] = writeBinaryStl([localizeMeshXY(mesh)]);
   }
   const zipped = zipSync(files);

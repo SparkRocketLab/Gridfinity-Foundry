@@ -12,6 +12,7 @@ import {
   baseplateExportFilename,
   baseplateStlFilename,
   binExportFilename,
+  exportMeshesStlBundle,
   exportModel,
 } from "./index.js";
 
@@ -934,5 +935,30 @@ describe("exportModel bin 3mf", () => {
     expect(bounds.maxY - bounds.minY).toBeCloseTo(41.5, 5);
     expect(bounds.minX).toBeCloseTo((250 - 83.5) / 2, 5);
     expect(bounds.minY).toBeCloseTo((210 - 41.5) / 2, 5);
+  });
+});
+
+describe("zipped part names", () => {
+  it("numbers later parts that share a label", async () => {
+    const evaluation = {
+      solids: [],
+      curves: [],
+      diagnostics: [],
+      meshPreview: [
+        peanutStripBoxMesh("a", "plate"),
+        peanutStripBoxMesh("b", "plate"),
+      ],
+    };
+    const zipped = await exportModel(evaluation, "stl");
+    expect(Object.keys(unzipSync(zipped.bytes)).sort()).toEqual([
+      "plate-2.stl",
+      "plate.stl",
+    ]);
+
+    const labels = exportMeshesStlBundle(evaluation.meshPreview);
+    expect(Object.keys(unzipSync(labels.bytes)).sort()).toEqual([
+      "plate-2.stl",
+      "plate.stl",
+    ]);
   });
 });
