@@ -13,7 +13,13 @@ export type StudioProduct =
 
 export type StudioScreen = "home" | "about" | StudioProduct;
 
-export type StudioExportFormat = "stl" | "step" | "bambu-3mf" | "prusa-3mf" | "png";
+export type StudioExportFormat =
+  | "stl"
+  | "step"
+  | "bambu-3mf"
+  | "prusa-3mf"
+  | "solidcraft"
+  | "png";
 
 export type WorkspaceChrome = {
   canUndo: boolean;

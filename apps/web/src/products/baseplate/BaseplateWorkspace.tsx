@@ -406,7 +406,7 @@ export function BaseplateWorkspace({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
       canExport: pipeline.canExport,
-      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf"],
+      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
       projectTitle: doc.meta.title,
       onSaveDesign: async (title) => {
         const stored = await saveDesign(title);

@@ -369,6 +369,7 @@ export function useGeometryPipeline({
         const file = await exportModel(result, format, {
           filename: filenameRef.current(result, format),
           gridSizeMm: docRef.current.gridfinity.gridSizeMm,
+          document: docRef.current,
           filament,
           ...(splitZip !== undefined ? { splitZip } : {}),
         });

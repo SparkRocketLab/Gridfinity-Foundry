@@ -48,11 +48,12 @@ The default printer in Preferences is used for new designs. A design you have al
 
 ## Export
 
-Baseplates export four ways.
+Baseplates export five ways.
 
 - **STL.** A mesh for a slicer.
 - **STEP.** A solid for another CAD tool.
 - **Bambu 3MF.** One plate per segment, with the filament from Preferences.
 - **Prusa 3MF.** One bed per segment, with the same filament note.
+- **SolidCraft.** A parametric socket plate. Columns, rows, grid pitch, and edge spacers stay editable. Magnet pockets, screw holes, ultralight walls, and peanuts stay in the STL and STEP.
 
 The filament setting is written into the 3MF. It does not change the plate.

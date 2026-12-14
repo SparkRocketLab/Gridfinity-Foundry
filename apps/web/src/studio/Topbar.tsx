@@ -23,6 +23,7 @@ const EXPORT_FORMAT_LABEL: Record<StudioExportFormat, string> = {
   step: "STEP",
   "bambu-3mf": "Bambu 3MF",
   "prusa-3mf": "Prusa 3MF",
+  solidcraft: "SolidCraft",
   png: "PNG",
 };
 
@@ -33,6 +34,7 @@ const EXPORT_FORMAT_ICON: Record<
   stl: "box",
   step: "cuboid",
   png: "image",
+  solidcraft: "component",
 };
 
 function workspaceLabel(screen: StudioScreen, projectTitle?: string): string {

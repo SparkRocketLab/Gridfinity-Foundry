@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
 
-export type GeometryExportFormat = "stl" | "step" | "bambu-3mf" | "prusa-3mf";
+export type GeometryExportFormat =
+  | "stl"
+  | "step"
+  | "bambu-3mf"
+  | "prusa-3mf"
+  | "solidcraft";
 
 export type ExportUiState = {
   format: GeometryExportFormat;
@@ -49,6 +54,9 @@ export function exportDialogTitle(format: GeometryExportFormat): string {
   if (format === "prusa-3mf") {
     return "Exporting Prusa 3MF";
   }
+  if (format === "solidcraft") {
+    return "Exporting SolidCraft";
+  }
   return format === "step" ? "Exporting STEP" : "Exporting STL";
 }
 
@@ -67,6 +75,12 @@ export function exportDialogIntro(
       return "Writing a PrusaSlicer 3MF of the bin.";
     }
     return "Writing a PrusaSlicer 3MF with one bed per baseplate segment.";
+  }
+  if (format === "solidcraft") {
+    if (kind === "bin") {
+      return "Writing a SolidCraft model. Grid, units, height, wall, and floor stay editable.";
+    }
+    return "Writing a SolidCraft socket plate. Columns, rows, grid, and edge spacers stay editable.";
   }
   if (kind === "insert" || kind === "meshCutout") {
     return format === "step"

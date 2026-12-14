@@ -44,4 +44,10 @@ describe("export dialog copy", () => {
       "Writing a PrusaSlicer 3MF of the bin.",
     );
   });
+
+  it("describes a SolidCraft export", () => {
+    expect(exportDialogTitle("solidcraft")).toBe("Exporting SolidCraft");
+    expect(exportDialogIntro("bin", "solidcraft")).toMatch(/editable/i);
+    expect(exportDialogIntro("baseplate", "solidcraft")).toMatch(/socket plate/i);
+  });
 });
