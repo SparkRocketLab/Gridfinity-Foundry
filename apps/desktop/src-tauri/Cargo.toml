@@ -1,6 +1,6 @@
 [package]
 name = "gridfinity-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Gridfinity Foundry desktop shell"
 authors = ["Gridfinity Foundry"]
 edition = "2021"

@@ -77,7 +77,7 @@ jobs:
         with:
           bundle: gridfinity-foundry.flatpak
           manifest-path: flatpak/com.sparkrocketlab.GridfinityFoundry.yml
-          cache-key: flatpak-0.1.0-npm
+          cache-key: flatpak-0.2.0-npm
           arch: x86_64
           artifact-name: gridfinity-foundry-flatpak
 
@@ -132,4 +132,5 @@ jobs:
           else
             tag="v${version}"
           fi
-          gh release edit "$tag" --notes-file CHANGELOG.md
+          python3 -c 'text = open("CHANGELOG.md", encoding="utf-8").read().replace("\r\n", "\n"); end = text.find("\n# ", 1); latest = text if end < 0 else text[:end]; open("release-notes.md", "w", encoding="utf-8").write(latest.rstrip() + "\n")'
+          gh release edit "$tag" --notes-file release-notes.md

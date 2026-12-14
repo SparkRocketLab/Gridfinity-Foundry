@@ -54,7 +54,7 @@ async function runTool<T>(task: () => Promise<T>) {
 
 export function createServer(): McpServer {
   const server = new McpServer(
-    { name: "gridfinity-foundry", version: "0.1.0" },
+    { name: "gridfinity-foundry", version: "0.2.0" },
     { instructions: serverInstructions },
   );
 

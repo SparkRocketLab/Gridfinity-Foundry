@@ -1,3 +1,42 @@
+# 0.2.0
+
+December 13, 2026
+
+Photo cutouts and 3D cutouts now export the same 3MF and SolidCraft files as bins. The installer includes an agent command, so Cursor or Claude Desktop can design and export without the studio open.
+
+## Bins
+
+- A filled bin is a solid blank for cutting in another CAD tool.
+- Export a Bambu Studio 3MF or a Prusa 3MF. Preferences writes the filament into the project.
+- Export a SolidCraft model. Grid, units, height, wall, and floor stay editable. A filled bin keeps the cavity cut suppressed.
+
+## Baseplates
+
+- Export a SolidCraft socket plate. Columns, rows, grid pitch, and edge spacers stay editable.
+- Printer presets include the Prusa CORE One beds.
+
+## Photo cutouts and 3D cutouts
+
+- Export a Bambu Studio 3MF or a Prusa 3MF of the insert.
+- Export a SolidCraft model. Traced pockets stay editable. A 3D cutout pocket follows the model's footprint. The exact 3D surface stays in the STL, STEP, and 3MF.
+- The manual walks through a peeler traced from a photo and a whistle loaded from a model.
+
+## Preferences
+
+- Length fields can show millimeters or inches. A saved design keeps its own sizes.
+
+## Agents
+
+- The installer includes `gridfinity-foundry-mcp`. Node is inside that command.
+- **Connect AI assistants…** writes that command into Cursor and Claude Desktop when those apps are already installed. An entry you have edited is left alone.
+- The server designs bins, baseplates, and pocket shapes, then writes STL, STEP, and 3MF. The library inside the app stays in the app.
+
+## Installers
+
+- macOS Apple Silicon (macOS 11 or later), Windows 10 or later, and Linux x86_64 (deb, rpm, AppImage, and Flatpak).
+- This release is unsigned. macOS and Windows ask you to confirm the app the first time it opens.
+- Installers are larger than 0.1.0 because they include Node and the geometry kernel for the agent command.
+
 # 0.1.0
 
 December 12, 2026

@@ -15,7 +15,7 @@ import { LucideIcon } from "./LucideIcon";
 import { openExternal } from "./openExternal";
 import { parseReleaseNotes, type InlinePart, type ReleaseBlock } from "./releaseNotes";
 
-const RELEASE_DATE = "December 12, 2026";
+const RELEASE_DATE = "December 13, 2026";
 const NOTES = parseReleaseNotes(changelog);
 
 type AboutTab = "notes" | "license";

@@ -4,7 +4,7 @@ Parametric Gridfinity design that runs on your computer. Draw bins and baseplate
 
 [Spark Rocket Lab](https://sparkrocketlab.com/software/gridfinity-foundry/) publishes Gridfinity Foundry. Downloads, the manual, and the feature list are on that page.
 
-Notes for 0.1.0 are in [CHANGELOG.md](CHANGELOG.md).
+Notes for 0.2.0 are in [CHANGELOG.md](CHANGELOG.md).
 
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
@@ -69,7 +69,7 @@ Run the installer. If SmartScreen says Windows protected your PC, choose **More 
 
 ### Linux
 
-The `.deb` is built for Ubuntu 22.04 and newer Debian-family systems. It depends on WebKitGTK 4.1. Release file names use a period where the product name has a space (`Gridfinity.Foundry_0.1.0_amd64.deb`). Install it from the folder where you downloaded it:
+The `.deb` is built for Ubuntu 22.04 and newer Debian-family systems. It depends on WebKitGTK 4.1. Release file names use a period where the product name has a space (`Gridfinity.Foundry_0.2.0_amd64.deb`). Install it from the folder where you downloaded it:
 
 ```bash
 sudo apt install ./Gridfinity.Foundry_*_amd64.deb

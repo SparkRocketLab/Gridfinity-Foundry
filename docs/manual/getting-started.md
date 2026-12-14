@@ -6,7 +6,7 @@ order: 1
 
 ## Install
 
-Download the package for this computer from the [downloads page](https://sparkrocketlab.com/software/gridfinity-foundry/download/). Version 0.1.0 is unsigned, so the first launch asks you to confirm the app.
+Download the package for this computer from the [downloads page](https://sparkrocketlab.com/software/gridfinity-foundry/download/). Version 0.2.0 is unsigned, so the first launch asks you to confirm the app.
 
 - macOS, Apple Silicon: open the disk image and drag Gridfinity Foundry to Applications. If Gatekeeper blocks it, right-click the app, choose Open, then Open again. If macOS says the app is damaged, run `xattr -cr "/Applications/Gridfinity Foundry.app"` and open it again.
 - Windows: run the installer. If SmartScreen says Windows protected your PC, choose More info, then Run anyway. The installer uses Microsoft Edge WebView2 and downloads it when Windows does not already have it.

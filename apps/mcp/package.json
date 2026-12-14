@@ -1,6 +1,6 @@
 {
   "name": "@gridfinity-studio/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "MCP server for Gridfinity Foundry documents, geometry, and export",
   "type": "module",
