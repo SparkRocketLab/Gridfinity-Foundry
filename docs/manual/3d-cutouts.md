@@ -29,4 +29,12 @@ Lip Design and the bin size follow the same ideas as a [photo cutout](cutouts.md
 
 ## Preview and export
 
-Preview colors for the bin and the insert stay in the app. Export writes STL or STEP from the insert solid.
+Preview colors for the bin and the insert stay in the app. Export writes the cutout solid.
+
+- **STL.** A mesh for a slicer.
+- **STEP.** A solid for SolidWorks and other CAD tools.
+- **Bambu 3MF.** A Bambu Studio project with the cutout on the bed and the filament from Preferences.
+- **Prusa 3MF.** A PrusaSlicer project with the same filament note.
+- **SolidCraft.** A parametric model. Grid, units, height, and the footprint pocket stay editable. The pocket is the model's outline cut to the buried depth. The exact 3D surface stays in the STL, STEP, and 3MF.
+
+The filament setting is written into the 3MF. It does not change the cutout.

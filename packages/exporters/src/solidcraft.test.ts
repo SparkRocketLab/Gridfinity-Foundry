@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
-import { createEmptyDocument } from "@gridfinity-studio/document";
+import {
+  createEmptyDocument,
+  identityTransform2D,
+} from "@gridfinity-studio/document";
 import {
   buildBaseplateFeature,
   buildBinShellFeature,
@@ -19,7 +22,7 @@ function unpacked(bytes: Uint8Array): {
   doc: {
     name: string;
     params: Array<{ name: string; expr: string }>;
-    features: Array<{ name?: string; suppressed?: boolean }>;
+    features: Array<{ name?: string; suppressed?: boolean; type?: string }>;
   };
 } {
   const files = unzipSync(bytes);
@@ -30,7 +33,7 @@ function unpacked(bytes: Uint8Array): {
     doc: JSON.parse(strFromU8(files["document.json"]!)) as {
       name: string;
       params: Array<{ name: string; expr: string }>;
-      features: Array<{ name?: string; suppressed?: boolean }>;
+      features: Array<{ name?: string; suppressed?: boolean; type?: string }>;
     },
   };
 }
@@ -141,5 +144,91 @@ describe("writeSolidCraft", () => {
     expect(expr(doc, "West")).toBe("3 mm");
     expect(expr(doc, "East")).toBe("1 mm");
     expect(expr(doc, "Width")).toBe("Grid * Columns + West + East");
+  });
+
+  it("cuts a traced outline as an editable pocket", () => {
+    const document = {
+      ...createEmptyDocument({ title: "Trace" }),
+      features: [
+        buildBinShellFeature({
+          unitsX: 2,
+          unitsY: 1,
+          heightUnits: 6,
+          lipDesign: "default",
+        }),
+      ],
+      tools: [
+        {
+          id: "tool-1",
+          name: "Driver",
+          outlines: [
+            {
+              id: "outline",
+              points: [
+                { x: 12, y: 8 },
+                { x: 32, y: 8 },
+                { x: 32, y: 22 },
+                { x: 12, y: 22 },
+              ],
+            },
+          ],
+          transform: identityTransform2D(),
+          depthProfile: { kind: "constant" as const, depthMm: 10 },
+          outlineSpace: "world" as const,
+        },
+      ],
+    };
+    const { doc } = unpacked(writeSolidCraft(document));
+    expect(suppressed(doc, "Cavity")).toBe(true);
+    expect(expr(doc, "TraceDepth1")).toBe("10 mm");
+    expect(expr(doc, "Trace1X1")).toBe("12 mm");
+    expect(expr(doc, "Trace1Y2")).toBe("8 mm");
+    const pocket = doc.features.find((feature) => feature.name === "Pocket1");
+    expect(pocket?.suppressed).toBe(false);
+    expect(pocket?.type).toBe("extrude");
+  });
+
+  it("cuts a 3D model's footprint to the buried depth", () => {
+    const document = {
+      ...createEmptyDocument({ title: "Mesh" }),
+      features: [
+        buildBinShellFeature({
+          unitsX: 2,
+          unitsY: 1,
+          heightUnits: 6,
+          pocketOffsetMm: 2,
+        }),
+      ],
+      tools: [
+        {
+          id: "mesh-1",
+          name: "Housing",
+          outlines: [
+            {
+              id: "outline",
+              points: [
+                { x: -10, y: -5 },
+                { x: 10, y: -5 },
+                { x: 10, y: 5 },
+                { x: -10, y: 5 },
+              ],
+            },
+          ],
+          transform: {
+            ...identityTransform2D(),
+            translation: { x: 40, y: 20 },
+          },
+          depthProfile: { kind: "constant" as const, depthMm: 24 },
+          outlineSpace: "world" as const,
+          meshBoundsMm: { sizeX: 20, sizeY: 10, sizeZ: 30 },
+          meshCutoutMode: "3d" as const,
+          meshLayoutFace: "bottom" as const,
+        },
+      ],
+    };
+    const { doc } = unpacked(writeSolidCraft(document));
+    expect(expr(doc, "TraceDepth1")).toBe("17 mm");
+    expect(expr(doc, "Trace1X1")).toBe("30 mm");
+    expect(expr(doc, "Trace1Y1")).toBe("15 mm");
   });
 });

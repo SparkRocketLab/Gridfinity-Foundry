@@ -14,6 +14,7 @@ import {
   binExportFilename,
   exportMeshesStlBundle,
   exportModel,
+  insertExportFilename,
 } from "./index.js";
 
 function peanutStripBoxMesh(
@@ -935,6 +936,77 @@ describe("exportModel bin 3mf", () => {
     expect(bounds.maxY - bounds.minY).toBeCloseTo(41.5, 5);
     expect(bounds.minX).toBeCloseTo((250 - 83.5) / 2, 5);
     expect(bounds.minY).toBeCloseTo((210 - 41.5) / 2, 5);
+  });
+});
+
+describe("exportModel insert 3mf", () => {
+  function shiftedInsert(label: string): MeshPreview {
+    const mesh = peanutStripBoxMesh("insert-1", label, 83.5, 41.5, 42);
+    const positions = new Float32Array(mesh.positions);
+    for (let i = 0; i < positions.length; i += 3) {
+      positions[i] = positions[i]! + 30;
+      positions[i + 1] = positions[i + 1]! + 10;
+      positions[i + 2] = positions[i + 2]! + 8;
+    }
+    return { ...mesh, positions, role: "insert" };
+  }
+
+  it("names Bambu and Prusa insert files", () => {
+    expect(insertExportFilename(2, 1, 6, "bambu-3mf")).toBe(
+      "insert-2x1x6u-bambu.3mf",
+    );
+    expect(insertExportFilename(2, 1, 6, "prusa-3mf")).toBe(
+      "insert-2x1x6u-prusa.3mf",
+    );
+    expect(insertExportFilename(2, 1, 6, "step")).toBe("insert-2x1x6u.step");
+    expect(insertExportFilename(2, 1, 6, "stl")).toBe("insert-2x1x6u.stl");
+  });
+
+  it("writes a Bambu Studio 3MF with the insert on the bed", async () => {
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [shiftedInsert("insert-2x1x6")],
+      },
+      "bambu-3mf",
+      {
+        filename: insertExportFilename(2, 1, 6, "bambu-3mf"),
+        filament: "PLA",
+      },
+    );
+    expect(result.filename).toBe("insert-2x1x6u-bambu.3mf");
+    const files = unzipSync(result.bytes);
+    const project = JSON.parse(
+      strFromU8(files["Metadata/project_settings.config"]!),
+    ) as { printer_model?: string };
+    expect(project.printer_model).toBe("Bambu Lab X1 Carbon");
+    const model = strFromU8(files["3D/3dmodel.model"]!);
+    const bounds = meshWorldBounds(
+      model,
+      namedObjectIds(model).get("insert-2x1x6")!,
+    );
+    expect(bounds.minZ).toBeCloseTo(0, 5);
+    expect(bounds.maxZ).toBeCloseTo(42, 5);
+    expect(bounds.minX).toBeCloseTo((256 - 83.5) / 2, 5);
+    expect(bounds.minY).toBeCloseTo((256 - 41.5) / 2, 5);
+  });
+
+  it("writes a PrusaSlicer 3MF titled as an insert", async () => {
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [shiftedInsert("insert-2x1x6")],
+      },
+      "prusa-3mf",
+      { filename: insertExportFilename(2, 1, 6, "prusa-3mf") },
+    );
+    const model = strFromU8(unzipSync(result.bytes)["3D/3dmodel.model"]!);
+    expect(model).toContain('<metadata name="Title">insert</metadata>');
+    expect(model).toContain('<metadata name="Description">insert</metadata>');
   });
 });
 

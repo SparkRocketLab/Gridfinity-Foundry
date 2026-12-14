@@ -877,6 +877,9 @@ function prusaProjectTitle(
   if (plates.length > 0 && plates.every((plate) => plate.source.role === "bin")) {
     return "bin";
   }
+  if (plates.length > 0 && plates.every((plate) => plate.source.role === "insert")) {
+    return "insert";
+  }
   return "baseplate";
 }
 

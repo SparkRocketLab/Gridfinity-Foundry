@@ -208,6 +208,15 @@ export function MeshCutoutWorkspace({
     filename: (_evaluation, format) => {
       const feature = binShellFeature(doc);
       if (!feature) {
+        if (format === "bambu-3mf") {
+          return "mesh-cutout-bambu.3mf";
+        }
+        if (format === "prusa-3mf") {
+          return "mesh-cutout-prusa.3mf";
+        }
+        if (format === "solidcraft") {
+          return "mesh-cutout.sc";
+        }
         return format === "step" ? "mesh-cutout.step" : "mesh-cutout.stl";
       }
       return insertExportFilename(
@@ -448,6 +457,7 @@ export function MeshCutoutWorkspace({
       canUndo: session.CanUndo,
       canRedo: session.CanRedo,
       canExport: pipeline.canExport,
+      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
       showExport: hasModel,
       showHistory: hasModel,
       projectTitle: doc.meta.title,
@@ -460,7 +470,13 @@ export function MeshCutoutWorkspace({
       onUndo: () => setDoc(session.undo()),
       onRedo: () => setDoc(session.redo()),
       onExport: (format) => {
-        if (format !== "stl" && format !== "step") {
+        if (
+          format !== "stl" &&
+          format !== "step" &&
+          format !== "bambu-3mf" &&
+          format !== "prusa-3mf" &&
+          format !== "solidcraft"
+        ) {
           return;
         }
         void pipeline.download(format);

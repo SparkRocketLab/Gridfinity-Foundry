@@ -41,4 +41,12 @@ Select a tool in the list to rotate or delete it. A collision is marked on that 
 
 ## Preview and export
 
-Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes STL or STEP from the insert solid.
+Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes the insert solid.
+
+- **STL.** A mesh for a slicer.
+- **STEP.** A solid for SolidWorks and other CAD tools.
+- **Bambu 3MF.** A Bambu Studio project with the insert on the bed and the filament from Preferences.
+- **Prusa 3MF.** A PrusaSlicer project with the same filament note.
+- **SolidCraft.** A parametric model. Grid, units, height, and each traced pocket stay editable. A pocket's depth and outline points are named dimensions.
+
+The filament setting is written into the 3MF. It does not change the insert.

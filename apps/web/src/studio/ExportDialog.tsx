@@ -68,11 +68,23 @@ export function exportDialogIntro(
     if (kind === "bin") {
       return "Writing a Bambu Studio 3MF of the bin.";
     }
+    if (kind === "insert") {
+      return "Writing a Bambu Studio 3MF of the insert.";
+    }
+    if (kind === "meshCutout") {
+      return "Writing a Bambu Studio 3MF of the cutout.";
+    }
     return "Writing a Bambu Studio 3MF with one plate per baseplate segment.";
   }
   if (format === "prusa-3mf") {
     if (kind === "bin") {
       return "Writing a PrusaSlicer 3MF of the bin.";
+    }
+    if (kind === "insert") {
+      return "Writing a PrusaSlicer 3MF of the insert.";
+    }
+    if (kind === "meshCutout") {
+      return "Writing a PrusaSlicer 3MF of the cutout.";
     }
     return "Writing a PrusaSlicer 3MF with one bed per baseplate segment.";
   }
@@ -80,11 +92,17 @@ export function exportDialogIntro(
     if (kind === "bin") {
       return "Writing a SolidCraft model. Grid, units, height, wall, and floor stay editable.";
     }
+    if (kind === "insert") {
+      return "Writing a SolidCraft model. Grid, units, height, and each traced pocket stay editable.";
+    }
+    if (kind === "meshCutout") {
+      return "Writing a SolidCraft model. Grid, units, height, and the footprint pocket stay editable.";
+    }
     return "Writing a SolidCraft socket plate. Columns, rows, grid, and edge spacers stay editable.";
   }
   if (kind === "insert" || kind === "meshCutout") {
     return format === "step"
-      ? "Writing a CAD STEP file from the insert solid."
+      ? "Writing a STEP file from the insert solid. SolidWorks and other CAD tools open STEP."
       : "Writing a 3D-printable STL from the insert solid.";
   }
   if (kind === "bin") {

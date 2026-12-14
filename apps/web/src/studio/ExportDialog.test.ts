@@ -28,7 +28,23 @@ describe("export dialog copy", () => {
 
   it("describes writing an insert solid", () => {
     expect(exportDialogIntro("insert", "stl")).toMatch(/insert solid/i);
-    expect(exportDialogIntro("insert", "step")).toMatch(/STEP/i);
+    expect(exportDialogIntro("insert", "step")).toMatch(/SolidWorks/);
+    expect(exportDialogIntro("meshCutout", "step")).toMatch(/SolidWorks/);
+  });
+
+  it("describes an insert 3MF as the insert", () => {
+    expect(exportDialogIntro("insert", "bambu-3mf")).toBe(
+      "Writing a Bambu Studio 3MF of the insert.",
+    );
+    expect(exportDialogIntro("insert", "prusa-3mf")).toBe(
+      "Writing a PrusaSlicer 3MF of the insert.",
+    );
+    expect(exportDialogIntro("meshCutout", "bambu-3mf")).toBe(
+      "Writing a Bambu Studio 3MF of the cutout.",
+    );
+    expect(exportDialogIntro("meshCutout", "prusa-3mf")).toBe(
+      "Writing a PrusaSlicer 3MF of the cutout.",
+    );
   });
 
   it("describes writing a bin solid", () => {
@@ -49,5 +65,7 @@ describe("export dialog copy", () => {
     expect(exportDialogTitle("solidcraft")).toBe("Exporting SolidCraft");
     expect(exportDialogIntro("bin", "solidcraft")).toMatch(/editable/i);
     expect(exportDialogIntro("baseplate", "solidcraft")).toMatch(/socket plate/i);
+    expect(exportDialogIntro("insert", "solidcraft")).toMatch(/traced pocket/i);
+    expect(exportDialogIntro("meshCutout", "solidcraft")).toMatch(/footprint pocket/i);
   });
 });

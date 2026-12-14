@@ -337,7 +337,9 @@ export function InsertWorkspace({
     photo.syncPaperCornersFromDoc(next);
   };
 
-  const download = async (format: "stl" | "step") => {
+  const download = async (
+    format: "stl" | "step" | "bambu-3mf" | "prusa-3mf" | "solidcraft",
+  ) => {
     if (layoutIssues.length > 0) {
       setError(outlineIssueMessage(layoutIssues[0]!, "layout"));
       return;
@@ -417,6 +419,7 @@ export function InsertWorkspace({
         mode === "preview" &&
         pipeline.canExport &&
         layoutIssues.length === 0,
+      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
       showExport: Boolean(photo.photoUrl) && mode === "preview",
       showHistory: Boolean(photo.photoUrl),
       projectTitle: doc.meta.title,
@@ -429,7 +432,13 @@ export function InsertWorkspace({
       onUndo: undo,
       onRedo: redo,
       onExport: (format) => {
-        if (format !== "stl" && format !== "step") {
+        if (
+          format !== "stl" &&
+          format !== "step" &&
+          format !== "bambu-3mf" &&
+          format !== "prusa-3mf" &&
+          format !== "solidcraft"
+        ) {
           return;
         }
         void download(format);
