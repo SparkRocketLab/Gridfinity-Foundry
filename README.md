@@ -2,6 +2,8 @@
 
 Parametric Gridfinity design that runs on your computer. Draw bins and baseplates, fit inserts from a photo or a 3D model, and print labels. Designs stay in a local library.
 
+[Spark Rocket Lab](https://sparkrocketlab.com/software/gridfinity-foundry/) publishes Gridfinity Foundry. Downloads, the manual, and the feature list are on that page.
+
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
 ## The studio
