@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest something Gridfinity Foundry should do.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What should Foundry do?
+      description: A bin, baseplate, cutout, label, or something in the workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter?
+    validations:
+      required: false
