@@ -1,0 +1,41 @@
+{
+  "name": "@gridfinity-studio/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for Gridfinity Foundry documents, geometry, and export",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "gridfinity-foundry-mcp": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gridfinity-studio/app-core": "0.1.0",
+    "@gridfinity-studio/document": "0.1.0",
+    "@gridfinity-studio/exporters": "0.1.0",
+    "@gridfinity-studio/geometry": "0.1.0",
+    "@gridfinity-studio/gridfinity": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "replicad": "^1.1.0",
+    "replicad-opencascadejs": "^1.1.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  },
+  "license": "MIT"
+}

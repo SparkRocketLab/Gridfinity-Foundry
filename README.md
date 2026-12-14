@@ -106,6 +106,8 @@ npm run dev
 
 The studio opens at <http://localhost:5173>.
 
+Agents can design bins, baseplates, and pocketed inserts, then export STL, STEP, and 3MF, without opening the studio. From this repo, `npm run mcp:build` builds the server, and a client launches it with `node apps/mcp/dist/index.js`.
+
 ```bash
 npm test
 npm run build
@@ -132,12 +134,14 @@ Meshes and Three.js scenes are previews. The document is the source of truth.
 | App core | `@gridfinity-studio/app-core` | Commands, undo, and layout |
 | Web client | `apps/web` | React and Vite studio |
 | Desktop shell | `apps/desktop` | Tauri window around the studio |
+| Agent server | `apps/mcp` | Stdio MCP server over the same documents and exporters |
 
 Geometry evaluation runs in a Web Worker on the machine.
 
 ```
 apps/web
 apps/desktop
+apps/mcp
 packages/document
 packages/gridfinity
 packages/geometry
