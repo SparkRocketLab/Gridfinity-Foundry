@@ -8,6 +8,20 @@ Notes for 0.1.0 are in [CHANGELOG.md](CHANGELOG.md).
 
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
+## Two ways to fit a tool
+
+**[Start with a photo](docs/manual/cutouts.md).** Use the corners of a sheet of paper to scale the photo, refine the outline, and put a finger notch where you grip the tool. The example fits a 2 × 6 bin.
+
+<!-- photo-trace -->
+
+<!-- photo-preview -->
+
+**[Start with a 3D model](docs/manual/3d-cutouts.md).** Choose which face points down and set the clearance. The whistle below sits halfway into a 1 × 2 bin with 1.5 mm of room on each side.
+
+<!-- whistle-orient -->
+
+<!-- whistle-preview -->
+
 ## The studio
 
 <img src="docs/screenshots/home.png" alt="Home screen. Choose a bin, baseplate, photo cutout, 3D cutout, or labels." width="900">
@@ -106,7 +120,7 @@ npm run dev
 
 The studio opens at <http://localhost:5173>.
 
-Agents can design bins, baseplates, and pocketed inserts, then export STL, STEP, and 3MF, without opening the studio. From this repo, `npm run mcp:build` builds the server, and a client launches it with `node apps/mcp/dist/index.js`.
+Agents can design bins, baseplates, and pocketed inserts, then export STL, STEP, and 3MF, without opening the studio. The installed app includes `gridfinity-foundry-mcp`. Install steps and the tool list are in [docs/manual/agents.md](docs/manual/agents.md). From this repo, `npm run mcp:build` builds the server for development, and a client launches it with `node apps/mcp/dist/index.js`.
 
 ```bash
 npm test

@@ -177,6 +177,7 @@ export function App() {
   );
   const [preferencesLocked] = useState(initialPreferences.locked);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [agentSetupReport, setAgentSetupReport] = useState<string | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(
     initialPreferences.error,
   );
@@ -308,6 +309,7 @@ export function App() {
     let cancelled = false;
     let unlistenMenu: (() => void) | undefined;
     let unlistenFlush: (() => void) | undefined;
+    let unlistenSetup: (() => void) | undefined;
     void (async () => {
       const { listen } = await import("@tauri-apps/api/event");
       const { invoke } = await import("@tauri-apps/api/core");
@@ -332,11 +334,15 @@ export function App() {
           void invoke("finish_close");
         });
       });
+      unlistenSetup = await listen<string>("mcp-setup-result", (event) => {
+        setAgentSetupReport(event.payload);
+      });
     })();
     return () => {
       cancelled = true;
       unlistenMenu?.();
       unlistenFlush?.();
+      unlistenSetup?.();
     };
   }, [beginImport, exportLibrary]);
 
@@ -429,6 +435,28 @@ export function App() {
         onChange={updatePreferences}
         onClose={() => setPreferencesOpen(false)}
       />
+      {agentSetupReport !== null ? (
+        <div
+          className="library-dialog-backdrop"
+          role="presentation"
+          onClick={() => setAgentSetupReport(null)}
+        >
+          <div
+            className="library-dialog agent-setup-dialog"
+            role="dialog"
+            aria-labelledby="agent-setup-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="agent-setup-title">AI assistants</h2>
+            <p className="agent-setup-report">{agentSetupReport}</p>
+            <div className="library-dialog-actions">
+              <button type="button" className="primary" onClick={() => setAgentSetupReport(null)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {screen === "about" ? <AboutScreen /> : null}
       {screen === "home" ? (
         <HomeScreen

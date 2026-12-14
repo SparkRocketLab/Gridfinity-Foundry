@@ -32,7 +32,11 @@ modules:
       - mkdir -p "$HOME" "$NPM_CONFIG_CACHE" "$CARGO_HOME"
       - npm ci --no-audit --no-fund --foreground-scripts --loglevel info
       - npm run build
+      - npm run mcp:stage
       - cargo build --release --locked --features tauri/custom-protocol --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - mkdir -p /app/lib /app/bin
+      - cp -a apps/desktop/src-tauri/resources/mcp /app/lib/gridfinity-foundry-mcp
+      - ln -sfn /app/lib/gridfinity-foundry-mcp/gridfinity-foundry-mcp /app/bin/gridfinity-foundry-mcp
       - install -Dm755 apps/desktop/src-tauri/target/release/gridfinity-studio -t /app/bin/
       - install -Dm644 flatpak/com.sparkrocketlab.GridfinityFoundry.desktop /app/share/applications/com.sparkrocketlab.GridfinityFoundry.desktop
       - install -Dm644 flatpak/com.sparkrocketlab.GridfinityFoundry.metainfo.xml /app/share/metainfo/com.sparkrocketlab.GridfinityFoundry.metainfo.xml

@@ -1,6 +1,7 @@
 use std::fs;
 use std::panic;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -41,6 +42,79 @@ pub fn run() {
     .expect("error while running tauri application");
 }
 
+fn connect_agents(app: &tauri::AppHandle) {
+  let message = agent_setup_report(app);
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.emit("mcp-setup-result", message);
+  }
+}
+
+fn agent_setup_report(app: &tauri::AppHandle) -> String {
+  let launcher = match agent_launcher(app) {
+    Ok(path) => path,
+    Err(message) => return message,
+  };
+  let output = match spawn_setup(&launcher) {
+    Ok(output) => output,
+    Err(error) => {
+      return format!("Could not run {}.\n{error}", launcher.display());
+    }
+  };
+  let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+  let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+  if output.status.success() {
+    if stdout.is_empty() {
+      "Connected. No assistants reported a config folder.".to_string()
+    } else {
+      stdout
+    }
+  } else if stdout.is_empty() {
+    if stderr.is_empty() {
+      format!("Setup exited with {}.", output.status)
+    } else {
+      stderr
+    }
+  } else if stderr.is_empty() {
+    stdout
+  } else {
+    format!("{stdout}\n{stderr}")
+  }
+}
+
+fn agent_launcher(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+  let name = if cfg!(windows) {
+    "gridfinity-foundry-mcp.cmd"
+  } else {
+    "gridfinity-foundry-mcp"
+  };
+  if let Ok(dir) = app.path().resource_dir() {
+    let candidate = dir.join("mcp").join(name);
+    if candidate.is_file() {
+      return Ok(candidate);
+    }
+  }
+  let flatpak = PathBuf::from("/app/bin/gridfinity-foundry-mcp");
+  if flatpak.is_file() {
+    return Ok(flatpak);
+  }
+  Err("This build does not include the agent command.".to_string())
+}
+
+fn spawn_setup(launcher: &Path) -> std::io::Result<std::process::Output> {
+  #[cfg(windows)]
+  {
+    Command::new("cmd")
+      .arg("/C")
+      .arg(launcher)
+      .arg("setup")
+      .output()
+  }
+  #[cfg(not(windows))]
+  {
+    Command::new(launcher).arg("setup").output()
+  }
+}
+
 #[tauri::command]
 fn finish_close(window: tauri::WebviewWindow) {
   let _ = window.destroy();
@@ -69,6 +143,13 @@ fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
     true,
     None::<&str>,
   )?;
+  let connect_agents_item = MenuItem::with_id(
+    handle,
+    "connect-agents",
+    "Connect AI assistants…",
+    true,
+    None::<&str>,
+  )?;
   let about = MenuItem::with_id(
     handle,
     "about",
@@ -91,6 +172,7 @@ fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
       &about,
       &PredefinedMenuItem::separator(handle)?,
       &preferences,
+      &connect_agents_item,
       &PredefinedMenuItem::separator(handle)?,
       &PredefinedMenuItem::quit(handle, None)?,
     ],
@@ -106,6 +188,11 @@ fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
   app.set_menu(menu)?;
   app.on_menu_event(|app_handle, event| {
     let action = event.id().as_ref().to_string();
+    if action == "connect-agents" {
+      let app = app_handle.clone();
+      std::thread::spawn(move || connect_agents(&app));
+      return;
+    }
     if let Some(window) = app_handle.get_webview_window("main") {
       let _ = window.emit("menu-action", action);
     }
