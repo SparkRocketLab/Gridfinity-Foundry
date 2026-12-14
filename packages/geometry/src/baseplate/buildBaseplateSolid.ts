@@ -28,6 +28,7 @@ import {
   type BaseplateMeshParams,
 } from "./buildBaseplateMesh.js";
 import { halfPeanutNotch, peanutOutline } from "./peanut.js";
+import { uniqueRing } from "../uniqueRing.js";
 import { asSolid } from "../opencascade/solid.js";
 import { stepBytesFromShape, tessellateShape } from "../insert/tessellate.js";
 import { baseplateCellOrigins, baseplatePadOrigins } from "./pattern.js";
@@ -51,27 +52,6 @@ type SketchLike = {
   loftWith?: (other: unknown, cfg: { ruled: boolean }) => unknown;
   extrude: (height: number) => unknown;
 };
-
-function uniqueRing(
-  points: Array<{ x: number; y: number }>,
-): Array<{ x: number; y: number }> {
-  const ring: Array<{ x: number; y: number }> = [];
-  for (const p of points) {
-    const last = ring[ring.length - 1];
-    if (last && Math.hypot(p.x - last.x, p.y - last.y) < 1e-6) {
-      continue;
-    }
-    ring.push(p);
-  }
-  if (ring.length > 1) {
-    const first = ring[0]!;
-    const last = ring[ring.length - 1]!;
-    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) {
-      ring.pop();
-    }
-  }
-  return ring;
-}
 
 function sketchRoundedRect(
   cx: number,

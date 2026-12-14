@@ -17,8 +17,11 @@ import {
   makeSphere,
   type Shape3D,
 } from "replicad";
-import type { BuiltMesh } from "../baseplate/meshBuilder.js";
-import { rectRingWithCornerRadii } from "../baseplate/meshBuilder.js";
+import {
+  rectRingWithCornerRadii,
+  type BuiltMesh,
+} from "../baseplate/meshBuilder.js";
+import { uniqueRing } from "../uniqueRing.js";
 import type { InsertMeshParams } from "./buildInsertMesh.js";
 import { asSolid } from "../opencascade/solid.js";
 import { stepBytesFromShape, tessellateShape } from "./tessellate.js";
@@ -56,25 +59,6 @@ export type BuildInsertSolidOptions = {
    */
   skipMeshAndStep?: boolean;
 };
-
-function uniqueRing(points: Vec2[]): Vec2[] {
-  const ring: Vec2[] = [];
-  for (const p of points) {
-    const last = ring[ring.length - 1];
-    if (last && Math.hypot(p.x - last.x, p.y - last.y) < 1e-6) {
-      continue;
-    }
-    ring.push(p);
-  }
-  if (ring.length > 1) {
-    const first = ring[0]!;
-    const last = ring[ring.length - 1]!;
-    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) {
-      ring.pop();
-    }
-  }
-  return ring;
-}
 
 function prismFromRing(points: Vec2[], zTop: number, heightMm: number): Shape3D {
   const ring = uniqueRing(points);
