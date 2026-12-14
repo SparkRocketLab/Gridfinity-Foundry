@@ -14,7 +14,9 @@ Width and depth are grid units, from 1 to 50. Height is height units, from 1 to 
 
 ## Shell
 
-Style is **Normal** or **Lightweight**. Wall thickness starts at 1.2 mm and can be set from 0.8 mm to 20 mm.
+Style is **Normal**, **Lightweight**, or **Filled**. Wall thickness starts at 1.2 mm and can be set from 0.8 mm to 20 mm.
+
+**Filled** leaves the interior solid. The outside is still a Gridfinity bin, including the base, magnet holes, and stacking lip. Export that solid and cut it in another CAD tool. Wall thickness, labels, the scoop, and dividers stay off while Filled is selected.
 
 ## Magnet holes
 

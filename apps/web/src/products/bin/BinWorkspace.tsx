@@ -339,24 +339,35 @@ export function BinWorkspace({
                     >
                       {BIN_STYLES.map((style) => (
                         <option key={style} value={style}>
-                          {style === "lightweight" ? "Lightweight" : "Normal"}
+                          {style === "lightweight"
+                            ? "Lightweight"
+                            : style === "filled"
+                              ? "Filled"
+                              : "Normal"}
                         </option>
                       ))}
                     </select>
                   </span>
                 </label>
-                <label className="field">
-                  <span>Wall thickness</span>
-                  <LengthField
-                    valueMm={bin.wallThicknessMm}
-                    minMm={0.8}
-                    maxMm={20}
-                    unit={lengthUnit}
-                    onCommitMm={(mm) =>
-                      patchBin({ wallThicknessMm: mm }, { coalesce: true })
-                    }
-                  />
-                </label>
+                {bin.binStyle === "filled" ? (
+                  <p className="field-hint">
+                    A solid blank with the Gridfinity outside, for cutting in
+                    another CAD tool.
+                  </p>
+                ) : (
+                  <label className="field">
+                    <span>Wall thickness</span>
+                    <LengthField
+                      valueMm={bin.wallThicknessMm}
+                      minMm={0.8}
+                      maxMm={20}
+                      unit={lengthUnit}
+                      onCommitMm={(mm) =>
+                        patchBin({ wallThicknessMm: mm }, { coalesce: true })
+                      }
+                    />
+                  </label>
+                )}
               </section>
 
               <section>
@@ -372,6 +383,8 @@ export function BinWorkspace({
                   </span>
                   <span>Magnet holes</span>
                 </label>
+                {bin.binStyle === "filled" ? null : (
+                <>
                 <label className="field toggle">
                   <span className="toggle-control">
                     <input
@@ -657,6 +670,8 @@ export function BinWorkspace({
                     </label>
                   </>
                 ) : null}
+                </>
+                )}
                 <span className="field-label">Stacking lip</span>
                 <div
                   className="mode-switch"

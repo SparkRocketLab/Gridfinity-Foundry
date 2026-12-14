@@ -79,7 +79,7 @@ flatpak run com.sparkrocketlab.GridfinityFoundry
 
 ## What you can make
 
-- **Bin.** Open Gridfinity bins with magnets and a label ledge. Export STL, STEP, a Bambu Studio 3MF, or a Prusa 3MF.
+- **Bin.** Open Gridfinity bins with magnets and a label ledge, or a filled blank for your own CAD. Export STL, STEP, a Bambu Studio 3MF, or a Prusa 3MF.
 - **Baseplate.** A grid sized to a drawer, split across the build plate, with connector peanuts. Export STL, STEP, a Bambu Studio 3MF, or a Prusa 3MF.
 - **Cutout.** Photograph tools and cut a fitted insert. Export STL or STEP.
 - **3D Cutout.** Load an STL or STEP model and cut a clearance cavity. Export STL or STEP.

@@ -135,6 +135,47 @@ describe("buildInsertMesh", () => {
     expect(foundInnerWall).toBe(true);
   });
 
+  it("leaves a filled bin solid up to the top", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1.2,
+      pocketOffsetMm: 1.2,
+      binStyle: "filled",
+      lipDesign: "none",
+      labelSlot: true,
+      fingerScoop: true,
+      compartmentsX: 2,
+      compartmentsY: 2,
+      pockets: [],
+    });
+    const topZ = heightMm(6);
+    const floorZ = 4.75 + 1.2;
+    let foundInteriorFloor = false;
+    let maxZ = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      maxZ = Math.max(maxZ, z);
+      if (
+        Math.abs(z - floorZ) < 0.2 &&
+        x > 8 &&
+        x < 75 &&
+        y > 8 &&
+        y < 33
+      ) {
+        foundInteriorFloor = true;
+      }
+    }
+    expect(foundInteriorFloor).toBe(false);
+    expect(maxZ).toBeCloseTo(topZ, 2);
+  });
+
   it("scoops the cavity floor from the top for lightweight bins", () => {
     const mesh = buildInsertMesh({
       unitsX: 2,

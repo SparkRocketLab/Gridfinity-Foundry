@@ -574,7 +574,7 @@ export function printedLabelSlotFromLedge(
  * Lightweight raises the rib floor so top-side cell scoops can recess below it.
  */
 export function floorThicknessForBinStyle(
-  style: "normal" | "lightweight",
+  style: "normal" | "lightweight" | "filled",
   wallThicknessMm: number,
   options?: {
     magnets?: boolean;

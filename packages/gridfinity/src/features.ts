@@ -85,7 +85,10 @@ function normalizeFrontSide(value: unknown): BinFrontSide {
 }
 
 function normalizeBinStyle(value: unknown): BinStyle {
-  return value === "lightweight" ? "lightweight" : "normal";
+  if (value === "lightweight" || value === "filled") {
+    return value;
+  }
+  return "normal";
 }
 
 function normalizeLabelStyle(value: unknown): BinLabelStyle {

@@ -378,6 +378,7 @@ export function pocketsWithOpenBinCavity(
   // Mesh cutouts must never invent an open tray — but keep explicit pockets
   // (e.g. STL silhouette prisms from Orient/Layout).
   if (
+    params.binStyle === "filled" ||
     params.suppressOpenBinCavity === true ||
     (params.meshCutters?.length ?? 0) > 0
   ) {
@@ -498,7 +499,7 @@ export function labelLedgeSpecs(
   params: InsertMeshParams,
   stack: BinFloorStack,
 ): LabelLedgeSpec[] {
-  if (params.labelSlot !== true || !params.tray) {
+  if (params.binStyle === "filled" || params.labelSlot !== true || !params.tray) {
     return [];
   }
   const side =
@@ -627,7 +628,11 @@ export function fingerScoopSpecs(
   params: InsertMeshParams,
   stack: BinFloorStack,
 ): FingerScoopSpec[] {
-  if (params.fingerScoop !== true || !params.tray) {
+  if (
+    params.binStyle === "filled" ||
+    params.fingerScoop !== true ||
+    !params.tray
+  ) {
     return [];
   }
   const front =

@@ -24,8 +24,12 @@ export type LipDesign = (typeof LIP_DESIGNS)[number];
 export const BIN_FRONT_SIDES = ["south", "north", "east", "west"] as const;
 export type BinFrontSide = (typeof BIN_FRONT_SIDES)[number];
 
-/** Standalone bin base styles. Lightweight scoops the cavity floor from the top. */
-export const BIN_STYLES = ["normal", "lightweight"] as const;
+/**
+ * Standalone bin base styles.
+ * Lightweight scoops the cavity floor from the top.
+ * Filled leaves the interior solid so the bin can be cut in another CAD tool.
+ */
+export const BIN_STYLES = ["normal", "lightweight", "filled"] as const;
 export type BinStyle = (typeof BIN_STYLES)[number];
 
 /** Interior label ledge styles for standalone bins. */

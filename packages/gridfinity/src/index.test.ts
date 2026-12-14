@@ -318,6 +318,16 @@ describe("feature builders", () => {
       compartmentsY: 1,
       wallThicknessMm: 1.2,
     });
+    const filled = buildBinShellFeature({
+      unitsX: 1,
+      unitsY: 1,
+      heightUnits: 3,
+      binStyle: "filled",
+    });
+    expect(filled.kind).toBe("binShell");
+    if (filled.kind === "binShell") {
+      expect(filled.binStyle).toBe("filled");
+    }
   });
 
   it("defaults label/scoop sides to the short compartment axis", () => {
