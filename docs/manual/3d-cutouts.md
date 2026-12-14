@@ -14,6 +14,10 @@ The file is an STL, a STEP, or an STP. The dock shows the model's width, depth, 
 
 Pick the face that points down into the bin: Front, Back, Left, Right, Top, or Bottom. The preview updates as you pick. **Use this face** continues to Layout. **Change face** comes back to this step later.
 
+For the whistle shown here, select **Bottom**. Check the ring end in the solid preview before choosing **Use this face**.
+
+<!-- whistle-orient -->
+
 ## Layout
 
 Position the model on the bin. Clearance expands the cavity around it.
@@ -27,7 +31,17 @@ Clearance is the same set as a photo cutout: None is 0 mm, Small is 1.5 mm, Medi
 
 Lip Design and the bin size follow the same ideas as a [photo cutout](cutouts.md): a stacking lip, and a bin tall enough for the cavity.
 
+### Fit the whistle in a 1 × 2 bin
+
+Choose **3D mesh** and **Small** clearance. This adds 1.5 mm on each side. Leave **Pocket offset** at 0 mm to keep half the whistle above the insert. Check the ring end for space along the bin wall.
+
+<!-- whistle-layout -->
+
 ## Preview and export
+
+Orbit the pocket to inspect the recess around the ring. If the fit looks too tight, increase **Clearance** in Layout. Increase **Pocket offset** only if you want the whistle to sit deeper.
+
+<!-- whistle-preview -->
 
 Preview colors for the bin and the insert stay in the app. Export writes the cutout solid.
 

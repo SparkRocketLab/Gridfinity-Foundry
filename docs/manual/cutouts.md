@@ -12,11 +12,19 @@ Put the tools on a Letter or A4 sheet and take a photo from above. The file can 
 
 The editor has two modes, Paper and Tool. In Paper, click the four corners of the sheet, starting at the bottom left. That calibration is what turns pixels into millimeters. Until the corners are set, Find tools stays off.
 
+In this example, the four corners of a Letter sheet set the scale. Keep the whole sheet in view until you have marked them.
+
 ## Trace
+
+<!-- photo-trace -->
 
 **Find tools** looks for outlines on the page. **Add tool** starts a trace you click in yourself. Each tool has a name you can edit. A listed problem is a button: click it to select that outline.
 
 **Set known length** is the check on the paper scale. Click two points on an outline, type the real distance, and Apply. That length is used for every trace. **Use paper size** drops the measurement and goes back to the sheet. **Remove point** deletes the selected vertex. **Delete tool** removes the whole outline.
+
+Zoom in where the outline changes direction. Drag a point to follow the edge, click an edge to add a point, or choose **Remove point** and click a stray point. Check a known length before moving to Layout.
+
+<!-- photo-detail -->
 
 ## Layout
 
@@ -39,7 +47,17 @@ Add Shapes puts extra cuts on the bin, alongside the traced tools.
 
 Select a tool in the list to rotate or delete it. A collision is marked on that row.
 
+### Make room to pick up the tool
+
+In this 2 × 6 layout, the finger notch is 30 mm across and 18 mm deep. Drag it across the pocket where you would grip the tool. Check that the ends extend beyond the traced outline so your fingertips have room on both sides.
+
+<!-- photo-layout -->
+
 ## Preview and export
+
+Orbit the insert and check where the notch meets the tool pocket. If the grip is hard to reach, go back to **Layout** and move the notch.
+
+<!-- photo-preview -->
 
 Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes the insert solid.
 
