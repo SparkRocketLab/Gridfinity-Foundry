@@ -40,12 +40,14 @@ import {
   topTextGlyphContours,
 } from "@gridfinity-studio/gridfinity";
 import {
+  addPolygonFace,
+  addVerticalWalls,
   MeshBuilder,
   rectRingWithCornerRadii,
   roundedRectRing,
   type BuiltMesh,
 } from "../baseplate/meshBuilder.js";
-import { addPolygonFace, addVerticalWalls, addVerticalWallsOnSides } from "./faces.js";
+import { addVerticalWallsOnSides } from "./faces.js";
 import { unionRings } from "./polygonBoolean.js";
 import {
   ALL_LIP_SIDES,

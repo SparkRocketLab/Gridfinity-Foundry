@@ -12,8 +12,9 @@ import {
   peanutSlotsForSegment,
   type PeanutSlotSite,
 } from "@gridfinity-studio/gridfinity";
-import earcut from "earcut";
 import {
+  addPolygonFace,
+  addVerticalWalls,
   MeshBuilder,
   roundedRectRing,
   type BuiltMesh,
@@ -397,74 +398,6 @@ function ultralightSocketRings(
   return rings;
 }
 
-function addPolygonFace(
-  mb: MeshBuilder,
-  outerRing: Array<{ x: number; y: number }>,
-  z: number,
-  holes: Array<Array<{ x: number; y: number }>>,
-  upward: boolean,
-): void {
-  if (outerRing.length < 3) {
-    return;
-  }
-
-  const flat: number[] = [];
-  for (const p of outerRing) {
-    flat.push(p.x, p.y);
-  }
-  const holeIndices: number[] = [];
-
-  for (const ring of holes) {
-    holeIndices.push(flat.length / 2);
-    for (let i = ring.length - 1; i >= 0; i -= 1) {
-      const p = ring[i]!;
-      flat.push(p.x, p.y);
-    }
-  }
-
-  const indices = earcut(
-    flat,
-    holeIndices.length > 0 ? holeIndices : undefined,
-    2,
-  );
-  for (let i = 0; i < indices.length; i += 3) {
-    const ia = indices[i]!;
-    const ib = indices[i + 1]!;
-    const ic = indices[i + 2]!;
-    const a = { x: flat[ia * 2]!, y: flat[ia * 2 + 1]!, z };
-    const b = { x: flat[ib * 2]!, y: flat[ib * 2 + 1]!, z };
-    const c = { x: flat[ic * 2]!, y: flat[ic * 2 + 1]!, z };
-    if (upward) {
-      mb.addTriangle(a, b, c);
-    } else {
-      mb.addTriangle(a, c, b);
-    }
-  }
-}
-
-function addVerticalWalls(
-  mb: MeshBuilder,
-  ring: Array<{ x: number; y: number }>,
-  z0: number,
-  z1: number,
-  outward: boolean,
-): void {
-  for (let i = 0; i < ring.length; i += 1) {
-    const j = (i + 1) % ring.length;
-    const a = ring[i]!;
-    const b = ring[j]!;
-    const a0 = { x: a.x, y: a.y, z: z0 };
-    const b0 = { x: b.x, y: b.y, z: z0 };
-    const b1 = { x: b.x, y: b.y, z: z1 };
-    const a1 = { x: a.x, y: a.y, z: z1 };
-    if (outward) {
-      mb.addQuad(a0, b0, b1, a1);
-    } else {
-      mb.addQuad(a0, a1, b1, b0);
-    }
-  }
-}
-
 function circleRing(
   cx: number,
   cy: number,
@@ -540,7 +473,7 @@ function addCornerHolePad(
     6,
   ).map(({ x, y }) => ({ x, y }));
 
-  addVerticalWalls(mb, outer, 0, padHeight, true);
+  addVerticalWalls(mb, outer, 0, padHeight, false);
 
   if (magnets) {
     const topHole = circleRing(cx, cy, magnetRadius, padHeight);
@@ -652,7 +585,7 @@ export function buildBaseplateMesh(params: BaseplateMeshParams): BuiltMesh {
       ? notchPerimeter(smoothPerimeter, slotSites)
       : smoothPerimeter;
 
-  addVerticalWalls(mb, perimeter, 0, topZ, true);
+  addVerticalWalls(mb, perimeter, 0, topZ, false);
 
   const padSites = slotSites.filter(
     (site) =>

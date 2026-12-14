@@ -75,6 +75,46 @@ describe("buildBaseplateMesh", () => {
     expect(mesh.indices.length % 3).toBe(0);
   });
 
+  it("points the outer wall normals outward", () => {
+    const mesh = buildBaseplateMesh({
+      columns: 1,
+      rows: 1,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+    });
+    const pos = mesh.positions;
+    const nrm = mesh.normals;
+    const idx = mesh.indices;
+    let maxY = -Infinity;
+    for (let i = 1; i < pos.length; i += 3) {
+      maxY = Math.max(maxY, pos[i]!);
+    }
+    let outward = 0;
+    let inward = 0;
+    for (let i = 0; i < idx.length; i += 3) {
+      const ia = idx[i]! * 3;
+      const ib = idx[i + 1]! * 3;
+      const ic = idx[i + 2]! * 3;
+      const y0 = pos[ia + 1]!;
+      const y1 = pos[ib + 1]!;
+      const y2 = pos[ic + 1]!;
+      if (
+        Math.abs(y0 - maxY) > 0.05 ||
+        Math.abs(y1 - maxY) > 0.05 ||
+        Math.abs(y2 - maxY) > 0.05
+      ) {
+        continue;
+      }
+      const ny = (nrm[ia + 1]! + nrm[ib + 1]! + nrm[ic + 1]!) / 3;
+      if (ny > 0.5) {
+        outward += 1;
+      } else if (ny < -0.5) {
+        inward += 1;
+      }
+    }
+    expect(outward).toBeGreaterThan(0);
+    expect(inward).toBe(0);
+  });
+
   it("builds a larger plate with more triangles", () => {
     const small = buildBaseplateMesh({
       columns: 1,

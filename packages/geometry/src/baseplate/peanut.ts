@@ -13,11 +13,12 @@ import {
   type PeanutSlotSite,
 } from "@gridfinity-studio/gridfinity";
 import {
+  addPolygonFace,
+  addVerticalWalls,
   MeshBuilder,
   type BuiltMesh,
   type Vec3,
 } from "./meshBuilder.js";
-import { addPolygonFace, addVerticalWalls } from "../insert/faces.js";
 
 export type Pt2 = { x: number; y: number };
 

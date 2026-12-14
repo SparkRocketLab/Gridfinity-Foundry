@@ -7,11 +7,12 @@ import {
   topTextGlyphContours,
 } from "@gridfinity-studio/gridfinity";
 import {
+  addPolygonFace,
+  addVerticalWalls,
   MeshBuilder,
   rectRingWithCornerRadii,
   type BuiltMesh,
 } from "../baseplate/meshBuilder.js";
-import { addPolygonFace, addVerticalWalls } from "../insert/faces.js";
 import { ensureTopTextFont } from "../insert/topTextFont.js";
 
 /**
