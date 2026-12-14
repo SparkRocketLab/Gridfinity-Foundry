@@ -273,4 +273,51 @@ describe("migrateDocument", () => {
       meshCutoutMode: "3d",
     });
   });
+
+  it("keeps non-bin features and non-object entries while filling bin defaults", () => {
+    const doc = createEmptyDocument();
+    const migrated = migrateDocument({
+      ...doc,
+      schemaVersion: 8,
+      features: [
+        null,
+        {
+          id: "plate",
+          kind: "baseplate",
+          unitsX: 2,
+          unitsY: 1,
+          magnets: true,
+        },
+        {
+          id: "bin-1",
+          kind: "binShell",
+          unitsX: 1,
+          unitsY: 1,
+          heightUnits: 3,
+          wallThicknessMm: 1.2,
+          lipDesign: "default",
+          magnets: true,
+          screws: false,
+          labelSlot: false,
+          labelStyle: "tape12",
+          labelLengthMm: 0,
+          frontSide: "east",
+          pocketOffsetMm: 1,
+        },
+      ],
+    });
+    expect(migrated.features[0]).toBeNull();
+    expect(migrated.features[1]).toMatchObject({
+      kind: "baseplate",
+      unitsX: 2,
+      magnets: true,
+    });
+    expect(migrated.features[2]).toMatchObject({
+      kind: "binShell",
+      frontSide: "east",
+      magnets: true,
+      fingerScoop: false,
+      fingerScoopSide: "west",
+    });
+  });
 });

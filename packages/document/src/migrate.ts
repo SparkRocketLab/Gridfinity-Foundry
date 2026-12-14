@@ -2,6 +2,33 @@ import { DOCUMENT_SCHEMA_VERSION } from "./types.js";
 import type { StudioDocument } from "./types.js";
 import { createEmptyDocument } from "./create.js";
 
+function mapRecords(
+  doc: Record<string, unknown>,
+  key: "features" | "tools",
+  visit: (record: Record<string, unknown>) => unknown,
+): Record<string, unknown> {
+  const records = Array.isArray(doc[key]) ? doc[key] : [];
+  return {
+    ...doc,
+    [key]: records.map((raw) => {
+      if (typeof raw !== "object" || raw === null) {
+        return raw;
+      }
+      return visit(raw as Record<string, unknown>);
+    }),
+  };
+}
+
+/** Apply `visit` to each binShell. Other features, including non-objects, stay put. */
+function mapBinShells(
+  doc: Record<string, unknown>,
+  visit: (feature: Record<string, unknown>) => Record<string, unknown>,
+): Record<string, unknown> {
+  return mapRecords(doc, "features", (feature) =>
+    feature.kind === "binShell" ? visit(feature) : feature,
+  );
+}
+
 export type Migration = {
   from: number;
   to: number;
@@ -13,130 +40,69 @@ export const migrations: Migration[] = [
   {
     from: 1,
     to: 2,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          const { stackingLip: _legacy, ...rest } = feature;
-          void _legacy;
-          // Prior builds stored stackingLip but never generated a lip.
-          return { ...rest, lipDesign: "none" };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => {
+        const { stackingLip: _legacy, ...rest } = feature;
+        void _legacy;
+        // Prior builds stored stackingLip but never generated a lip.
+        return { ...rest, lipDesign: "none" };
+      }),
   },
   {
     from: 2,
     to: 3,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          return {
-            ...feature,
-            splitToBuildPlate:
-              typeof feature.splitToBuildPlate === "boolean"
-                ? feature.splitToBuildPlate
-                : false,
-            buildPlateWidthMm:
-              typeof feature.buildPlateWidthMm === "number"
-                ? feature.buildPlateWidthMm
-                : 250,
-            buildPlateDepthMm:
-              typeof feature.buildPlateDepthMm === "number"
-                ? feature.buildPlateDepthMm
-                : 250,
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => ({
+        ...feature,
+        splitToBuildPlate:
+          typeof feature.splitToBuildPlate === "boolean"
+            ? feature.splitToBuildPlate
+            : false,
+        buildPlateWidthMm:
+          typeof feature.buildPlateWidthMm === "number"
+            ? feature.buildPlateWidthMm
+            : 250,
+        buildPlateDepthMm:
+          typeof feature.buildPlateDepthMm === "number"
+            ? feature.buildPlateDepthMm
+            : 250,
+      })),
   },
   {
     from: 3,
     to: 4,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          return {
-            ...feature,
-            screws:
-              typeof feature.screws === "boolean" ? feature.screws : false,
-            labelSlot:
-              typeof feature.labelSlot === "boolean"
-                ? feature.labelSlot
-                : false,
-            frontSide:
-              feature.frontSide === "north" ||
-              feature.frontSide === "south" ||
-              feature.frontSide === "east" ||
-              feature.frontSide === "west"
-                ? feature.frontSide
-                : "south",
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => ({
+        ...feature,
+        screws: typeof feature.screws === "boolean" ? feature.screws : false,
+        labelSlot:
+          typeof feature.labelSlot === "boolean" ? feature.labelSlot : false,
+        frontSide:
+          feature.frontSide === "north" ||
+          feature.frontSide === "south" ||
+          feature.frontSide === "east" ||
+          feature.frontSide === "west"
+            ? feature.frontSide
+            : "south",
+      })),
   },
   {
     from: 4,
     to: 5,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          return {
-            ...feature,
-            binStyle:
-              feature.binStyle === "lightweight" ? "lightweight" : "normal",
-            interiorWallThicknessMm:
-              typeof feature.interiorWallThicknessMm === "number"
-                ? feature.interiorWallThicknessMm
-                : 0.8,
-            compartmentsX:
-              typeof feature.compartmentsX === "number"
-                ? feature.compartmentsX
-                : 1,
-            compartmentsY:
-              typeof feature.compartmentsY === "number"
-                ? feature.compartmentsY
-                : 1,
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => ({
+        ...feature,
+        binStyle:
+          feature.binStyle === "lightweight" ? "lightweight" : "normal",
+        interiorWallThicknessMm:
+          typeof feature.interiorWallThicknessMm === "number"
+            ? feature.interiorWallThicknessMm
+            : 0.8,
+        compartmentsX:
+          typeof feature.compartmentsX === "number" ? feature.compartmentsX : 1,
+        compartmentsY:
+          typeof feature.compartmentsY === "number" ? feature.compartmentsY : 1,
+      })),
   },
   {
     from: 5,
@@ -149,114 +115,72 @@ export const migrations: Migration[] = [
   {
     from: 6,
     to: 7,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          return {
-            ...feature,
-            labelStyle:
-              feature.labelStyle === "printed" ? "printed" : "tape12",
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => ({
+        ...feature,
+        labelStyle: feature.labelStyle === "printed" ? "printed" : "tape12",
+      })),
   },
   {
     from: 7,
     to: 8,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          return {
-            ...feature,
-            // 0 = full side (default). Preserve a positive custom length if set.
-            labelLengthMm:
-              typeof feature.labelLengthMm === "number" &&
-              feature.labelLengthMm > 0
-                ? feature.labelLengthMm
-                : 0,
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => ({
+        ...feature,
+        // 0 = full side (default). Preserve a positive custom length if set.
+        labelLengthMm:
+          typeof feature.labelLengthMm === "number" && feature.labelLengthMm > 0
+            ? feature.labelLengthMm
+            : 0,
+      })),
   },
   {
     from: 8,
     to: 9,
-    migrate: (doc) => {
-      const features = Array.isArray(doc.features) ? doc.features : [];
-      return {
-        ...doc,
-        features: features.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const feature = raw as Record<string, unknown>;
-          if (feature.kind !== "binShell") {
-            return feature;
-          }
-          const front =
-            feature.frontSide === "north" ||
-            feature.frontSide === "east" ||
-            feature.frontSide === "west" ||
-            feature.frontSide === "south"
-              ? feature.frontSide
-              : "south";
-          const opposite =
-            front === "south"
-              ? "north"
-              : front === "north"
-                ? "south"
-                : front === "east"
-                  ? "west"
-                  : "east";
-          const scoopSide =
-            feature.fingerScoopSide === "north" ||
-            feature.fingerScoopSide === "south" ||
-            feature.fingerScoopSide === "east" ||
-            feature.fingerScoopSide === "west"
-              ? feature.fingerScoopSide
-              : opposite;
-          return {
-            ...feature,
-            fingerScoop: feature.fingerScoop === true,
-            fingerScoopSide: scoopSide,
-            fingerScoopLengthMm:
-              typeof feature.fingerScoopLengthMm === "number" &&
-              feature.fingerScoopLengthMm > 0
-                ? feature.fingerScoopLengthMm
-                : 0,
-            fingerScoopOffsetMm:
-              typeof feature.fingerScoopOffsetMm === "number"
-                ? feature.fingerScoopOffsetMm
-                : 0,
-            fingerScoopRadiusMm:
-              typeof feature.fingerScoopRadiusMm === "number" &&
-              feature.fingerScoopRadiusMm > 0
-                ? feature.fingerScoopRadiusMm
-                : 12,
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => {
+        const front =
+          feature.frontSide === "north" ||
+          feature.frontSide === "east" ||
+          feature.frontSide === "west" ||
+          feature.frontSide === "south"
+            ? feature.frontSide
+            : "south";
+        const opposite =
+          front === "south"
+            ? "north"
+            : front === "north"
+              ? "south"
+              : front === "east"
+                ? "west"
+                : "east";
+        const scoopSide =
+          feature.fingerScoopSide === "north" ||
+          feature.fingerScoopSide === "south" ||
+          feature.fingerScoopSide === "east" ||
+          feature.fingerScoopSide === "west"
+            ? feature.fingerScoopSide
+            : opposite;
+        return {
+          ...feature,
+          fingerScoop: feature.fingerScoop === true,
+          fingerScoopSide: scoopSide,
+          fingerScoopLengthMm:
+            typeof feature.fingerScoopLengthMm === "number" &&
+            feature.fingerScoopLengthMm > 0
+              ? feature.fingerScoopLengthMm
+              : 0,
+          fingerScoopOffsetMm:
+            typeof feature.fingerScoopOffsetMm === "number"
+              ? feature.fingerScoopOffsetMm
+              : 0,
+          fingerScoopRadiusMm:
+            typeof feature.fingerScoopRadiusMm === "number" &&
+            feature.fingerScoopRadiusMm > 0
+              ? feature.fingerScoopRadiusMm
+              : 12,
+        };
+      }),
   },
   {
     from: 9,
@@ -269,69 +193,51 @@ export const migrations: Migration[] = [
   {
     from: 10,
     to: 11,
-    migrate: (doc) => {
-      const tools = Array.isArray(doc.tools) ? doc.tools : [];
-      return {
-        ...doc,
-        tools: tools.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const tool = raw as Record<string, unknown>;
-          if (tool.meshBoundsMm == null) {
-            return tool;
-          }
-          return {
-            ...tool,
-            meshLayoutFace:
-              tool.meshLayoutFace === "front" || tool.meshLayoutFace === "side"
-                ? tool.meshLayoutFace
-                : "top",
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapRecords(doc, "tools", (tool) => {
+        if (tool.meshBoundsMm == null) {
+          return tool;
+        }
+        return {
+          ...tool,
+          meshLayoutFace:
+            tool.meshLayoutFace === "front" || tool.meshLayoutFace === "side"
+              ? tool.meshLayoutFace
+              : "top",
+        };
+      }),
   },
   {
     from: 11,
     to: 12,
-    migrate: (doc) => {
-      const tools = Array.isArray(doc.tools) ? doc.tools : [];
-      return {
-        ...doc,
-        tools: tools.map((raw) => {
-          if (typeof raw !== "object" || raw === null) {
-            return raw;
-          }
-          const tool = raw as Record<string, unknown>;
-          if (tool.meshBoundsMm == null) {
-            return tool;
-          }
-          const legacy = tool.meshLayoutFace;
-          let meshLayoutFace: string = "bottom";
-          if (legacy === "front") {
-            meshLayoutFace = "front";
-          } else if (legacy === "side" || legacy === "left") {
-            meshLayoutFace = "left";
-          } else if (legacy === "back") {
-            meshLayoutFace = "back";
-          } else if (legacy === "right") {
-            meshLayoutFace = "right";
-          } else if (legacy === "bottom") {
-            meshLayoutFace = "bottom";
-          } else if (legacy === "top") {
-            // Schema ≤11 "top" meant default Z-up (bottom sits down).
-            meshLayoutFace = "bottom";
-          }
-          const mode = tool.meshCutoutMode;
-          return {
-            ...tool,
-            meshLayoutFace,
-            meshCutoutMode: mode === "2d" || mode === "3d" ? mode : "3d",
-          };
-        }),
-      };
-    },
+    migrate: (doc) =>
+      mapRecords(doc, "tools", (tool) => {
+        if (tool.meshBoundsMm == null) {
+          return tool;
+        }
+        const legacy = tool.meshLayoutFace;
+        let meshLayoutFace: string = "bottom";
+        if (legacy === "front") {
+          meshLayoutFace = "front";
+        } else if (legacy === "side" || legacy === "left") {
+          meshLayoutFace = "left";
+        } else if (legacy === "back") {
+          meshLayoutFace = "back";
+        } else if (legacy === "right") {
+          meshLayoutFace = "right";
+        } else if (legacy === "bottom") {
+          meshLayoutFace = "bottom";
+        } else if (legacy === "top") {
+          // Schema ≤11 "top" meant default Z-up (bottom sits down).
+          meshLayoutFace = "bottom";
+        }
+        const mode = tool.meshCutoutMode;
+        return {
+          ...tool,
+          meshLayoutFace,
+          meshCutoutMode: mode === "2d" || mode === "3d" ? mode : "3d",
+        };
+      }),
   },
 ];
 
