@@ -113,3 +113,23 @@ jobs:
             sleep 15
           done
           gh release upload "$tag" flatpak-bundle/gridfinity-foundry.flatpak --clobber
+
+  release-notes:
+    needs: [publish, upload-flatpak]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: write the changelog onto the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("apps/desktop/src-tauri/tauri.conf.json"))["version"])')
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v${version}"
+          fi
+          gh release edit "$tag" --notes-file CHANGELOG.md

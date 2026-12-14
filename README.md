@@ -4,6 +4,8 @@ Parametric Gridfinity design that runs on your computer. Draw bins and baseplate
 
 [Spark Rocket Lab](https://sparkrocketlab.com/software/gridfinity-foundry/) publishes Gridfinity Foundry. Downloads, the manual, and the feature list are on that page.
 
+Notes for 0.1.0 are in [CHANGELOG.md](CHANGELOG.md).
+
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
 ## The studio
