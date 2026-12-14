@@ -46,6 +46,18 @@ describe("preferences", () => {
       widthMm: 256,
       depthMm: 256,
     });
+    expect(
+      buildPlateFromPreferences(
+        { ...defaultPreferences(), printerId: "prusa-core-one" },
+        220,
+      ),
+    ).toEqual({ widthMm: 250, depthMm: 220 });
+    expect(
+      buildPlateFromPreferences(
+        { ...defaultPreferences(), printerId: "prusa-core-one-l" },
+        220,
+      ),
+    ).toEqual({ widthMm: 300, depthMm: 300 });
     const custom = {
       ...defaultPreferences(),
       printerId: BUILD_PLATE_CUSTOM_ID,

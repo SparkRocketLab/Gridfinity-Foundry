@@ -35,13 +35,25 @@ export const BUILD_PLATE_PRESETS: readonly BuildPlatePreset[] = [
   },
   {
     id: "prusa-mk4",
-    label: "Prusa MK4",
+    label: "Prusa MK4 / MK4S",
     widthMm: 250,
     depthMm: 210,
   },
   {
+    id: "prusa-core-one",
+    label: "Prusa CORE One / CORE One+",
+    widthMm: 250,
+    depthMm: 220,
+  },
+  {
+    id: "prusa-core-one-l",
+    label: "Prusa CORE One L / CORE One L+",
+    widthMm: 300,
+    depthMm: 300,
+  },
+  {
     id: "prusa-xl",
-    label: "Prusa XL",
+    label: "Prusa XL / XL+",
     widthMm: 360,
     depthMm: 360,
   },

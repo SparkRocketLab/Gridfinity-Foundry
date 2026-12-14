@@ -35,8 +35,10 @@ With Size by drawer off, Columns and Rows are the grid, from 1 to 50. A 3×2 pla
 - Bambu Lab X1C / P1S / A1, 256 × 256 mm
 - Bambu Lab H2S, 340 × 320 mm
 - Bambu Lab H2D, 350 × 320 mm
-- Prusa MK4, 250 × 210 mm
-- Prusa XL, 360 × 360 mm
+- Prusa MK4 / MK4S, 250 × 210 mm
+- Prusa CORE One / CORE One+, 250 × 220 mm
+- Prusa CORE One L / CORE One L+, 300 × 300 mm
+- Prusa XL / XL+, 360 × 360 mm
 
 The default printer in Preferences is used for new designs. A design you have already saved keeps the bed it was given.
 

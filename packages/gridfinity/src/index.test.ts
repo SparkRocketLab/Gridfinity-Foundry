@@ -189,9 +189,13 @@ describe("gridfinity math", () => {
     expect(ten.widthMm).toBeLessThan(120);
   });
 
-  it("matches common printer beds including the H2S", () => {
+  it("matches common printer beds including the H2S and CORE One", () => {
     expect(matchBuildPlatePreset(340, 320)).toBe("bambu-h2s");
     expect(matchBuildPlatePreset(256, 256)).toBe("bambu-x1c");
+    expect(matchBuildPlatePreset(250, 210)).toBe("prusa-mk4");
+    expect(matchBuildPlatePreset(250, 220)).toBe("prusa-core-one");
+    expect(matchBuildPlatePreset(300, 300)).toBe("prusa-core-one-l");
+    expect(matchBuildPlatePreset(360, 360)).toBe("prusa-xl");
     expect(matchBuildPlatePreset(220, 220)).toBe(BUILD_PLATE_CUSTOM_ID);
   });
 
