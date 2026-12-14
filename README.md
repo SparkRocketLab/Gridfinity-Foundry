@@ -8,9 +8,15 @@ Notes for 0.1.0 are in [CHANGELOG.md](CHANGELOG.md).
 
 The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The same studio runs in a browser while you are developing it.
 
+## Printed kitchen drawer inserts
+
+<img src="docs/screenshots/printed-brushes.jpg" alt="Two basting brushes in a printed bin with the bristles facing opposite ends" width="48%"> <img src="docs/screenshots/printed-spatula.jpg" alt="Spatula in a fitted drawer insert with a finger notch across the handle" width="48%">
+
+The two brushes sit head to tail so each wide brush head fits beside a narrow handle. The notch under the spatula leaves room to lift it out.
+
 ## Two ways to fit a tool
 
-**[Start with a photo](docs/manual/cutouts.md).** Put a peeler on a sheet of paper. Use the corners of a sheet of paper to scale the photo, refine the outline, and put a finger notch where you grip the tool. The example fits a 2 × 6 bin.
+**[Start with a photo](docs/manual/cutouts.md).** Put a peeler on a sheet of paper. Use the four corners to scale the photo, refine the outline, and put a finger notch where you grip the tool. The example fits a 2 × 6 bin.
 
 ![Vegetable peeler outline traced on a photograph scaled with a sheet of Letter paper](docs/screenshots/photo-trace.png)
 

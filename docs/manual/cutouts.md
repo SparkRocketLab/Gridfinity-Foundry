@@ -53,6 +53,16 @@ In this 2 × 6 layout, the finger notch is 30 mm across and 18 mm deep. Drag it 
 
 ![2 × 6 insert layout with a 30 mm finger notch selected](../screenshots/photo-layout.png)
 
+### Printed examples from a kitchen drawer
+
+For a long utensil, position the notch where your fingers naturally reach the handle. In this printed insert, the notch crosses the spatula just behind the blade.
+
+![Spatula in a fitted drawer insert with a finger notch across the handle](../screenshots/printed-spatula.jpg)
+
+For two tools with wide heads, try rotating one by 180° with two clicks of **Rotate 90°**. The brushes below fit head to tail. Check that you can lift either brush without moving the other.
+
+![Two basting brushes in a printed bin with the bristles facing opposite ends](../screenshots/printed-brushes.jpg)
+
 ## Preview and export
 
 Orbit the insert and check where the notch meets the tool pocket. If the grip is hard to reach, go back to **Layout** and move the notch.
