@@ -52,6 +52,30 @@ export function PreferencesDialog({
             Written into Bambu and Prusa 3MF exports. The model itself does not change.
           </span>
         </label>
+        <div className="field">
+          <span>Units</span>
+          <div className="unit-toggle" role="group" aria-label="Length units">
+            <button
+              type="button"
+              className={unit === "mm" ? "active" : undefined}
+              aria-pressed={unit === "mm"}
+              onClick={() => onChange({ ...preferences, lengthUnit: "mm" })}
+            >
+              mm
+            </button>
+            <button
+              type="button"
+              className={unit === "in" ? "active" : undefined}
+              aria-pressed={unit === "in"}
+              onClick={() => onChange({ ...preferences, lengthUnit: "in" })}
+            >
+              in
+            </button>
+          </div>
+          <span className="field-note">
+            Default for length fields. The top bar uses the same choice.
+          </span>
+        </div>
         <label className="field">
           <span>Default printer</span>
           <select

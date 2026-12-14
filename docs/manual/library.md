@@ -18,10 +18,9 @@ Nothing in the library is uploaded. To move it to another computer, use the menu
 Preferences is in the same menu.
 
 - **Filament** is PLA or PETG. It is written into Bambu and Prusa 3MF files. The model itself does not change.
+- **Units** is millimeters or inches. Length fields and the top bar use this choice. It starts in millimeters. Dimensions are stored in millimeters, and inches are a display of those values.
 - **Default printer** is the bed a new design uses when you split to the build plate. The presets are the Bambu Lab and Prusa beds listed in [Baseplates](baseplates.md), or a custom bed from 50 mm to 1000 mm. Saved designs keep the bed they already have.
 - **Theme** is light or dark.
-
-Millimeters and inches are the buttons in the top bar, and that choice is remembered with the other preferences. Dimensions are stored in millimeters. Inches are a display of those values.
 
 ## What an export contains
 

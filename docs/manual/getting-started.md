@@ -30,7 +30,7 @@ Inside a design, Save asks for a name and stores it in the library on this compu
 
 Undo is Command-Z, or Control-Z. Redo is Shift-Command-Z, or Shift-Control-Z. Both are also buttons in the top bar. They stay out of the way while you are typing in a field.
 
-The top bar switches length fields between millimeters and inches. The choice is remembered. Gridfinity itself is defined in millimeters: one grid unit is 42 mm, and one height unit is 7 mm.
+The top bar switches length fields between millimeters and inches. Preferences stores that choice, and it starts in millimeters. Gridfinity itself is defined in millimeters: one grid unit is 42 mm, and one height unit is 7 mm.
 
 ## The menu
 
@@ -38,6 +38,6 @@ The menu in the top bar has three items.
 
 - **Import library.** Reads a library zip back into the app.
 - **Export library.** Writes every saved design to one zip.
-- **Preferences.** Filament (PLA or PETG) is written into Bambu and Prusa 3MF files and does not change the model. Default printer is the bed used when a new design splits to the build plate. Saved designs keep their own bed size. Theme switches the app between light and dark.
+- **Preferences.** Filament (PLA or PETG) is written into Bambu and Prusa 3MF files and does not change the model. Units chooses millimeters or inches for length fields. Default printer is the bed used when a new design splits to the build plate. Saved designs keep their own bed size. Theme switches the app between light and dark.
 
 The name in the top bar, next to the mark, returns to the home screen.
