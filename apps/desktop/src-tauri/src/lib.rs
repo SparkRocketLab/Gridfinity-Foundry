@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, WindowEvent};
 
 static CRASH_REPORT_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -69,16 +69,26 @@ fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
     true,
     None::<&str>,
   )?;
+  let about = MenuItem::with_id(
+    handle,
+    "about",
+    "About Gridfinity Foundry",
+    true,
+    None::<&str>,
+  )?;
+  let help_docs = MenuItem::with_id(
+    handle,
+    "help",
+    "Gridfinity Foundry Help",
+    true,
+    None::<&str>,
+  )?;
   let app_menu = Submenu::with_items(
     handle,
     "Gridfinity Foundry",
     true,
     &[
-      &PredefinedMenuItem::about(
-        handle,
-        Some("About Gridfinity Foundry"),
-        None::<AboutMetadata>,
-      )?,
+      &about,
       &PredefinedMenuItem::separator(handle)?,
       &preferences,
       &PredefinedMenuItem::separator(handle)?,
@@ -91,7 +101,8 @@ fn install_app_menu(app: &mut tauri::App) -> tauri::Result<()> {
     true,
     &[&import_library, &export_library],
   )?;
-  let menu = Menu::with_items(handle, &[&app_menu, &file_menu])?;
+  let help_menu = Submenu::with_items(handle, "Help", true, &[&help_docs])?;
+  let menu = Menu::with_items(handle, &[&app_menu, &file_menu, &help_menu])?;
   app.set_menu(menu)?;
   app.on_menu_event(|app_handle, event| {
     let action = event.id().as_ref().to_string();

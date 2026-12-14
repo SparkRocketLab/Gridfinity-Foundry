@@ -1,4 +1,5 @@
 import { version as appVersion } from "../../package.json";
+import { openExternal, tauriInvoke } from "./openExternal";
 
 /** Public issue form. People paste the report after signing in with their own account. */
 export const GITHUB_NEW_ISSUE_URL =
@@ -15,6 +16,7 @@ const SCREEN_LABELS: Record<string, string> = {
   labels: "Labels",
   collection: "Collection",
   meshCutout: "3D Cutout",
+  about: "About",
 };
 
 export type ErrorReportContext = {
@@ -254,33 +256,6 @@ function describePlatform(): string {
   return platform || agent || "unknown";
 }
 
-async function openIssuePage(): Promise<void> {
-  const invoke = tauriInvoke();
-  if (invoke) {
-    try {
-      await invoke("plugin:opener|open_url", { url: GITHUB_NEW_ISSUE_URL });
-      return;
-    } catch {
-      // Fall through to a normal window open.
-    }
-  }
-  window.open(GITHUB_NEW_ISSUE_URL, "_blank", "noopener,noreferrer");
-}
-
-type TauriInvoke = <T>(
-  command: string,
-  args?: Record<string, unknown>,
-) => Promise<T>;
-
-function tauriInvoke(): TauriInvoke | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const internals = (
-    window as Window & { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }
-  ).__TAURI_INTERNALS__;
-  if (!internals || typeof internals.invoke !== "function") {
-    return null;
-  }
-  return internals.invoke.bind(internals);
+function openIssuePage(): Promise<void> {
+  return openExternal(GITHUB_NEW_ISSUE_URL);
 }

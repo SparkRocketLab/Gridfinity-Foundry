@@ -19,6 +19,9 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      allow: [webRoot, path.resolve(webRoot, "../..")],
+    },
     port: 5173,
     strictPort: true,
     host: host || false,

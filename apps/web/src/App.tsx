@@ -18,8 +18,11 @@ import {
   type StudioPreferences,
 } from "./persist/preferences";
 import { loadProject, upgradeLibrary } from "./persist/projectStore";
+import { AboutScreen } from "./studio/AboutScreen";
 import { noteStudioScreen, presentErrorReport } from "./studio/errorReport";
+import { DOCS_URL } from "./studio/links";
 import { HomeScreen } from "./studio/HomeScreen";
+import { openExternal } from "./studio/openExternal";
 import { PreferencesDialog } from "./studio/PreferencesDialog";
 import { StudioTopbar } from "./studio/Topbar";
 import { triggerBrowserDownload } from "./studio/ExportDialog";
@@ -318,6 +321,10 @@ export function App() {
           void exportLibrary();
         } else if (event.payload === "preferences") {
           setPreferencesOpen(true);
+        } else if (event.payload === "about") {
+          setScreen("about");
+        } else if (event.payload === "help") {
+          void openExternal(DOCS_URL);
         }
       });
       unlistenFlush = await listen("flush-library", () => {
@@ -334,7 +341,7 @@ export function App() {
   }, [beginImport, exportLibrary]);
 
   const chrome =
-    screen === "home"
+    screen === "home" || screen === "about"
       ? EMPTY_CHROME
       : (chromeByProduct[screen] ?? EMPTY_CHROME);
 
@@ -348,7 +355,9 @@ export function App() {
   );
 
   return (
-    <div className={`app${screen === "home" ? " is-home" : ""}`}>
+    <div
+      className={`app${screen === "home" ? " is-home" : ""}${screen === "about" ? " is-about" : ""}`}
+    >
       <StudioTopbar
         screen={screen}
         onGoHome={() => setScreen("home")}
@@ -362,16 +371,20 @@ export function App() {
         onRedo={chrome.onRedo}
         canExport={chrome.canExport}
         showExport={
-          screen === "inserts" || screen === "meshCutout"
-            ? chrome.showExport === true
-            : true
+          screen === "about"
+            ? false
+            : screen === "inserts" || screen === "meshCutout"
+              ? chrome.showExport === true
+              : true
         }
         showHistory={
-          screen === "inserts" || screen === "meshCutout"
-            ? chrome.showHistory !== false
-            : true
+          screen === "about"
+            ? false
+            : screen === "inserts" || screen === "meshCutout"
+              ? chrome.showHistory !== false
+              : true
         }
-        showUnits={chrome.showUnits !== false}
+        showUnits={screen !== "about" && chrome.showUnits !== false}
         exportFormats={chrome.exportFormats}
         onExport={chrome.onExport}
         insertWorkflow={chrome.insertWorkflow}
@@ -383,6 +396,7 @@ export function App() {
           void exportLibrary();
         }}
         onOpenPreferences={() => setPreferencesOpen(true)}
+        onOpenAbout={() => setScreen("about")}
       />
       <input
         ref={importRef}
@@ -415,6 +429,7 @@ export function App() {
         onChange={updatePreferences}
         onClose={() => setPreferencesOpen(false)}
       />
+      {screen === "about" ? <AboutScreen /> : null}
       {screen === "home" ? (
         <HomeScreen
           onChoose={choose}

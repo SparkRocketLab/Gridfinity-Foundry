@@ -11,7 +11,7 @@ export type StudioProduct =
   | "collection"
   | "meshCutout";
 
-export type StudioScreen = "home" | StudioProduct;
+export type StudioScreen = "home" | "about" | StudioProduct;
 
 export type StudioExportFormat = "stl" | "step" | "bambu-3mf" | "prusa-3mf" | "png";
 

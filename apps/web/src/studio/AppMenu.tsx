@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import { DOCS_URL } from "./links";
 import { LucideIcon } from "./LucideIcon";
+import { openExternal } from "./openExternal";
 
 type AppMenuProps = {
   onImport: () => void;
   onExport: () => void;
   onPreferences: () => void;
+  onAbout: () => void;
 };
 
-export function AppMenu({ onImport, onExport, onPreferences }: AppMenuProps) {
+export function AppMenu({
+  onImport,
+  onExport,
+  onPreferences,
+  onAbout,
+}: AppMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -80,6 +88,29 @@ export function AppMenu({ onImport, onExport, onPreferences }: AppMenuProps) {
           >
             <LucideIcon name="settings" className="menu-item-icon" />
             Preferences…
+          </button>
+          <div className="app-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              void openExternal(DOCS_URL);
+            }}
+          >
+            <LucideIcon name="book-open" className="menu-item-icon" />
+            Help
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onAbout();
+            }}
+          >
+            <LucideIcon name="info" className="menu-item-icon" />
+            About
           </button>
         </div>
       ) : null}

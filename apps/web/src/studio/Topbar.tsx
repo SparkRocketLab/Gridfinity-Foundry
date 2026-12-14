@@ -35,6 +35,16 @@ const EXPORT_FORMAT_ICON: Record<
   png: "image",
 };
 
+function workspaceLabel(screen: StudioScreen, projectTitle?: string): string {
+  if (screen === "about") {
+    return "About";
+  }
+  if (screen === "home") {
+    return "";
+  }
+  return projectTitle || PRODUCT_LABEL[screen];
+}
+
 function ExportFormatIcon({ format }: { format: StudioExportFormat }) {
   if (format === "bambu-3mf" || format === "prusa-3mf") {
     return <span className="menu-item-icon three-mf-icon" aria-hidden="true" />;
@@ -64,6 +74,7 @@ type StudioTopbarProps = {
   onImportLibrary: () => void;
   onExportLibrary: () => void;
   onOpenPreferences: () => void;
+  onOpenAbout: () => void;
 };
 
 export function StudioTopbar({
@@ -88,6 +99,7 @@ export function StudioTopbar({
   onImportLibrary,
   onExportLibrary,
   onOpenPreferences,
+  onOpenAbout,
 }: StudioTopbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -224,9 +236,7 @@ export function StudioTopbar({
                 <BrandMark className="brand-mark" />
                 <span className="brand-copy">
                   <h1 className="brand-name">Gridfinity Foundry</h1>
-                  <p className="brand-product">
-                    {projectTitle || PRODUCT_LABEL[screen]}
-                  </p>
+                  <p className="brand-product">{workspaceLabel(screen, projectTitle)}</p>
                 </span>
               </span>
             </button>
@@ -346,6 +356,7 @@ export function StudioTopbar({
           onImport={onImportLibrary}
           onExport={onExportLibrary}
           onPreferences={onOpenPreferences}
+          onAbout={onOpenAbout}
         />
       </div>
     </header>
