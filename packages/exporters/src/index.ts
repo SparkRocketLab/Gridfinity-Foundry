@@ -1,5 +1,7 @@
 import { zipSync } from "fflate";
+import type { StudioDocument } from "@gridfinity-studio/document";
 import type { EvaluationResult, MeshPreview, SolidPreview } from "@gridfinity-studio/geometry";
+import { writeSolidCraft } from "./solidcraft.js";
 import { writeStep } from "./step.js";
 import { writeBambu3mf, writePrusa3mf, type FilamentType } from "./threemf.js";
 
@@ -9,6 +11,7 @@ export type ExportFormat =
   | "bambu-3mf"
   | "prusa-3mf"
   | "step"
+  | "solidcraft"
   | "dxf"
   | "svg"
   | "pdf";
@@ -31,6 +34,8 @@ export type ExportOptions = {
   gridSizeMm?: number;
   /** Filament written into Bambu and Prusa 3MF project settings. */
   filament?: FilamentType;
+  /** Design parameters for a SolidCraft export. */
+  document?: StudioDocument;
 };
 
 function triangleNormal(
@@ -220,12 +225,25 @@ export async function exportModel(
     format !== "stl" &&
     format !== "step" &&
     format !== "bambu-3mf" &&
-    format !== "prusa-3mf"
+    format !== "prusa-3mf" &&
+    format !== "solidcraft"
   ) {
     throw new Error(`Exporter for "${format}" is not implemented yet`);
   }
   if (evaluation.meshPreview.length === 0) {
     throw new Error("No mesh available to export");
+  }
+
+  if (format === "solidcraft") {
+    if (!options.document) {
+      throw new Error("No design available to export");
+    }
+    return {
+      format,
+      mimeType: "application/octet-stream",
+      filename: options.filename ?? "model.sc",
+      bytes: writeSolidCraft(options.document),
+    };
   }
 
   if (format === "bambu-3mf" || format === "prusa-3mf") {
@@ -324,6 +342,9 @@ export function baseplateExportFilename(
   if (format === "prusa-3mf") {
     return `${base}-prusa.3mf`;
   }
+  if (format === "solidcraft") {
+    return `${base}.sc`;
+  }
   if (multiPart) {
     return `${base}.zip`;
   }
@@ -365,6 +386,9 @@ export function binExportFilename(
   if (format === "prusa-3mf") {
     return `${base}-prusa.3mf`;
   }
+  if (format === "solidcraft") {
+    return `${base}.sc`;
+  }
   if (format === "step") {
     return `${base}.step`;
   }
@@ -377,6 +401,7 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "bambu-3mf",
   "prusa-3mf",
   "step",
+  "solidcraft",
   "dxf",
   "svg",
   "pdf",
@@ -384,6 +409,7 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
 
 export { writeStep } from "./step.js";
 export { writeBambu3mf, writePrusa3mf } from "./threemf.js";
+export { writeSolidCraft } from "./solidcraft.js";
 export type { FilamentType } from "./threemf.js";
 
 /** Binary STL for one or more meshes (e.g. label plates). */
