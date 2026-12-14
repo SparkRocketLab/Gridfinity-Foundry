@@ -1,0 +1,41 @@
+---
+title: Bins
+description: Size a Gridfinity bin, add magnets, a label ledge, a scoop, and dividers, then export STL or STEP.
+order: 2
+---
+
+Choose **Bin** on the home screen, then **Create a bin**. The dock on the left is the design. The view on the right is a preview of the solid.
+
+![A 2 by 1 by 6 bin in the editor, 83.5 by 41.5 by 42 mm](../screenshots/bin.png)
+
+## Size
+
+Width and depth are grid units, from 1 to 50. Height is height units, from 1 to 20. One grid unit is 42 mm, and the bin footprint leaves 0.5 mm of clearance, so a 1×1 bin is 41.5 mm on a side. One height unit is 7 mm, so six units is 42 mm tall. The line under the fields shows the outer size in the current unit.
+
+## Shell
+
+Style is **Normal** or **Lightweight**. Wall thickness starts at 1.2 mm and can be set from 0.8 mm to 20 mm.
+
+## Magnet holes
+
+Turn on **Magnet holes** to add the corner pockets. The Gridfinity magnet is 6.5 mm across, and a thin floor stays under each pocket so a magnet does not fall through.
+
+## Labels
+
+**Labels** adds a ledge on one edge. Label edge is South, North, East, or West. Label style is **12 mm label** for tape, or **3D printed label** for a plate you print separately in [Labels](labels.md). Label length is the full side, or a custom length from 8 mm to 400 mm, centered on that side.
+
+## Scoop
+
+**Scoop** cuts a finger radius into a wall so you can reach the contents. Scoop edge picks the wall. If a label ledge is on, the scoop starts on the opposite edge. Radius is the size of that cut.
+
+## Dividers
+
+**Dividers** splits the opening into compartments. Compartments X and Compartments Y each run from 1 to 12. Interior wall is the divider thickness, starting at 0.8 mm. Turning dividers off returns the bin to a single opening.
+
+## Stacking lip
+
+**Default** keeps the lip that lets another bin stack on top. **None** leaves the rim off.
+
+## Preview and export
+
+Bin color changes the preview only. Export writes the solid as STL or STEP. The button stays quiet until the solid is ready. A message about the bin not fitting stays in the app. It is a geometry note, and it is not sent anywhere.

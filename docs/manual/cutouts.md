@@ -1,0 +1,44 @@
+---
+title: Photo cutouts
+description: Photograph tools on a sheet of paper, trace them, and cut a fitted Gridfinity insert.
+order: 4
+---
+
+Choose **Cutout** on the home screen. The top bar walks through three steps: Trace, Layout, and Preview. Preview stays unavailable until the traces are ready to cut.
+
+## Photograph the tools
+
+Put the tools on a Letter or A4 sheet and take a photo from above. The file can be JPEG, PNG, GIF, WebP, BMP, TIFF, or HEIC. Set **Paper size** to the sheet you used.
+
+The editor has two modes, Paper and Tool. In Paper, click the four corners of the sheet, starting at the bottom left. That calibration is what turns pixels into millimeters. Until the corners are set, Find tools stays off.
+
+## Trace
+
+**Find tools** looks for outlines on the page. **Add tool** starts a trace you click in yourself. Each tool has a name you can edit. A listed problem is a button: click it to select that outline.
+
+**Set known length** is the check on the paper scale. Click two points on an outline, type the real distance, and Apply. That length is used for every trace. **Use paper size** drops the measurement and goes back to the sheet. **Remove point** deletes the selected vertex. **Delete tool** removes the whole outline.
+
+## Layout
+
+Layout is the bin those outlines will be cut into. Drag a tool to move it. **Auto-place** packs the traces.
+
+- **Pocket depth** is how deep the cavity is, from 1 mm to 80 mm. **Pocket offset** is the solid floor under the cavity, from 0.4 mm to 20 mm. The line under them is the print height in millimeters and in height units.
+- **Custom Overall Size** locks the bin to a grid width and length you type, from 1 to 50 units. Leave it off and the bin grows to fit the tools.
+- **Custom Grid Size** changes the 42 mm pitch, from 10 mm to 100 mm.
+- **Lip Design** is Default or None, the same stacking lip as a bin.
+- **Split to build plate** uses the same bed sizes as a baseplate. The dock reports how many segments that bed will need.
+- **Trace offset** grows every outline so the tool has room. None is 0 mm, Small is 1.5 mm, Medium is 3 mm, and Large is 4.5 mm.
+
+## Shapes, notches, and text
+
+Add Shapes puts extra cuts on the bin, alongside the traced tools.
+
+- Circle, square, rectangle, and hexagon pockets. Size and cut depth are on the selected shape.
+- **Finger notch** asks you to drag a slot across the bin. Escape cancels the drag. Diameter runs from 4 mm to 80 mm.
+- **Text** raises letters on the top face. The text can be 48 characters, and the letter height runs from 5 mm to 60 mm.
+
+Select a tool in the list to rotate or delete it. A collision is marked on that row.
+
+## Preview and export
+
+Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes STL or STEP from the insert solid.

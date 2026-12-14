@@ -17,6 +17,10 @@ The desktop app is a [Tauri](https://v2.tauri.app/) shell around the studio. The
 
 <img src="docs/screenshots/labels.png" alt="An M3 by 12 millimeter DIN 912 label for 12 millimeter tape." width="900">
 
+## Manual
+
+The manual is in [docs/manual](docs/manual/index.md). Spark Rocket Lab publishes the same pages at <https://sparkrocketlab.com/software/gridfinity-foundry/docs/>.
+
 ## Install
 
 Download the latest release: [SparkRocketLab/Gridfinity-Foundry releases](https://github.com/SparkRocketLab/Gridfinity-Foundry/releases/latest).

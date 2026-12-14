@@ -1,0 +1,32 @@
+---
+title: 3D cutouts
+description: Load an STL or STEP model, choose the face that sits in the bin, and cut a clearance cavity.
+order: 5
+---
+
+Choose **3D Cutout** on the home screen. The steps are Upload, Orient, Layout, and Preview. Orient and Layout open after a model is loaded. Preview opens after the layout can be cut.
+
+## Upload
+
+The file is an STL, a STEP, or an STP. The dock shows the model's width, depth, and height after it loads. **Replace model** swaps in another file.
+
+## Orient
+
+Pick the face that points down into the bin: Front, Back, Left, Right, Top, or Bottom. The preview updates as you pick. **Use this face** continues to Layout. **Change face** comes back to this step later.
+
+## Layout
+
+Position the model on the bin. Clearance expands the cavity around it.
+
+- **3D mesh** cuts the solid shape. Half the model height is buried. Pocket offset sinks it deeper than that and raises the print height.
+- **2D outline** uses the silhouette and extrudes it down to a flat pocket floor.
+
+**Rotate 90°** turns the model on the bin without moving it back to the auto-place position. **Auto-place** packs it again.
+
+Clearance is the same set as a photo cutout: None is 0 mm, Small is 1.5 mm, Medium is 3 mm, and Large is 4.5 mm, on every side. Pocket offset runs from 0 mm to 40 mm. The print height is shown in millimeters and in height units.
+
+Lip Design and the bin size follow the same ideas as a [photo cutout](cutouts.md): a stacking lip, and a bin tall enough for the cavity.
+
+## Preview and export
+
+Preview colors for the bin and the insert stay in the app. Export writes STL or STEP from the insert solid.
