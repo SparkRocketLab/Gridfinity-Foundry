@@ -39,6 +39,8 @@ export type UseGeometryPipelineOptions = {
   assetBytes?: Record<string, ArrayBuffer>;
   filename: (evaluation: EvaluationResult, format: GeometryExportFormat) => string;
   splitZip?: (evaluation: EvaluationResult) => boolean;
+  /** Colors currently selected in the tool, written into Bambu and Prusa 3MF files. */
+  colors?: { baseColor: string; insertColor: string };
 };
 
 export function useGeometryPipeline({
@@ -48,6 +50,7 @@ export function useGeometryPipeline({
   assetBytes,
   filename,
   splitZip,
+  colors,
 }: UseGeometryPipelineOptions) {
   const kernel = useMemo(() => createStudioGeometryKernel(), []);
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
@@ -70,6 +73,8 @@ export function useGeometryPipeline({
   filenameRef.current = filename;
   const splitZipRef = useRef(splitZip);
   splitZipRef.current = splitZip;
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
   const docRef = useRef(doc);
   docRef.current = doc;
   const assetBytesRef = useRef(assetBytes);
@@ -361,6 +366,7 @@ export function useGeometryPipeline({
         );
         const splitZip = splitZipRef.current?.(result);
         let filament: "PLA" | "PETG" = "PLA";
+        const paint = colorsRef.current;
         try {
           filament = filamentExportName(readPreferences().filament);
         } catch {
@@ -371,6 +377,8 @@ export function useGeometryPipeline({
           gridSizeMm: docRef.current.gridfinity.gridSizeMm,
           document: docRef.current,
           filament,
+          baseColor: paint?.baseColor,
+          insertColor: paint?.insertColor,
           ...(splitZip !== undefined ? { splitZip } : {}),
         });
         setExportUi((current) =>
