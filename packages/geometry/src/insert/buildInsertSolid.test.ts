@@ -215,6 +215,66 @@ describe("buildInsertSolid magnet and screw holes", () => {
     expect(result.meshPreview).toHaveLength(0);
   }, 60_000);
 
+  it("evaluates a magnet bin through the OpenCascade insert path", async () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      magnets: true,
+    });
+    const result = await evaluateDocument({ ...doc, features: [bin] });
+    expect(result.diagnostics.filter((item) => item.severity === "error")).toEqual(
+      [],
+    );
+    expect(result.meshPreview.some((mesh) => mesh.role === "bin")).toBe(true);
+    expect(result.meshPreview[0]?.positions.length).toBeGreaterThan(0);
+    expect(result.solids.some((solid) => solid.role === "bin")).toBe(true);
+    expect(result.solids[0]?.step.byteLength).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("evaluates a pocketed insert through the OpenCascade insert path", async () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 3,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    const result = await evaluateDocument({
+      ...doc,
+      features: [bin],
+      tools: [
+        {
+          id: "t1",
+          name: "hex",
+          outlines: [
+            {
+              id: "o",
+              points: [
+                { x: 8, y: 8 },
+                { x: 28, y: 8 },
+                { x: 28, y: 18 },
+                { x: 8, y: 18 },
+              ],
+            },
+          ],
+          transform: identityTransform2D(),
+          depthProfile: { kind: "constant", depthMm: 10 },
+          clearanceMm: 1,
+        },
+      ],
+    });
+    expect(result.diagnostics.filter((item) => item.severity === "error")).toEqual(
+      [],
+    );
+    expect(result.meshPreview.some((mesh) => mesh.role === "insert")).toBe(true);
+    expect(result.meshPreview[0]?.positions.length).toBeGreaterThan(0);
+    expect(result.solids.some((solid) => solid.role === "insert")).toBe(true);
+    expect(result.solids[0]?.step.byteLength).toBeGreaterThan(0);
+  }, 60_000);
+
   it("skips insert STEP during preview evaluation and rebuilds it for export", async () => {
     const doc = createEmptyDocument();
     const bin = buildBinShellFeature({
