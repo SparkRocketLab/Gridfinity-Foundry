@@ -12,6 +12,7 @@ import {
 } from "@gridfinity-studio/exporters";
 import {
   BaseplateMeshKernel,
+  applyExportGeometry,
   evaluateDocument,
   exportDocumentSolids,
   type EvaluationResult,
@@ -40,39 +41,6 @@ export type ExportModelResult = {
   diagnostics: DesignDiagnostic[];
 };
 
-function mergeBaseplateSolids(
-  evaluation: EvaluationResult,
-  built: EvaluationResult,
-): EvaluationResult {
-  const byId = new Map(
-    built.meshPreview
-      .filter((mesh) => mesh.role === "baseplate-segment" && mesh.id)
-      .map((mesh) => [mesh.id, mesh] as const),
-  );
-  const meshPreview =
-    byId.size === 0
-      ? evaluation.meshPreview
-      : evaluation.meshPreview.map((mesh) => {
-          if (mesh.role !== "baseplate-segment" || !mesh.id) {
-            return mesh;
-          }
-          const replacement = byId.get(mesh.id);
-          if (!replacement) {
-            return mesh;
-          }
-          return {
-            ...replacement,
-            grid: replacement.grid ?? mesh.grid,
-          };
-        });
-  return {
-    ...evaluation,
-    meshPreview,
-    solids: [...evaluation.solids, ...built.solids],
-    diagnostics: [...evaluation.diagnostics, ...built.diagnostics],
-  };
-}
-
 async function evaluateForExport(
   document: StudioDocument,
 ): Promise<EvaluationResult> {
@@ -89,13 +57,33 @@ async function evaluateForExport(
       mesh: true,
       step: true,
     });
-    evaluation = mergeBaseplateSolids(evaluation, built);
+    evaluation = applyExportGeometry(evaluation, built);
   }
   if (evaluation.peanutKeyPlan && evaluation.peanutKeyPlan.count > 0) {
     const kernel = new BaseplateMeshKernel();
     evaluation = await kernel.withExportParts(evaluation);
   }
   return evaluation;
+}
+
+function exportDestination(
+  documentPath: string,
+  outputPath: string | undefined,
+  filename: string,
+): string {
+  if (!outputPath) {
+    return path.join(path.dirname(documentPath), filename);
+  }
+  const requested = resolveDocumentPath(outputPath);
+  const actualExt = path.extname(filename);
+  const requestedExt = path.extname(requested);
+  if (requestedExt.toLowerCase() === actualExt.toLowerCase()) {
+    return requested;
+  }
+  if (!requestedExt) {
+    return `${requested}${actualExt}`;
+  }
+  return `${requested.slice(0, requested.length - requestedExt.length)}${actualExt}`;
 }
 
 function exportFilename(
@@ -159,9 +147,11 @@ export async function exportDesign(
     document: loaded.document,
     filament: input.filament,
   });
-  const destination = input.outputPath
-    ? resolveDocumentPath(input.outputPath)
-    : path.join(path.dirname(documentPath), file.filename);
+  const destination = exportDestination(
+    documentPath,
+    input.outputPath,
+    file.filename,
+  );
   if (destination === documentPath) {
     throw new ToolFailure(
       "The export path has to be a different file from the document JSON.",

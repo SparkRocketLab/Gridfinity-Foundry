@@ -14,6 +14,7 @@ export type { BaseplateMeshParams } from "./baseplate/buildBaseplateMesh.js";
 
 export {
   BaseplateMeshKernel,
+  applyExportGeometry,
   evaluateDocument,
   exportDocumentSolids,
   buildPeanutExportPrototype,
