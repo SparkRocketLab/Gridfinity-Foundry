@@ -99,6 +99,7 @@ export function useGeometryPipeline({
       meshBusyRef.current = false;
       setBusy(false);
       setError(null);
+      setEvaluation(null);
       setMeshProgress(null);
       setBuildStartedAt(null);
       solidJobRef.current = null;
