@@ -34,6 +34,10 @@ export type ExportOptions = {
   gridSizeMm?: number;
   /** Filament written into Bambu and Prusa 3MF project settings. */
   filament?: FilamentType;
+  /** Body filament color written into Bambu and Prusa 3MF files. */
+  baseColor?: string;
+  /** Cutout-floor paint color written into Bambu and Prusa 3MF files. */
+  insertColor?: string;
   /** Design parameters for a SolidCraft export. */
   document?: StudioDocument;
 };
@@ -268,10 +272,14 @@ export async function exportModel(
         ? writePrusa3mf(evaluation.meshPreview, {
             gridSizeMm: options.gridSizeMm,
             filament: options.filament,
+            baseColor: options.baseColor,
+            insertColor: options.insertColor,
           })
         : writeBambu3mf(evaluation.meshPreview, {
             gridSizeMm: options.gridSizeMm,
             filament: options.filament,
+            baseColor: options.baseColor,
+            insertColor: options.insertColor,
           });
     return {
       format,
@@ -430,6 +438,10 @@ export { writeStep } from "./step.js";
 export { writeBambu3mf, writePrusa3mf } from "./threemf.js";
 export { writeSolidCraft } from "./solidcraft.js";
 export type { FilamentType } from "./threemf.js";
+export {
+  DEFAULT_BASE_COLOR,
+  DEFAULT_INSERT_COLOR,
+} from "./threemf.js";
 
 /** Binary STL for one or more meshes (e.g. label plates). */
 export function writeMeshesStl(meshes: MeshPreview[]): Uint8Array {

@@ -1,18 +1,67 @@
 import { strToU8, zipSync } from "fflate";
-import type { MeshPreview } from "@gridfinity-studio/geometry";
+import {
+  isToolPocketFloor,
+  meshMaxZ,
+  type MeshPreview,
+} from "@gridfinity-studio/geometry";
 
 export const FILAMENT_TYPES = ["PLA", "PETG"] as const;
 export type FilamentType = (typeof FILAMENT_TYPES)[number];
 
+export const DEFAULT_BASE_COLOR = "#a3a3a3";
+export const DEFAULT_INSERT_COLOR = "#ffffff";
+
+export type ModelPaintColors = {
+  baseColor?: string;
+  insertColor?: string;
+};
+
 export type Bambu3mfOptions = {
   gridSizeMm?: number;
   filament?: FilamentType;
-};
+} & ModelPaintColors;
 
 export type Prusa3mfOptions = {
   gridSizeMm?: number;
   filament?: FilamentType;
+} & ModelPaintColors;
+
+type PaintDialect = "bambu" | "prusa";
+
+type ResolvedPaintColors = {
+  baseColor: string;
+  insertColor: string;
 };
+
+function normalizeHexColor(value: string | undefined, fallback: string): string {
+  if (!value) {
+    return fallback;
+  }
+  const raw = value.trim().replace(/^#/, "");
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((part) => part + part)
+          .join("")
+      : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return fallback;
+  }
+  return `#${full.toLowerCase()}`;
+}
+
+function resolvePaintColors(options: ModelPaintColors): ResolvedPaintColors {
+  return {
+    baseColor: normalizeHexColor(options.baseColor, DEFAULT_BASE_COLOR),
+    insertColor: normalizeHexColor(options.insertColor, DEFAULT_INSERT_COLOR),
+  };
+}
+
+/** Whole-triangle paint: filament 1 is `4`, filament 2 is `8`. */
+function paintCode(filament: 1 | 2): string {
+  return filament === 2 ? "8" : "4";
+}
 
 function filamentType(value: FilamentType | undefined): FilamentType {
   return value === "PETG" ? "PETG" : "PLA";
@@ -134,6 +183,7 @@ type LocalMesh = {
   aabb: Aabb;
   positions: Float32Array;
   grid?: NestGrid;
+  paints: Array<1 | 2>;
 };
 
 type PlacedObject = {
@@ -170,6 +220,46 @@ function meshAabb(positions: ArrayLike<number>): Aabb {
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
+function sourceTrianglePaint(
+  mesh: MeshPreview,
+  i0: number,
+  i1: number,
+  i2: number,
+  maxZ: number,
+): 1 | 2 {
+  if (mesh.role !== "insert") {
+    return 1;
+  }
+  return isToolPocketFloor(mesh.positions, mesh.normals, i0, i1, i2, maxZ)
+    ? 2
+    : 1;
+}
+
+function meshTrianglePaints(mesh: MeshPreview): Array<1 | 2> {
+  const maxZ = meshMaxZ(mesh.positions);
+  const paints: Array<1 | 2> = [];
+  if (mesh.indices && mesh.indices.length > 0) {
+    for (let i = 0; i + 2 < mesh.indices.length; i += 3) {
+      paints.push(
+        sourceTrianglePaint(
+          mesh,
+          mesh.indices[i]!,
+          mesh.indices[i + 1]!,
+          mesh.indices[i + 2]!,
+          maxZ,
+        ),
+      );
+    }
+    return paints;
+  }
+  const count = Math.floor(mesh.positions.length / 9);
+  for (let t = 0; t < count; t += 1) {
+    const v = t * 3;
+    paints.push(sourceTrianglePaint(mesh, v, v + 1, v + 2, maxZ));
+  }
+  return paints;
+}
+
 function localizeMesh(mesh: MeshPreview): LocalMesh {
   const aabb = meshAabb(mesh.positions);
   const positions = new Float32Array(mesh.positions.length);
@@ -197,6 +287,7 @@ function localizeMesh(mesh: MeshPreview): LocalMesh {
           originY: sourceGrid.originY - aabb.minY,
         }
       : undefined,
+    paints: meshTrianglePaints(mesh),
   };
 }
 
@@ -251,6 +342,7 @@ function rotateLocalMesh90(local: LocalMesh): LocalMesh {
       maxY: width,
     },
     grid: undefined,
+    paints: local.paints,
   };
 }
 
@@ -352,6 +444,7 @@ function packPlateAndStrips(
 function weldMesh(local: LocalMesh): {
   vertices: Array<[number, number, number]>;
   triangles: Array<[number, number, number]>;
+  paints: Array<1 | 2>;
 } {
   const pos = local.positions;
   const indexOf = (() => {
@@ -374,12 +467,17 @@ function weldMesh(local: LocalMesh): {
   })();
 
   const triangles: Array<[number, number, number]> = [];
+  const paints: Array<1 | 2> = [];
+  let sourceIndex = 0;
   const push = (ia: number, ib: number, ic: number) => {
+    const paint = local.paints[sourceIndex] ?? 1;
+    sourceIndex += 1;
     const a = indexOf.at(pos[ia * 3]!, pos[ia * 3 + 1]!, pos[ia * 3 + 2]!);
     const b = indexOf.at(pos[ib * 3]!, pos[ib * 3 + 1]!, pos[ib * 3 + 2]!);
     const c = indexOf.at(pos[ic * 3]!, pos[ic * 3 + 1]!, pos[ic * 3 + 2]!);
     if (a !== b && b !== c && c !== a) {
       triangles.push([a, b, c]);
+      paints.push(paint);
     }
   };
 
@@ -396,13 +494,27 @@ function weldMesh(local: LocalMesh): {
     }
   }
 
-  return { vertices: indexOf.vertices, triangles };
+  return { vertices: indexOf.vertices, triangles, paints };
 }
 
-function writeMeshXml(local: LocalMesh): {
+function paintAttribute(dialect: PaintDialect, filament: 1 | 2): string {
+  if (filament !== 2) {
+    return "";
+  }
+  const code = paintCode(filament);
+  return dialect === "prusa"
+    ? ` slic3rpe:mmu_segmentation="${code}"`
+    : ` paint_color="${code}"`;
+}
+
+function writeMeshXml(
+  local: LocalMesh,
+  dialect: PaintDialect,
+): {
   vertices: string;
   triangles: string;
   triangleCount: number;
+  paints: Array<1 | 2>;
 } {
   const welded = weldMesh(local);
   return {
@@ -414,12 +526,28 @@ function writeMeshXml(local: LocalMesh): {
       .join("\n"),
     triangles: welded.triangles
       .map(
-        ([a, b, c]) =>
-          `          <triangle v1="${a}" v2="${b}" v3="${c}"/>`,
+        ([a, b, c], index) =>
+          `          <triangle v1="${a}" v2="${b}" v3="${c}"${paintAttribute(dialect, welded.paints[index] ?? 1)}/>`,
       )
       .join("\n"),
     triangleCount: welded.triangles.length,
+    paints: welded.paints,
   };
+}
+
+function placedUsesInsertPaint(placed: PlacedObject[]): boolean {
+  return placed.some((object) =>
+    weldMesh(object.mesh).paints.some((paint) => paint === 2),
+  );
+}
+
+function filamentPalette(
+  placed: PlacedObject[],
+  colors: ResolvedPaintColors,
+): string[] {
+  return placedUsesInsertPaint(placed)
+    ? [colors.baseColor, colors.insertColor]
+    : [colors.baseColor];
 }
 
 function collectParts(meshes: MeshPreview[]): {
@@ -605,7 +733,7 @@ function placeCollected(
 
 function modelXml(placed: PlacedObject[]): string {
   const resources = placed.flatMap((object) => {
-    const { vertices, triangles } = writeMeshXml(object.mesh);
+    const { vertices, triangles } = writeMeshXml(object.mesh, "bambu");
     return [
       `      <object id="${object.meshId}" type="model">
         <mesh>
@@ -733,6 +861,7 @@ function modelRelsXml(): string {
 function projectSettingsJson(
   printer: BambuPrinter,
   filament: FilamentType,
+  colours: string[],
 ): string {
   return `${JSON.stringify(
     {
@@ -744,10 +873,10 @@ function projectSettingsJson(
       printer_settings_id: printer.printerSettingsId,
       nozzle_diameter: ["0.4"],
       extruder_type: ["DirectDrive"],
-      filament_colour: ["#018001"],
-      filament_type: [filament],
-      filament_diameter: ["1.75"],
-      filament_settings_id: [filamentSettingsId(filament)],
+      filament_colour: colours,
+      filament_type: colours.map(() => filament),
+      filament_diameter: colours.map(() => "1.75"),
+      filament_settings_id: colours.map(() => filamentSettingsId(filament)),
       print_settings_id: printer.printSettingsId,
       printable_area: [
         "0x0",
@@ -788,6 +917,7 @@ export function writeBambu3mf(
     printer,
     bambuPlateOrigin,
   );
+  const colours = filamentPalette(placed, resolvePaintColors(options));
   return zipSync({
     "[Content_Types].xml": strToU8(contentTypesXml()),
     "_rels/.rels": strToU8(rootRelsXml()),
@@ -795,7 +925,7 @@ export function writeBambu3mf(
     "3D/_rels/3dmodel.model.rels": strToU8(modelRelsXml()),
     "Metadata/model_settings.config": strToU8(modelSettingsXml(placed)),
     "Metadata/project_settings.config": strToU8(
-      projectSettingsJson(printer, filamentType(options.filament)),
+      projectSettingsJson(printer, filamentType(options.filament), colours),
     ),
   });
 }
@@ -885,7 +1015,7 @@ function prusaProjectTitle(
 
 function prusaModelXml(placed: PlacedObject[], title = "baseplate"): string {
   const resources = placed.map((object, index) => {
-    const { vertices, triangles } = writeMeshXml(object.mesh);
+    const { vertices, triangles } = writeMeshXml(object.mesh, "prusa");
     const objectId = index + 1;
     return `      <object id="${objectId}" name="${xmlEscape(object.name)}" type="model">
         <mesh>
@@ -925,8 +1055,13 @@ ${items.join("\n")}
 `;
 }
 
-function prusaPrintConfig(printer: PrusaPrinter, filament: FilamentType): string {
+function prusaPrintConfig(
+  printer: PrusaPrinter,
+  filament: FilamentType,
+  colours: string[],
+): string {
   const bed = `0x0,${printer.widthMm}x0,${printer.widthMm}x${printer.depthMm},0x${printer.depthMm}`;
+  const filamentTypes = colours.map(() => filament).join(";");
   return `; generated by PrusaSlicer ${PRUSA_SLICER_VERSION} on ${prusaIsoDate()} at 00:00:00 UTC
 
 ; printer_model = ${printer.printerModel}
@@ -934,8 +1069,8 @@ function prusaPrintConfig(printer: PrusaPrinter, filament: FilamentType): string
 ; bed_shape = ${bed}
 ; max_print_height = ${printer.heightMm}
 ; nozzle_diameter = 0.4
-; filament_type = ${filament}
-; filament_colour = #018001
+; filament_type = ${filamentTypes}
+; filament_colour = ${colours.join(";")}
 ; layer_height = 0.2
 ; fill_density = 20%
 ; perimeters = 3
@@ -944,7 +1079,7 @@ function prusaPrintConfig(printer: PrusaPrinter, filament: FilamentType): string
 
 function prusaModelConfig(placed: PlacedObject[]): string {
   const objects = placed.map((object, index) => {
-    const { triangleCount } = writeMeshXml(object.mesh);
+    const { triangleCount } = writeMeshXml(object.mesh, "prusa");
     const lastid = Math.max(0, triangleCount - 1);
     return `  <object id="${index + 1}" instancescount="1">
     <metadata type="object" key="name" value="${xmlEscape(object.name)}"/>
@@ -997,6 +1132,7 @@ export function writePrusa3mf(
     printer,
     prusaPlateOrigin,
   );
+  const colours = filamentPalette(placed, resolvePaintColors(options));
   return zipSync({
     "[Content_Types].xml": strToU8(prusaContentTypesXml()),
     "_rels/.rels": strToU8(rootRelsXml()),
@@ -1004,7 +1140,7 @@ export function writePrusa3mf(
       prusaModelXml(placed, prusaProjectTitle(parts.plates)),
     ),
     "Metadata/Slic3r_PE.config": strToU8(
-      prusaPrintConfig(printer, filamentType(options.filament)),
+      prusaPrintConfig(printer, filamentType(options.filament), colours),
     ),
     "Metadata/Slic3r_PE_model.config": strToU8(prusaModelConfig(placed)),
   });

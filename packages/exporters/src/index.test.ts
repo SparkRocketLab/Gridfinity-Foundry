@@ -1010,6 +1010,140 @@ describe("exportModel insert 3mf", () => {
   });
 });
 
+describe("exportModel 3mf colors", () => {
+  function pocketedInsert(): MeshPreview {
+    const positions = new Float32Array([
+      // Top rim, near max Z, stays the base color.
+      0, 0, 20, 10, 0, 20, 0, 10, 20,
+      // Pocket floor, painted with the insert color.
+      1, 1, 5, 9, 1, 5, 1, 9, 5,
+      // Side wall, stays the base color.
+      0, 0, 5, 0, 0, 20, 0, 10, 20,
+    ]);
+    const normals = new Float32Array([
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+      -1, 0, 0, -1, 0, 0, -1, 0, 0,
+    ]);
+    return {
+      id: "insert-1",
+      label: "insert-1x1x3",
+      role: "insert",
+      positions,
+      normals,
+    };
+  }
+
+  it("leaves Bambu 3MF bodies unpainted in the base color and paints only cutout floors", async () => {
+    const plate = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          {
+            ...buildBaseplateMesh({
+              columns: 1,
+              rows: 1,
+              profile: DEFAULT_GRIDFINITY_PROFILE,
+            }),
+            id: "seg-0-0",
+            label: "segment-0-0-1x1",
+            role: "baseplate-segment",
+          },
+        ],
+      },
+      "bambu-3mf",
+      { baseColor: "#112233", insertColor: "#aabbcc" },
+    );
+    const plateFiles = unzipSync(plate.bytes);
+    const plateProject = JSON.parse(
+      strFromU8(plateFiles["Metadata/project_settings.config"]!),
+    ) as { filament_colour?: string[] };
+    const plateModel = strFromU8(plateFiles["3D/3dmodel.model"]!);
+    expect(plateProject.filament_colour).toEqual(["#112233"]);
+    expect(plateModel).not.toContain("paint_color=");
+
+    const insert = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [pocketedInsert()],
+      },
+      "bambu-3mf",
+      { baseColor: "#112233", insertColor: "#aabbcc" },
+    );
+    const insertFiles = unzipSync(insert.bytes);
+    const insertProject = JSON.parse(
+      strFromU8(insertFiles["Metadata/project_settings.config"]!),
+    ) as { filament_colour?: string[]; filament_type?: string[] };
+    const insertModel = strFromU8(insertFiles["3D/3dmodel.model"]!);
+    expect(insertProject.filament_colour).toEqual(["#112233", "#aabbcc"]);
+    expect(insertProject.filament_type).toEqual(["PLA", "PLA"]);
+    expect(insertModel).toContain('paint_color="8"');
+    expect(insertModel).not.toContain('paint_color="4"');
+    expect(insertModel.match(/paint_color="8"/g)).toHaveLength(1);
+  });
+
+  it("leaves Prusa 3MF bodies unpainted in the base color and paints only cutout floors", async () => {
+    const bin = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [
+          {
+            ...peanutStripBoxMesh("bin-1", "bin-2x1x6", 83.5, 41.5, 42),
+            role: "bin",
+          },
+        ],
+      },
+      "prusa-3mf",
+      { baseColor: "#112233", insertColor: "#aabbcc" },
+    );
+    const binFiles = unzipSync(bin.bytes);
+    const binConfig = strFromU8(binFiles["Metadata/Slic3r_PE.config"]!);
+    const binModel = strFromU8(binFiles["3D/3dmodel.model"]!);
+    expect(binConfig).toContain("; filament_colour = #112233");
+    expect(binModel).not.toContain("slic3rpe:mmu_segmentation=");
+
+    const insert = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [pocketedInsert()],
+      },
+      "prusa-3mf",
+      { baseColor: "#112233", insertColor: "#aabbcc" },
+    );
+    const insertFiles = unzipSync(insert.bytes);
+    const insertConfig = strFromU8(insertFiles["Metadata/Slic3r_PE.config"]!);
+    const insertModel = strFromU8(insertFiles["3D/3dmodel.model"]!);
+    expect(insertConfig).toContain("; filament_colour = #112233;#aabbcc");
+    expect(insertModel).toContain('slic3rpe:mmu_segmentation="8"');
+    expect(insertModel).not.toContain('slic3rpe:mmu_segmentation="4"');
+    expect(insertModel.match(/slic3rpe:mmu_segmentation="8"/g)).toHaveLength(1);
+  });
+
+  it("uses the default base and insert colors when none are passed", async () => {
+    const result = await exportModel(
+      {
+        solids: [],
+        curves: [],
+        diagnostics: [],
+        meshPreview: [pocketedInsert()],
+      },
+      "bambu-3mf",
+    );
+    const project = JSON.parse(
+      strFromU8(unzipSync(result.bytes)["Metadata/project_settings.config"]!),
+    ) as { filament_colour?: string[] };
+    expect(project.filament_colour).toEqual(["#a3a3a3", "#ffffff"]);
+  });
+});
+
 describe("zipped part names", () => {
   it("numbers later parts that share a label", async () => {
     const evaluation = {
