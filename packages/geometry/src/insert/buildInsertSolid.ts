@@ -13,6 +13,7 @@ import {
 import {
   draw,
   drawRoundedRectangle,
+  makeCompound,
   makeCylinder,
   makeSphere,
   type Shape3D,
@@ -479,6 +480,32 @@ function cutSafe(
   }
 }
 
+function asBooleanTool(shapes: Shape3D[]): Shape3D {
+  if (shapes.length === 1) {
+    return shapes[0]!;
+  }
+  return asSolid(makeCompound(shapes));
+}
+
+function cutAllSafe(
+  body: Shape3D,
+  tools: Array<{ shape: Shape3D; label: string }>,
+  diagnostics: InsertSolidResult["diagnostics"],
+): Shape3D {
+  if (tools.length === 0) {
+    return body;
+  }
+  try {
+    return asSolid(body.cut(asBooleanTool(tools.map((tool) => tool.shape))));
+  } catch {
+    let next = body;
+    for (const tool of tools) {
+      next = cutSafe(next, tool.shape, diagnostics, tool.label);
+    }
+    return next;
+  }
+}
+
 function cutMagnetAndScrewHoles(
   body: Shape3D,
   params: InsertMeshParams,
@@ -491,7 +518,7 @@ function cutMagnetAndScrewHoles(
   const screws = params.screws === true;
   const magnetR = params.profile.magnetDiameterMm / 2;
   const screwR = GRIDFINITY.screwDiameterMm / 2;
-  let next = body;
+  const tools: Array<{ shape: Shape3D; label: string }> = [];
   for (let col = 0; col < params.unitsX; col += 1) {
     for (let row = 0; row < params.unitsY; row += 1) {
       const c = cellCenterMm(col, row, params.profile);
@@ -501,47 +528,41 @@ function cutMagnetAndScrewHoles(
         const x = cx + m.x;
         const y = cy + m.y;
         if (magnets) {
-          next = cutSafe(
-            next,
-            makeCylinder(
+          tools.push({
+            shape: makeCylinder(
               magnetR,
               params.profile.magnetDepthMm + 0.4,
               [x, y, -0.2],
               [0, 0, 1],
             ),
-            diagnostics,
-            "magnet hole",
-          );
+            label: "magnet hole",
+          });
           if (screws) {
-            next = cutSafe(
-              next,
-              makeCylinder(
+            tools.push({
+              shape: makeCylinder(
                 screwR,
                 GRIDFINITY.baseThicknessMm + 0.6,
                 [x, y, -0.2],
                 [0, 0, 1],
               ),
-              diagnostics,
-              "screw hole",
-            );
+              label: "screw hole",
+            });
           }
         } else if (screws) {
-          next = cutSafe(
-            next,
-            makeCylinder(
+          tools.push({
+            shape: makeCylinder(
               screwR,
               GRIDFINITY.baseThicknessMm + 0.6,
               [x, y, -0.2],
               [0, 0, 1],
             ),
-            diagnostics,
-            "screw hole",
-          );
+            label: "screw hole",
+          });
         }
       }
     }
   }
-  return next;
+  return cutAllSafe(body, tools, diagnostics);
 }
 
 function fuseSafe(
