@@ -17,6 +17,7 @@ import {
   cutMeshWithZSweep,
   extrudeMeshCutterAlongZ,
   meshShapeFromStepSolid,
+  meshShapeFromStepSolidDetailed,
   MESH_CUT_Z_SWEEP_STEP_MM,
 } from "./meshBooleanCavity.js";
 
@@ -80,6 +81,9 @@ describe("STEP Manifold hull + Z-sweep", () => {
     const solid = await importCadSolid(bytes, "step");
     const cutter = meshShapeFromStepSolid(solid);
     expect(cutter.numTri()).toBeGreaterThan(0);
+    const detailed = meshShapeFromStepSolidDetailed(solid);
+    expect(detailed.method).toBe("hull");
+    expect(detailed.shape.numTri()).toBeGreaterThan(0);
   }, 60_000);
 
   it(
@@ -154,6 +158,11 @@ describe("STEP Manifold hull + Z-sweep", () => {
       expect(
         result.diagnostics.some((d) =>
           /STEP mesh cut \+ fused Z-sweep/i.test(d.message),
+        ),
+      ).toBe(true);
+      expect(
+        result.diagnostics.some((d) =>
+          /convex hull fallback|AABB scale fallback/i.test(d.message),
         ),
       ).toBe(true);
     },

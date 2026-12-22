@@ -13,7 +13,7 @@ import {
   blobFromBytes,
   formatCadError,
   importCadSolid,
-  offsetSolid,
+  offsetSolidDetailed,
 } from "../opencascade/importCad.js";
 import { isManifoldReady } from "../opencascade/manifoldRuntime.js";
 
@@ -43,15 +43,40 @@ function meshShapeBounds(shape: MeshShape): MeshBBox {
  * Prefers Manifold minkowski-sum with a clearance cube after simplifying the
  * mesh (cheaper and more stable). Falls back to AABB scale about center.
  */
-export function expandMeshShape(
+export type MeshExpandMethod = "none" | "minkowski" | "aabb-scale";
+
+export type MeshExpandResult = {
+  shape: MeshShape;
+  method: MeshExpandMethod;
+  requestedMm: number;
+  growthMm: { x: number; y: number; z: number };
+};
+
+function meshBoundsGrowthMm(
+  before: MeshBBox,
+  after: MeshBBox,
+): MeshExpandResult["growthMm"] {
+  return {
+    x: (after.sizeX - before.sizeX) / 2,
+    y: (after.sizeY - before.sizeY) / 2,
+    z: (after.sizeZ - before.sizeZ) / 2,
+  };
+}
+
+export function expandMeshShapeDetailed(
   shape: MeshShape,
   clearanceMm: number,
-): MeshShape {
+): MeshExpandResult {
+  const before = meshShapeBounds(shape);
   if (!Number.isFinite(clearanceMm) || clearanceMm < 1e-6) {
-    return shape;
+    return {
+      shape,
+      method: "none",
+      requestedMm: clearanceMm,
+      growthMm: { x: 0, y: 0, z: 0 },
+    };
   }
-  const bounds = meshShapeBounds(shape);
-  const diag = Math.hypot(bounds.sizeX, bounds.sizeY, bounds.sizeZ);
+  const diag = Math.hypot(before.sizeX, before.sizeY, before.sizeZ);
   const simplifyTol = Math.max(
     0.15,
     Math.min(clearanceMm * 0.4, Math.max(0.15, diag * 0.015)),
@@ -69,28 +94,47 @@ export function expandMeshShape(
       if (typeof expanded.isEmpty === "function" && expanded.isEmpty()) {
         throw new Error("Clearance minkowski produced an empty mesh");
       }
-      return trySimplify(new MeshShape(expanded), simplifyTol);
+      const next = trySimplify(new MeshShape(expanded), simplifyTol);
+      return {
+        shape: next,
+        method: "minkowski",
+        requestedMm: clearanceMm,
+        growthMm: meshBoundsGrowthMm(before, meshShapeBounds(next)),
+      };
     } finally {
       if (typeof kernel.delete === "function") {
         kernel.delete();
       }
     }
   } catch {
-    const cx = (bounds.min.x + bounds.max.x) / 2;
-    const cy = (bounds.min.y + bounds.max.y) / 2;
-    const cz = (bounds.min.z + bounds.max.z) / 2;
+    const cx = (before.min.x + before.max.x) / 2;
+    const cy = (before.min.y + before.max.y) / 2;
+    const cz = (before.min.z + before.max.z) / 2;
     const fx =
-      (bounds.sizeX + 2 * clearanceMm) / Math.max(0.01, bounds.sizeX);
+      (before.sizeX + 2 * clearanceMm) / Math.max(0.01, before.sizeX);
     const fy =
-      (bounds.sizeY + 2 * clearanceMm) / Math.max(0.01, bounds.sizeY);
+      (before.sizeY + 2 * clearanceMm) / Math.max(0.01, before.sizeY);
     const fz =
-      (bounds.sizeZ + 2 * clearanceMm) / Math.max(0.01, bounds.sizeZ);
+      (before.sizeZ + 2 * clearanceMm) / Math.max(0.01, before.sizeZ);
     const expanded = working.wrapped
       .translate([-cx, -cy, -cz])
       .scale([fx, fy, fz])
       .translate([cx, cy, cz]);
-    return new MeshShape(expanded);
+    const next = new MeshShape(expanded);
+    return {
+      shape: next,
+      method: "aabb-scale",
+      requestedMm: clearanceMm,
+      growthMm: meshBoundsGrowthMm(before, meshShapeBounds(next)),
+    };
   }
+}
+
+export function expandMeshShape(
+  shape: MeshShape,
+  clearanceMm: number,
+): MeshShape {
+  return expandMeshShapeDetailed(shape, clearanceMm).shape;
 }
 
 export function placeMeshShapeCutter(
@@ -186,17 +230,32 @@ function trySimplify(shape: MeshShape, tolerance: number): MeshShape {
  * Prefer OC→MeshShape; when that is non-manifold (common on complex STEP),
  * build a convex hull from tessellation vertices so Z-sweep can run.
  */
-export function meshShapeFromStepSolid(solid: Shape3D): MeshShape {
+export type StepMeshMethod = "manifold" | "hull";
+
+export type StepMeshResult = {
+  shape: MeshShape;
+  method: StepMeshMethod;
+};
+
+export function meshShapeFromStepSolidDetailed(solid: Shape3D): StepMeshResult {
   try {
     const direct = solid.meshShape({
       tolerance: 0.35,
       angularTolerance: 0.7,
     });
-    return trySimplify(direct, 0.2);
+    return { shape: trySimplify(direct, 0.2), method: "manifold" };
   } catch {
     // fall through to hull
   }
-  return meshShapeFromStepHull(solid);
+  return { shape: meshShapeFromStepHull(solid), method: "hull" };
+}
+
+export function meshShapeFromStepSolid(solid: Shape3D): MeshShape {
+  return meshShapeFromStepSolidDetailed(solid).shape;
+}
+
+function formatGrowthMm(growthMm: { x: number; y: number; z: number }): string {
+  return `${growthMm.x.toFixed(2)} × ${growthMm.y.toFixed(2)} × ${growthMm.z.toFixed(2)} mm`;
 }
 
 function meshShapeFromStepHull(solid: Shape3D): MeshShape {
@@ -457,32 +516,60 @@ export async function cutBinWithStlMeshes(
             `Offsetting ${kindLabel} by ${clearance.toFixed(2)} mm…`,
             base + 0.08,
           );
-          cutter = expandMeshShape(cutter, clearance);
+          const expanded = expandMeshShapeDetailed(cutter, clearance);
+          cutter = expanded.shape;
+          if (expanded.method === "aabb-scale") {
+            diagnostics.push({
+              message: `STL “${tool.name}” used AABB scale fallback for ${clearance.toFixed(2)} mm clearance (grew ${formatGrowthMm(expanded.growthMm)}).`,
+              severity: "warning",
+            });
+          }
         }
       } else {
         const solid = await importCadSolid(bytes, "step");
         let shaped = solid;
-        let usedBrepOffset = false;
+        let usedSolidOffset = false;
         if (clearance > 1e-6) {
           try {
             report(
               `Offsetting ${kindLabel} by ${clearance.toFixed(2)} mm…`,
               base + 0.08,
             );
-            shaped = offsetSolid(solid, clearance);
-            usedBrepOffset = true;
+            const offset = offsetSolidDetailed(solid, clearance);
+            shaped = offset.shape;
+            usedSolidOffset = true;
+            if (offset.method === "aabb-scale") {
+              diagnostics.push({
+                message: `STEP “${tool.name}” used AABB scale fallback for ${clearance.toFixed(2)} mm clearance (grew ${formatGrowthMm(offset.growthMm)}).`,
+                severity: "warning",
+              });
+            }
           } catch {
-            usedBrepOffset = false;
+            usedSolidOffset = false;
           }
         }
         report(`Preparing ${kindLabel} cutter…`, base + 0.12);
-        cutter = meshShapeFromStepSolid(shaped);
-        if (clearance > 1e-6 && !usedBrepOffset) {
+        const ingested = meshShapeFromStepSolidDetailed(shaped);
+        cutter = ingested.shape;
+        if (ingested.method === "hull") {
+          diagnostics.push({
+            message: `STEP “${tool.name}” used convex hull fallback for the Manifold cutter.`,
+            severity: "warning",
+          });
+        }
+        if (clearance > 1e-6 && !usedSolidOffset) {
           report(
             `Offsetting ${kindLabel} mesh by ${clearance.toFixed(2)} mm…`,
             base + 0.16,
           );
-          cutter = expandMeshShape(cutter, clearance);
+          const expanded = expandMeshShapeDetailed(cutter, clearance);
+          cutter = expanded.shape;
+          if (expanded.method === "aabb-scale") {
+            diagnostics.push({
+              message: `STEP “${tool.name}” used AABB scale fallback for ${clearance.toFixed(2)} mm clearance (grew ${formatGrowthMm(expanded.growthMm)}).`,
+              severity: "warning",
+            });
+          }
         }
       }
 

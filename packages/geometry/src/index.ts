@@ -42,11 +42,14 @@ export {
   measureAndTessellateCad,
   measureCadBounds,
   offsetSolid,
+  offsetSolidDetailed,
 } from "./opencascade/importCad.js";
 export type {
   CadBoundsMm,
   CadImportKind,
   CadMeasureMesh,
+  OffsetSolidMethod,
+  OffsetSolidResult,
 } from "./opencascade/importCad.js";
 export {
   buildMeshCutters,
@@ -61,6 +64,8 @@ export {
   documentHasStlMeshTools,
   extrudeMeshCutterAlongZ,
   meshShapeFromStepSolid,
+  meshShapeFromStepSolidDetailed,
+  expandMeshShapeDetailed,
   MESH_CUT_Z_SWEEP_STEP_MM,
 } from "./insert/meshBooleanCavity.js";
 export {

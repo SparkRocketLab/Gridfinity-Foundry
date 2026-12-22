@@ -15,7 +15,7 @@ import {
   cadBoundsMm,
   formatCadError,
   importCadSolid,
-  offsetSolid,
+  offsetSolidDetailed,
   type CadImportKind,
 } from "../opencascade/importCad.js";
 import { MESH_CUT_Z_SWEEP_STEP_MM } from "./meshBooleanCavity.js";
@@ -185,7 +185,14 @@ export async function buildMeshCutters(
 
     try {
       let shape = await importCadSolid(bytes, kind);
-      shape = offsetSolid(shape, clearance);
+      const offset = offsetSolidDetailed(shape, clearance);
+      shape = offset.shape;
+      if (offset.method === "aabb-scale") {
+        diagnostics.push({
+          message: `STEP "${tool.name}" used AABB scale fallback for ${clearance.toFixed(2)} mm clearance (grew ${offset.growthMm.x.toFixed(2)} × ${offset.growthMm.y.toFixed(2)} × ${offset.growthMm.z.toFixed(2)} mm).`,
+          severity: "warning",
+        });
+      }
       cutters.push(
         placeMeshCutter(
           shape,

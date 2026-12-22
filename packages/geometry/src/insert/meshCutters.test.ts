@@ -117,6 +117,9 @@ describe("buildMeshCutters STEP/STP", () => {
       });
       expect(diagnostics.filter((d) => d.severity === "error")).toHaveLength(0);
       expect(cutters).toHaveLength(1);
+      expect(
+        diagnostics.some((d) => /AABB scale fallback/i.test(d.message)),
+      ).toBe(true);
     },
     90_000,
   );

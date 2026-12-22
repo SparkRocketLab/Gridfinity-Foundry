@@ -167,30 +167,77 @@ function offsetSolidByJoin(
   }
 }
 
+export type OffsetSolidMethod = "none" | "brep-offset" | "aabb-scale";
+
+export type OffsetSolidResult = {
+  shape: Shape3D;
+  method: OffsetSolidMethod;
+  requestedMm: number;
+  /** Per-axis growth of the AABB half-extent versus the original solid. */
+  growthMm: { x: number; y: number; z: number };
+};
+
+function boundsGrowthMm(
+  before: CadBoundsMm,
+  after: CadBoundsMm,
+): OffsetSolidResult["growthMm"] {
+  return {
+    x: (after.sizeX - before.sizeX) / 2,
+    y: (after.sizeY - before.sizeY) / 2,
+    z: (after.sizeZ - before.sizeZ) / 2,
+  };
+}
+
 /**
  * Inflate (or shrink) a solid for mesh-cutout clearance.
  * Prefers OpenCascade offset join; falls back to AABB scale when the B-rep
  * offset cannot complete (common on complex imported STEP solids).
  */
-export function offsetSolid(
+export function offsetSolidDetailed(
   shape: Shape3D,
   offsetMm: number,
   tolerance = 1e-3,
-): Shape3D {
+): OffsetSolidResult {
+  const before = cadBoundsMm(shape);
   if (!Number.isFinite(offsetMm) || Math.abs(offsetMm) < 1e-9) {
-    return shape;
+    return {
+      shape,
+      method: "none",
+      requestedMm: offsetMm,
+      growthMm: { x: 0, y: 0, z: 0 },
+    };
   }
   try {
-    return offsetSolidByJoin(shape, offsetMm, tolerance);
+    const next = offsetSolidByJoin(shape, offsetMm, tolerance);
+    return {
+      shape: next,
+      method: "brep-offset",
+      requestedMm: offsetMm,
+      growthMm: boundsGrowthMm(before, cadBoundsMm(next)),
+    };
   } catch (error) {
     try {
-      return expandSolidByAabbScale(shape, offsetMm);
+      const next = expandSolidByAabbScale(shape, offsetMm);
+      return {
+        shape: next,
+        method: "aabb-scale",
+        requestedMm: offsetMm,
+        growthMm: boundsGrowthMm(before, cadBoundsMm(next)),
+      };
     } catch {
       throw new Error(
         `Solid offset failed (${formatCadError(error)}). Try a smaller clearance.`,
       );
     }
   }
+}
+
+export function offsetSolid(
+  shape: Shape3D,
+  offsetMm: number,
+  tolerance = 1e-3,
+): Shape3D {
+  return offsetSolidDetailed(shape, offsetMm, tolerance).shape;
 }
 
 /** Measure AABB of an imported CAD blob (requires OpenCascade). Prefer JS STL measure in the UI. */

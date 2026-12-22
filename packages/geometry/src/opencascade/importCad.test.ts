@@ -9,6 +9,7 @@ import {
   measureAndTessellateCad,
   measureCadBounds,
   offsetSolid,
+  offsetSolidDetailed,
 } from "./importCad.js";
 import { loadOpenCascadeForTests } from "./loadOpenCascadeForTests.js";
 
@@ -80,6 +81,19 @@ describe("importCad STEP/STP", () => {
       expect(after.sizeZ).toBeGreaterThanOrEqual(
         before.sizeZ + 2 * DEFAULT_CLEARANCE_MM - 0.05,
       );
+    },
+    60_000,
+  );
+
+  it(
+    "records the AABB fallback when Benchy B-rep offset fails",
+    async () => {
+      const shape = await importCadSolid(stpBytes, "step");
+      const result = offsetSolidDetailed(shape, DEFAULT_CLEARANCE_MM);
+      expect(result.method).toBe("aabb-scale");
+      expect(result.growthMm.x).toBeGreaterThan(0);
+      expect(result.growthMm.y).toBeGreaterThan(0);
+      expect(result.growthMm.z).toBeGreaterThan(0);
     },
     60_000,
   );
