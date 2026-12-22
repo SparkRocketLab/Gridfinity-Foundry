@@ -8,6 +8,8 @@ import { LibraryVersionError, newerLibraryMessage } from "./libraryVersion";
 
 export const PREFERENCES_SCHEMA_VERSION = 1;
 export const PREFERENCES_STORAGE_KEY = "gridfinity-studio-preferences";
+export const DEFAULT_BASE_COLOR = "#a3a3a3";
+export const DEFAULT_INSERT_COLOR = "#ffffff";
 
 export type FilamentId = "pla" | "petg";
 
@@ -19,6 +21,10 @@ export type StudioPreferences = {
   printerWidthMm: number | null;
   printerDepthMm: number | null;
   lengthUnit: LengthUnit;
+  /** Default body color for bins, plates, and cutouts. */
+  baseColor: string;
+  /** Default cutout-floor color. */
+  insertColor: string;
 };
 
 export type KeyValueStore = {
@@ -34,7 +40,30 @@ export function defaultPreferences(): StudioPreferences {
     printerWidthMm: null,
     printerDepthMm: null,
     lengthUnit: "mm",
+    baseColor: DEFAULT_BASE_COLOR,
+    insertColor: DEFAULT_INSERT_COLOR,
   };
+}
+
+export function normalizeHexColor(
+  value: unknown,
+  fallback: string,
+): string {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+  const raw = value.trim().replace(/^#/, "");
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((part) => part + part)
+          .join("")
+      : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return fallback;
+  }
+  return `#${full.toLowerCase()}`;
 }
 
 export function filamentExportName(filament: FilamentId): FilamentType {
@@ -75,7 +104,29 @@ export function migratePreferences(input: unknown): StudioPreferences {
     printerWidthMm,
     printerDepthMm,
     lengthUnit,
+    baseColor: normalizeHexColor(raw.baseColor, DEFAULT_BASE_COLOR),
+    insertColor: normalizeHexColor(raw.insertColor, DEFAULT_INSERT_COLOR),
   };
+}
+
+export function previewColorsFromPreferences(
+  preferences: StudioPreferences = readPreferences(),
+): { baseColor: string; insertColor: string } {
+  return {
+    baseColor: preferences.baseColor,
+    insertColor: preferences.insertColor,
+  };
+}
+
+export function readPreviewColors(): {
+  baseColor: string;
+  insertColor: string;
+} {
+  try {
+    return previewColorsFromPreferences(readPreferences());
+  } catch {
+    return previewColorsFromPreferences(defaultPreferences());
+  }
 }
 
 function browserStorage(): KeyValueStore | null {

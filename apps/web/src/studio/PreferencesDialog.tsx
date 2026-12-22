@@ -34,6 +34,33 @@ export function PreferencesDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="preferences-title">Preferences</h2>
+        <label className="field color-field">
+          <span>Base color</span>
+          <input
+            type="color"
+            value={preferences.baseColor}
+            aria-label="Base color"
+            onChange={(event) =>
+              onChange({ ...preferences, baseColor: event.target.value })
+            }
+          />
+        </label>
+        <label className="field color-field">
+          <span>Insert color</span>
+          <input
+            type="color"
+            value={preferences.insertColor}
+            aria-label="Insert color"
+            onChange={(event) =>
+              onChange({ ...preferences, insertColor: event.target.value })
+            }
+          />
+        </label>
+        <p className="field-note">
+          New designs start with these preview colors. Bambu and Prusa 3MF files
+          use the colors currently selected in the design: the body in the base
+          color, and cutout floors in the insert color.
+        </p>
         <label className="field">
           <span>Filament</span>
           <select

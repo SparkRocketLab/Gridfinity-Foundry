@@ -88,6 +88,39 @@ describe("preferences", () => {
     expect(migratePreferences({ filament: "nope" }).filament).toBe("pla");
   });
 
+  it("defaults base and insert colors and keeps valid hex values", () => {
+    expect(defaultPreferences()).toMatchObject({
+      baseColor: "#a3a3a3",
+      insertColor: "#ffffff",
+    });
+    expect(
+      migratePreferences({
+        baseColor: "#112233",
+        insertColor: "#AABBCC",
+      }),
+    ).toMatchObject({
+      baseColor: "#112233",
+      insertColor: "#aabbcc",
+    });
+    expect(migratePreferences({ baseColor: "red", insertColor: 12 })).toMatchObject({
+      baseColor: "#a3a3a3",
+      insertColor: "#ffffff",
+    });
+    const storage = memoryStore();
+    writePreferences(
+      {
+        ...defaultPreferences(),
+        baseColor: "#445566",
+        insertColor: "#778899",
+      },
+      storage,
+    );
+    expect(readPreferences(storage)).toMatchObject({
+      baseColor: "#445566",
+      insertColor: "#778899",
+    });
+  });
+
   it("rejects preferences written by a newer build", () => {
     expect(() =>
       migratePreferences({ schemaVersion: PREFERENCES_SCHEMA_VERSION + 1 }),

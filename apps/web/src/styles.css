@@ -2727,6 +2727,8 @@ button.home-library-name:hover {
 
 .library-dialog {
   width: min(28rem, 100%);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
