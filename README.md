@@ -105,7 +105,7 @@ flatpak run com.sparkrocketlab.GridfinityFoundry
 - **3D Cutout.** Load an STL or STEP model and cut a clearance cavity. Export STL, STEP, a Bambu Studio 3MF, a Prusa 3MF, or a SolidCraft model.
 - **Labels.** Fastener and bin labels for 9 mm and 12 mm tape, or a printable plate. Export PNG or STL.
 
-**Preferences** stores the filament (PLA or PETG) written into 3MF exports, the default printer bed, the theme, and the length unit. Saved designs keep their own bed size.
+**Preferences** stores the filament (PLA or PETG) written into 3MF exports, the default base and insert colors, the default printer bed, the theme, and the length unit. Saved designs keep their own bed size.
 
 **Export library** writes the library to one zip. **Import library** reads that zip back. Both are in the app menu.
 

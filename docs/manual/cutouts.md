@@ -69,12 +69,12 @@ Orbit the insert and check where the notch meets the tool pocket. If the grip is
 
 ![Preview of the fitted insert with the finger notch crossing the peeler pocket](../screenshots/photo-preview.png)
 
-Preview shows the bin and the insert. Bin color and Insert color are preview colors. Export writes the insert solid.
+Preview shows the bin and the insert. Bin color and Insert color start from Preferences. You can change them for this design.
 
 - **STL.** A mesh for a slicer.
 - **STEP.** A solid for SolidWorks and other CAD tools.
-- **Bambu 3MF.** A Bambu Studio project with the insert on the bed and the filament from Preferences.
-- **Prusa 3MF.** A PrusaSlicer project with the same filament note.
+- **Bambu 3MF.** A Bambu Studio project with the insert on the bed, the filament from Preferences, the body in the bin color, and only the pocket floors painted in the insert color.
+- **Prusa 3MF.** A PrusaSlicer project with the same filament and floor paint.
 - **SolidCraft.** A parametric model. Grid, units, height, and each traced pocket stay editable. A pocket's depth and outline points are named dimensions.
 
 The filament setting is written into the 3MF. It does not change the insert.

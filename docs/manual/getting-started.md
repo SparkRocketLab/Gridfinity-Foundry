@@ -38,6 +38,6 @@ The menu in the top bar has three items.
 
 - **Import library.** Reads a library zip back into the app.
 - **Export library.** Writes every saved design to one zip.
-- **Preferences.** Filament (PLA or PETG) is written into Bambu and Prusa 3MF files and does not change the model. Units chooses millimeters or inches for length fields. Default printer is the bed used when a new design splits to the build plate. Saved designs keep their own bed size. Theme switches the app between light and dark.
+- **Preferences.** Filament (PLA or PETG) is written into Bambu and Prusa 3MF files and does not change the model. Base color and Insert color are the starting preview colors for a new design. 3MF files use the colors currently selected in that design. Units chooses millimeters or inches for length fields. Default printer is the bed used when a new design splits to the build plate. Saved designs keep their own bed size. Theme switches the app between light and dark.
 
 The name in the top bar, next to the mark, returns to the home screen.

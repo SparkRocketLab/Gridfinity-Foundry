@@ -17,7 +17,7 @@ Style picks how much plastic is in the plate, and how bins attach.
 - **Magnets.** Magnet pockets in the corners of each cell.
 - **Screw holes.** M3 clearance holes with a countersink.
 
-Plate color is the preview color. It is not part of the exported file.
+Plate color starts from the base color in Preferences. You can change it for this design.
 
 ## Grid
 
@@ -52,8 +52,8 @@ Baseplates export five ways.
 
 - **STL.** A mesh for a slicer.
 - **STEP.** A solid for another CAD tool.
-- **Bambu 3MF.** One plate per segment, with the filament from Preferences.
-- **Prusa 3MF.** One bed per segment, with the same filament note.
+- **Bambu 3MF.** One plate per segment, with the filament from Preferences and the plate in the plate color.
+- **Prusa 3MF.** One bed per segment, with the same filament and plate color.
 - **SolidCraft.** A parametric socket plate. Columns, rows, grid pitch, and edge spacers stay editable. Magnet pockets, screw holes, ultralight walls, and peanuts stay in the STL and STEP.
 
 The filament setting is written into the 3MF. It does not change the plate.

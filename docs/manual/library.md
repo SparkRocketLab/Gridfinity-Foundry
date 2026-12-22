@@ -18,6 +18,8 @@ Nothing in the library is uploaded. To move it to another computer, use the menu
 Preferences is in the same menu.
 
 - **Filament** is PLA or PETG. It is written into Bambu and Prusa 3MF files. The model itself does not change.
+- **Base color** is the default body color for bins, baseplates, photo cutouts, and 3D cutouts. It starts as gray.
+- **Insert color** is the default cutout-floor color. It starts as white.
 - **Units** is millimeters or inches. Length fields and the top bar use this choice. It starts in millimeters. Dimensions are stored in millimeters, and inches are a display of those values.
 - **Default printer** is the bed a new design uses when you split to the build plate. The presets are the Bambu Lab and Prusa beds listed in [Baseplates](baseplates.md), or a custom bed from 50 mm to 1000 mm. Saved designs keep the bed they already have.
 - **Theme** is light or dark.
@@ -26,11 +28,11 @@ Preferences is in the same menu.
 
 - **STL** is a mesh of the solid for a slicer. Bins, baseplates, photo cutouts, 3D cutouts, and printed label plates can all write one.
 - **STEP** is the same solid for SolidWorks and other CAD tools. Label plates do not write STEP. They write STL.
-- **Bambu 3MF** and **Prusa 3MF** are for bins, baseplates, photo cutouts, and 3D cutouts. A bin, a photo cutout, or a 3D cutout is one object on the bed. A split plate becomes one plate, or one bed, per segment. The file carries the filament from Preferences.
+- **Bambu 3MF** and **Prusa 3MF** are for bins, baseplates, photo cutouts, and 3D cutouts. A bin, a photo cutout, or a 3D cutout is one object on the bed. A split plate becomes one plate, or one bed, per segment. The file carries the filament from Preferences. The body uses the color currently selected in the design and is left unpainted. On a photo cutout or a 3D cutout, only the pocket floors are painted, in the insert color currently selected in the design.
 - **SolidCraft** is a parametric model of a bin, a baseplate, a photo cutout, or a 3D cutout. Open it in SolidCraft and edit the named dimensions. A 3D cutout's pocket follows the model's footprint.
 - **PNG** is a tape label, at 9 mm or 12 mm tall.
 
-Preview colors, the theme, and the length unit are not in the STL or STEP. Open the design from the library when you want those again.
+The theme and the length unit are not in the STL or STEP. Preview color changes stay in the open design. Bambu and Prusa 3MF files keep the colors used at export.
 
 ## When something goes wrong
 
