@@ -20,7 +20,7 @@ export type MeshPreview = {
     originX: number;
     originY: number;
   };
-  /** Optional viewport hex color (preview only; ignored by exporters). */
+  /** Optional viewport hex color. 3MF export paints from role and pocket floors. */
   color?: string;
 };
 

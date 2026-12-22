@@ -22,6 +22,11 @@ export {
 export { WorkerGeometryKernel, isEvaluationCancelled } from "./baseplate/workerKernel.js";
 
 export { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument } from "./insert/buildInsertMesh.js";
+export {
+  isToolPocketFloor,
+  meshMaxZ,
+  triangleNormal,
+} from "./insert/pocketFloors.js";
 export type { InsertMeshParams, PocketRegion, TopTextLabelRegion } from "./insert/buildInsertMesh.js";
 export { lipSidesForSegment } from "./insert/lipSides.js";
 export type { LipSides } from "./insert/lipSides.js";
