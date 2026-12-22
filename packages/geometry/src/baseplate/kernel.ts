@@ -10,6 +10,8 @@ import {
   segmentAssemblyOriginMm,
   spacersForSegment,
   splitBaseplatePlan,
+  type BaseplateSegmentPlan,
+  type SplitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
 import type { InsertMeshParams } from "../insert/buildInsertMesh.js";
@@ -38,6 +40,63 @@ export type MeshEvaluateOptions = {
   skipInserts?: boolean;
   skipBaseplates?: boolean;
 };
+
+type BinShellFeature = Extract<
+  StudioDocument["features"][number],
+  { kind: "binShell" }
+>;
+
+function insertParamsForSegment(
+  document: StudioDocument,
+  bin: BinShellFeature,
+  plan: SplitBaseplatePlan,
+  segment: BaseplateSegmentPlan,
+  options: {
+    pockets: InsertMeshParams["pockets"];
+    topLabels: InsertMeshParams["topLabels"];
+    meshCutters?: InsertMeshParams["meshCutters"];
+    suppressOpenBinCavity: boolean;
+  },
+): InsertMeshParams {
+  return {
+    unitsX: segment.unitsX,
+    unitsY: segment.unitsY,
+    heightUnits: bin.heightUnits,
+    profile: document.gridfinity,
+    magnets: bin.magnets === true,
+    screws: bin.screws === true,
+    labelSlot: bin.labelSlot === true,
+    labelStyle: (bin.labelStyle === "printed" ? "printed" : "tape12") as
+      | "tape12"
+      | "printed",
+    labelLengthMm:
+      typeof bin.labelLengthMm === "number" ? bin.labelLengthMm : 0,
+    frontSide: bin.frontSide ?? "south",
+    fingerScoop: bin.fingerScoop === true,
+    fingerScoopSide: bin.fingerScoopSide ?? undefined,
+    fingerScoopLengthMm:
+      typeof bin.fingerScoopLengthMm === "number" ? bin.fingerScoopLengthMm : 0,
+    fingerScoopOffsetMm:
+      typeof bin.fingerScoopOffsetMm === "number" ? bin.fingerScoopOffsetMm : 0,
+    fingerScoopRadiusMm:
+      typeof bin.fingerScoopRadiusMm === "number"
+        ? bin.fingerScoopRadiusMm
+        : undefined,
+    tray: true,
+    wallThicknessMm: bin.wallThicknessMm,
+    interiorWallThicknessMm: bin.interiorWallThicknessMm,
+    compartmentsX: bin.compartmentsX,
+    compartmentsY: bin.compartmentsY,
+    binStyle: bin.binStyle,
+    pocketOffsetMm: bin.pocketOffsetMm,
+    lipDesign: bin.lipDesign ?? "default",
+    lipSides: lipSidesForSegment(plan, segment),
+    pockets: options.pockets,
+    topLabels: options.topLabels,
+    meshCutters: options.meshCutters,
+    suppressOpenBinCavity: options.suppressOpenBinCavity,
+  };
+}
 
 function translateMesh(
   mesh: {
@@ -426,46 +485,13 @@ export function evaluateDocumentMeshes(
             segment,
             document.gridfinity,
           );
-          const mesh = buildInsertMesh({
-            unitsX: segment.unitsX,
-            unitsY: segment.unitsY,
-            heightUnits: raw.heightUnits,
-            profile: document.gridfinity,
-            magnets: raw.magnets === true,
-            screws: raw.screws === true,
-            labelSlot: raw.labelSlot === true,
-            labelStyle: (raw.labelStyle === "printed" ? "printed" : "tape12") as
-              "tape12" | "printed",
-            labelLengthMm:
-              typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
-            frontSide: raw.frontSide ?? "south",
-            fingerScoop: raw.fingerScoop === true,
-            fingerScoopSide: raw.fingerScoopSide ?? undefined,
-            fingerScoopLengthMm:
-              typeof raw.fingerScoopLengthMm === "number"
-                ? raw.fingerScoopLengthMm
-                : 0,
-            fingerScoopOffsetMm:
-              typeof raw.fingerScoopOffsetMm === "number"
-                ? raw.fingerScoopOffsetMm
-                : 0,
-            fingerScoopRadiusMm:
-              typeof raw.fingerScoopRadiusMm === "number"
-                ? raw.fingerScoopRadiusMm
-                : undefined,
-            tray: true,
-            wallThicknessMm: raw.wallThicknessMm,
-            interiorWallThicknessMm: raw.interiorWallThicknessMm,
-            compartmentsX: raw.compartmentsX,
-            compartmentsY: raw.compartmentsY,
-            binStyle: raw.binStyle,
-            pocketOffsetMm: raw.pocketOffsetMm,
-            lipDesign: raw.lipDesign ?? "default",
-            lipSides: lipSidesForSegment(plan, segment),
-            pockets,
-            topLabels,
-            suppressOpenBinCavity: meshTools,
-          });
+          const mesh = buildInsertMesh(
+            insertParamsForSegment(document, raw, plan, segment, {
+              pockets,
+              topLabels,
+              suppressOpenBinCavity: meshTools,
+            }),
+          );
           const origin = segmentAssemblyOriginMm(
             plan,
             segment,
@@ -765,47 +791,12 @@ async function appendOpenCascadeInserts(
         ? `${role}-${segment.unitsX}x${segment.unitsY}-r${segment.tileRow}c${segment.tileCol}`
         : `${role}-${raw.unitsX}x${raw.unitsY}x${raw.heightUnits}`;
       const id = multi ? `${raw.id}-${segment.id}` : raw.id;
-      const params: InsertMeshParams = {
-        unitsX: segment.unitsX,
-        unitsY: segment.unitsY,
-        heightUnits: raw.heightUnits,
-        profile: document.gridfinity,
-        magnets: raw.magnets === true,
-        screws: raw.screws === true,
-        labelSlot: raw.labelSlot === true,
-        labelStyle: (raw.labelStyle === "printed" ? "printed" : "tape12") as
-          "tape12" | "printed",
-        labelLengthMm:
-          typeof raw.labelLengthMm === "number" ? raw.labelLengthMm : 0,
-        frontSide: raw.frontSide ?? "south",
-        fingerScoop: raw.fingerScoop === true,
-        fingerScoopSide: raw.fingerScoopSide ?? undefined,
-        fingerScoopLengthMm:
-          typeof raw.fingerScoopLengthMm === "number"
-            ? raw.fingerScoopLengthMm
-            : 0,
-        fingerScoopOffsetMm:
-          typeof raw.fingerScoopOffsetMm === "number"
-            ? raw.fingerScoopOffsetMm
-            : 0,
-        fingerScoopRadiusMm:
-          typeof raw.fingerScoopRadiusMm === "number"
-            ? raw.fingerScoopRadiusMm
-            : undefined,
-        tray: true as const,
-        wallThicknessMm: raw.wallThicknessMm,
-        interiorWallThicknessMm: raw.interiorWallThicknessMm,
-        compartmentsX: raw.compartmentsX,
-        compartmentsY: raw.compartmentsY,
-        binStyle: raw.binStyle,
-        pocketOffsetMm: raw.pocketOffsetMm,
-        lipDesign: raw.lipDesign ?? "default",
-        lipSides: lipSidesForSegment(plan, segment),
+      const params = insertParamsForSegment(document, raw, plan, segment, {
         pockets,
         topLabels,
         meshCutters,
         suppressOpenBinCavity: hasMesh,
-      };
+      });
       const origin = segmentAssemblyOriginMm(
         plan,
         segment,
