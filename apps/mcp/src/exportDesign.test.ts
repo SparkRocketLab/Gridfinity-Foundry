@@ -7,7 +7,7 @@ import {
 } from "@gridfinity-studio/document";
 import { buildBinShellFeature } from "@gridfinity-studio/gridfinity";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { configureBin, createDocument } from "./design.js";
+import { configureBaseplate, configureBin, createDocument } from "./design.js";
 import { exportDesign } from "./exportDesign.js";
 import { writeDocumentFile } from "./files.js";
 
@@ -134,4 +134,29 @@ describe("export", () => {
     },
     180_000,
   );
+
+  it("writes split-plate zip bytes to a .zip path when outputPath asks for STL", async () => {
+    const platePath = fileIn("split-plate.json");
+    await createDocument({ path: platePath, kind: "baseplate" });
+    await configureBaseplate({
+      path: platePath,
+      unitsX: 10,
+      unitsY: 8,
+      splitToBuildPlate: true,
+      buildPlateWidthMm: 220,
+      buildPlateDepthMm: 220,
+    });
+
+    const exported = await exportDesign({
+      path: platePath,
+      format: "stl",
+      outputPath: fileIn("baseplate-10x8-42mm.stl"),
+    });
+    const bytes = await readFile(exported.path);
+    expect(exported.zipped).toBe(true);
+    expect(exported.filename.endsWith(".zip")).toBe(true);
+    expect(exported.path.endsWith(".zip")).toBe(true);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+  }, 180_000);
 });
