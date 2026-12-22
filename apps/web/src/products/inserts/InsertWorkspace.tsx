@@ -235,7 +235,7 @@ export function InsertWorkspace({
   const pipeline = useGeometryPipeline({
     doc,
     kind: "insert",
-    enabled: mode === "preview" && layoutIssues.length === 0,
+    enabled: active && mode === "preview" && layoutIssues.length === 0,
     filename: (_evaluation, format) =>
       insertExportFilename(
         bin?.unitsX ?? 1,

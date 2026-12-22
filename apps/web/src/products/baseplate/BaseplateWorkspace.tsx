@@ -196,6 +196,7 @@ export function BaseplateWorkspace({
   const pipeline = useGeometryPipeline({
     doc,
     kind: "baseplate",
+    enabled: active,
     filename: (evaluation, format) =>
       baseplateExportFilename(
         plate && plate.kind === "baseplate" ? plate.unitsX : 1,

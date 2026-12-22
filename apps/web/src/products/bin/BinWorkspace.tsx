@@ -119,6 +119,7 @@ export function BinWorkspace({
   const pipeline = useGeometryPipeline({
     doc,
     kind: "bin",
+    enabled: active,
     filename: (_evaluation, format) =>
       binExportFilename(
         bin?.unitsX ?? 1,
