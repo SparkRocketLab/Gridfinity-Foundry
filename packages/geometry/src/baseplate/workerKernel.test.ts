@@ -10,22 +10,43 @@ type FakeWorker = {
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
   posted: unknown[];
   terminated: boolean;
-  postMessage: (data: unknown) => void;
+  postMessage: (data: unknown, transfer?: Transferable[]) => void;
   terminate: () => void;
+  onerror: ((event: ErrorEvent) => void) | null;
 };
 
 function createFakeWorker(): FakeWorker {
   return {
     onmessage: null,
+    onerror: null,
     posted: [],
     terminated: false,
-    postMessage(data: unknown) {
-      this.posted.push(data);
+    postMessage(data: unknown, transfer?: Transferable[]) {
+      this.posted.push({ data, transfer: transfer ?? [] });
     },
     terminate() {
       this.terminated = true;
     },
   };
+}
+
+function postedMessage(worker: FakeWorker, index = 0): {
+  id: number;
+  type?: string;
+  skipStep?: boolean;
+  assetBytes?: Record<string, ArrayBuffer>;
+} {
+  const posted = worker.posted[index] as
+    | { data: { id: number; type?: string; skipStep?: boolean; assetBytes?: Record<string, ArrayBuffer> } }
+    | { id: number; type?: string; skipStep?: boolean; assetBytes?: Record<string, ArrayBuffer> };
+  return "data" in posted ? posted.data : posted;
+}
+
+function postedTransfer(worker: FakeWorker, index = 0): Transferable[] {
+  const posted = worker.posted[index] as { transfer?: Transferable[] } | unknown;
+  return posted && typeof posted === "object" && "transfer" in posted
+    ? ((posted as { transfer?: Transferable[] }).transfer ?? [])
+    : [];
 }
 
 function sampleDocument() {
@@ -35,7 +56,7 @@ function sampleDocument() {
 }
 
 describe("WorkerGeometryKernel", () => {
-  it("replaces an in-flight evaluate instead of queueing it", async () => {
+  it("replaces an in-flight evaluate without restarting the worker", async () => {
     const workers: FakeWorker[] = [];
     const kernel = new WorkerGeometryKernel(() => {
       const worker = createFakeWorker();
@@ -47,15 +68,65 @@ describe("WorkerGeometryKernel", () => {
     const first = kernel.evaluate(doc);
     expect(workers).toHaveLength(1);
     expect(workers[0]!.posted).toHaveLength(1);
+    const firstId = postedMessage(workers[0]!).id;
 
     const second = kernel.evaluate(doc);
     await expect(first).rejects.toBeInstanceOf(EvaluationCancelledError);
+    expect(workers[0]!.terminated).toBe(false);
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.posted).toHaveLength(2);
+
+    workers[0]!.onmessage?.({
+      data: {
+        id: firstId,
+        ok: true,
+        result: {
+          solids: [],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [],
+        },
+      },
+    } as MessageEvent);
+
+    const secondId = postedMessage(workers[0]!, 1).id;
+    workers[0]!.onmessage?.({
+      data: {
+        id: secondId,
+        ok: true,
+        result: {
+          solids: [],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [
+            {
+              positions: new Float32Array([0, 0, 0]),
+              role: "baseplate-segment",
+            },
+          ],
+        },
+      },
+    } as MessageEvent);
+
+    await expect(second).resolves.toMatchObject({
+      meshPreview: [{ role: "baseplate-segment" }],
+    });
+    kernel.dispose();
+  });
+
+  it("recreates the worker after a crash", async () => {
+    const workers: FakeWorker[] = [];
+    const kernel = new WorkerGeometryKernel(() => {
+      const worker = createFakeWorker();
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const pending = kernel.evaluate(sampleDocument());
+    workers[0]!.onerror?.({ message: "boom" } as ErrorEvent);
+    await expect(pending).rejects.toThrow(/boom|worker/i);
     expect(workers[0]!.terminated).toBe(true);
     expect(workers).toHaveLength(2);
-    expect(workers[1]!.posted).toHaveLength(1);
-
     kernel.dispose();
-    await expect(second).rejects.toBeInstanceOf(EvaluationCancelledError);
   });
 
   it("does not restart an idle worker on cancel", () => {
@@ -96,12 +167,12 @@ describe("WorkerGeometryKernel", () => {
     const pending = kernel.withExportParts(preview);
     expect(workers).toHaveLength(1);
     expect(workers[0]!.terminated).toBe(false);
-    expect(workers[0]!.posted[0]).toMatchObject({ type: "peanuts" });
+    expect(postedMessage(workers[0]!)).toMatchObject({ type: "peanuts" });
 
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
     const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]);
     const indices = new Uint32Array([0, 1, 2]);
-    const posted = workers[0]!.posted[0] as { id: number };
+    const posted = postedMessage(workers[0]!);
     workers[0]!.onmessage?.({
       data: {
         id: posted.id,
@@ -156,9 +227,9 @@ describe("WorkerGeometryKernel", () => {
     const pending = kernel.withExportParts(preview);
     expect(workers).toHaveLength(1);
     expect(workers[0]!.terminated).toBe(false);
-    expect(workers[0]!.posted[0]).toMatchObject({ type: "peanuts" });
+    expect(postedMessage(workers[0]!)).toMatchObject({ type: "peanuts" });
 
-    const posted = workers[0]!.posted[0] as { id: number };
+    const posted = postedMessage(workers[0]!);
     workers[0]!.onmessage?.({
       data: {
         id: posted.id,
@@ -205,13 +276,13 @@ describe("WorkerGeometryKernel", () => {
     };
 
     const pending = kernel.withExportParts(preview, { document: doc, step: true });
-    expect(workers[0]!.posted[0]).toMatchObject({
+    expect(postedMessage(workers[0]!)).toMatchObject({
       type: "exportSolids",
       mesh: false,
       step: true,
     });
 
-    const first = workers[0]!.posted[0] as { id: number };
+    const first = postedMessage(workers[0]!);
     const step = new Uint8Array([1, 2, 3]);
     workers[0]!.onmessage?.({
       data: {
@@ -234,8 +305,8 @@ describe("WorkerGeometryKernel", () => {
     } as MessageEvent);
 
     await Promise.resolve();
-    expect(workers[0]!.posted[1]).toMatchObject({ type: "peanuts" });
-    const second = workers[0]!.posted[1] as { id: number };
+    expect(postedMessage(workers[0]!, 1)).toMatchObject({ type: "peanuts" });
+    const second = postedMessage(workers[0]!, 1);
     workers[0]!.onmessage?.({
       data: {
         id: second.id,
@@ -287,14 +358,14 @@ describe("WorkerGeometryKernel", () => {
     };
 
     const pending = kernel.withExportParts(preview, { document: doc, mesh: true });
-    expect(workers[0]!.posted[0]).toMatchObject({
+    expect(postedMessage(workers[0]!)).toMatchObject({
       type: "exportSolids",
       mesh: true,
       step: false,
     });
 
     const ocPositions = new Float32Array([9, 9, 9, 8, 8, 8, 7, 7, 7]);
-    const first = workers[0]!.posted[0] as { id: number };
+    const first = postedMessage(workers[0]!);
     workers[0]!.onmessage?.({
       data: {
         id: first.id,
@@ -352,7 +423,7 @@ describe("WorkerGeometryKernel", () => {
     });
     expect(labels[0]).toMatch(/Tessellat/i);
 
-    const first = workers[0]!.posted[0] as { id: number };
+    const first = postedMessage(workers[0]!);
     workers[0]!.onmessage?.({
       data: {
         id: first.id,
@@ -394,6 +465,81 @@ describe("WorkerGeometryKernel", () => {
 
     await done;
     expect(resolved).toBe(true);
+    kernel.dispose();
+  });
+
+  it("asks the worker to skip STEP during preview evaluate", async () => {
+    const workers: FakeWorker[] = [];
+    const kernel = new WorkerGeometryKernel(() => {
+      const worker = createFakeWorker();
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const pending = kernel.evaluate(sampleDocument(), { skipStep: true });
+    expect(postedMessage(workers[0]!)).toMatchObject({ skipStep: true });
+    const posted = postedMessage(workers[0]!);
+    workers[0]!.onmessage?.({
+      data: {
+        id: posted.id,
+        ok: true,
+        result: {
+          solids: [],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [],
+        },
+      },
+    } as MessageEvent);
+    await pending;
+    kernel.dispose();
+  });
+
+  it("reuses cached CAD bytes on a later evaluate", async () => {
+    const workers: FakeWorker[] = [];
+    const kernel = new WorkerGeometryKernel(() => {
+      const worker = createFakeWorker();
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const bytes = new ArrayBuffer(8);
+    const first = kernel.evaluate(sampleDocument(), {
+      assetBytes: { "cad://part": bytes },
+    });
+    expect(postedTransfer(workers[0]!).length).toBeGreaterThan(0);
+    const firstPosted = postedMessage(workers[0]!);
+    workers[0]!.onmessage?.({
+      data: {
+        id: firstPosted.id,
+        ok: true,
+        result: {
+          solids: [],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [],
+        },
+      },
+    } as MessageEvent);
+    await first;
+
+    const second = kernel.evaluate(sampleDocument(), {
+      assetBytes: { "cad://part": bytes },
+    });
+    expect(postedTransfer(workers[0]!, 1)).toHaveLength(0);
+    expect(postedMessage(workers[0]!, 1).assetBytes).toBeUndefined();
+    const secondPosted = postedMessage(workers[0]!, 1);
+    workers[0]!.onmessage?.({
+      data: {
+        id: secondPosted.id,
+        ok: true,
+        result: {
+          solids: [],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [],
+        },
+      },
+    } as MessageEvent);
+    await second;
     kernel.dispose();
   });
 });

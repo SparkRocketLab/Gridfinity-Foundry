@@ -26,6 +26,8 @@ export type WorkerRequest =
       type?: "evaluate";
       document: StudioDocument;
       assetBytes?: CadAssetBytes;
+      cachedAssetKeys?: string[];
+      skipStep?: boolean;
     }
   | {
       id: number;
@@ -38,6 +40,7 @@ export type WorkerRequest =
       mesh?: boolean;
       step?: boolean;
       assetBytes?: CadAssetBytes;
+      cachedAssetKeys?: string[];
     }
   | {
       id: number;
@@ -96,6 +99,52 @@ let manifoldStarted: Promise<void> | null = null;
 let latestEvaluate: EvaluateRequest | null = null;
 const auxQueue: WorkerRequest[] = [];
 let loopActive = false;
+const assetCache = new Map<string, ArrayBuffer>();
+
+function resolveAssetBytes(
+  assetBytes: CadAssetBytes | undefined,
+  cachedAssetKeys: string[] | undefined,
+): CadAssetBytes | undefined {
+  if (assetBytes) {
+    for (const [key, bytes] of Object.entries(assetBytes)) {
+      assetCache.set(key, bytes);
+    }
+  }
+  if (!assetBytes && (!cachedAssetKeys || cachedAssetKeys.length === 0)) {
+    return assetBytes;
+  }
+  const resolved: CadAssetBytes = { ...(assetBytes ?? {}) };
+  for (const key of cachedAssetKeys ?? []) {
+    const cached = assetCache.get(key);
+    if (cached) {
+      resolved[key] = cached;
+    }
+  }
+  for (const key of [...assetCache.keys()]) {
+    if (!(key in resolved)) {
+      assetCache.delete(key);
+    }
+  }
+  return Object.keys(resolved).length > 0 ? resolved : undefined;
+}
+
+function evaluationTransferList(result: EvaluationResult): Transferable[] {
+  const buffers = new Set<ArrayBuffer>();
+  const add = (view: ArrayBufferView | undefined) => {
+    if (view?.buffer instanceof ArrayBuffer) {
+      buffers.add(view.buffer);
+    }
+  };
+  for (const mesh of result.meshPreview) {
+    add(mesh.positions);
+    add(mesh.normals);
+    add(mesh.indices);
+  }
+  for (const solid of result.solids) {
+    add(solid.step);
+  }
+  return [...buffers];
+}
 
 function ensureOpenCascade(): Promise<void> {
   if (!ocStarted) {
@@ -240,6 +289,7 @@ async function runJob(request: WorkerRequest): Promise<EvaluationResult | null> 
     return exportDocumentSolids(request.document, {
       mesh: request.mesh === true,
       step: request.step === true,
+      assetBytes: resolveAssetBytes(request.assetBytes, request.cachedAssetKeys),
       onProgress: (progress) => {
         const response: WorkerResponse = {
           id: request.id,
@@ -252,7 +302,8 @@ async function runJob(request: WorkerRequest): Promise<EvaluationResult | null> 
     });
   }
   const result = await evaluateDocument(request.document, {
-    assetBytes: request.assetBytes,
+    assetBytes: resolveAssetBytes(request.assetBytes, request.cachedAssetKeys),
+    skipStep: request.skipStep === true,
     onProgress: (progress) => {
       const response: WorkerResponse = {
         id: request.id,
@@ -337,7 +388,7 @@ async function runLatest(): Promise<void> {
           continue;
         }
         const response: WorkerResponse = { id: request.id, ok: true, result };
-        self.postMessage(response);
+        self.postMessage(response, { transfer: evaluationTransferList(result) });
       } catch (error) {
         if (droppable && latestEvaluate) {
           continue;

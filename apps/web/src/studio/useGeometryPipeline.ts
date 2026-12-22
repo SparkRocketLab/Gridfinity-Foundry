@@ -129,6 +129,7 @@ export function useGeometryPipeline({
       void kernel
         .evaluate(doc, {
           assetBytes,
+          skipStep: true,
           onProgress: (progress) => {
             if (cancelled) {
               return;
@@ -326,6 +327,15 @@ export function useGeometryPipeline({
           if (!result) {
             result = await kernel.evaluate(docRef.current, {
               assetBytes: assetBytesRef.current,
+              skipStep: true,
+            });
+            setEvaluation(result);
+          }
+          if (format === "step" && kind === "insert") {
+            result = await kernel.withExportParts(result, {
+              step: true,
+              document: docRef.current,
+              assetBytes: assetBytesRef.current,
             });
             setEvaluation(result);
           }
@@ -335,6 +345,7 @@ export function useGeometryPipeline({
               result ??
                 (await kernel.evaluate(docRef.current, {
                   assetBytes: assetBytesRef.current,
+                  skipStep: true,
                 })),
               {
                 mesh: true,

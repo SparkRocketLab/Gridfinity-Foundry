@@ -59,6 +59,10 @@ export type BuildInsertSolidOptions = {
    * the preview mesh (and faceted export comes from that mesh later).
    */
   skipMeshAndStep?: boolean;
+  /** Tessellate the preview mesh and skip STEP. Download rebuilds solids later. */
+  skipStep?: boolean;
+  /** Keep the B-rep body and skip tessellation. Used when export only needs STEP. */
+  skipMesh?: boolean;
 };
 
 function prismFromRing(points: Vec2[], zTop: number, heightMm: number): Shape3D {
@@ -980,13 +984,14 @@ export async function buildInsertSolid(
     body = fuseLabelLedges(body, params, stack, diagnostics);
   }
 
+  const emptyMesh = {
+    positions: new Float32Array(),
+    normals: new Float32Array(),
+    indices: new Uint32Array(),
+  };
   if (options?.skipMeshAndStep) {
     return {
-      mesh: {
-        positions: new Float32Array(),
-        normals: new Float32Array(),
-        indices: new Uint32Array(),
-      },
+      mesh: emptyMesh,
       step: new Uint8Array(),
       body,
       diagnostics,
@@ -994,8 +999,11 @@ export async function buildInsertSolid(
   }
 
   return {
-    mesh: tessellateShape(body),
-    step: await stepBytesFromShape(body),
+    mesh: options?.skipMesh ? emptyMesh : tessellateShape(body),
+    step:
+      options?.skipStep === true
+        ? new Uint8Array()
+        : await stepBytesFromShape(body),
     body,
     diagnostics,
   };

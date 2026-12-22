@@ -521,6 +521,7 @@ export async function exportDocumentSolids(
   options?: {
     mesh?: boolean;
     step?: boolean;
+    assetBytes?: CadAssetBytes;
     onProgress?: (progress: { label: string; fraction: number }) => void;
   },
 ): Promise<EvaluationResult> {
@@ -644,6 +645,16 @@ export async function exportDocumentSolids(
       });
     }
   }
+
+  if ((wantStep || wantMesh) && !documentHasStlMeshTools(document)) {
+    await appendOpenCascadeInserts(
+      document,
+      result,
+      options?.assetBytes,
+      options?.onProgress,
+      { skipStep: !wantStep, skipMesh: true },
+    );
+  }
   return result;
 }
 
@@ -652,6 +663,7 @@ async function appendOpenCascadeInserts(
   result: EvaluationResult,
   assetBytes?: CadAssetBytes,
   onProgress?: (progress: { label: string; fraction: number }) => void,
+  options?: { skipStep?: boolean; skipMesh?: boolean },
 ): Promise<void> {
   const hasMesh = documentHasMeshTools(document);
   const report = (label: string, fraction: number) => {
@@ -807,6 +819,8 @@ async function appendOpenCascadeInserts(
         const built = await buildInsertSolid(params, {
           // Manifold replaces the preview mesh; skip discarded OC tessellate/STEP.
           skipMeshAndStep: useManifoldMeshCut,
+          skipStep: options?.skipStep === true,
+          skipMesh: options?.skipMesh === true,
         });
         result.diagnostics.push(...built.diagnostics);
         if (built.diagnostics.some((d) => d.severity === "error")) {
@@ -861,7 +875,7 @@ async function appendOpenCascadeInserts(
             role,
           }),
         );
-        if (pushSolid) {
+        if (pushSolid && step.byteLength > 0) {
           result.solids.push({
             id,
             label,
@@ -964,6 +978,7 @@ export async function evaluateDocument(
     result,
     options?.assetBytes,
     options?.onProgress,
+    { skipStep: options?.skipStep === true },
   );
   return result;
 }

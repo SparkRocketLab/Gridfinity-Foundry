@@ -57,6 +57,8 @@ export type EvaluateOptions = {
   assetBytes?: CadAssetBytes;
   /** Fired during long mesh builds (e.g. STL solidify + boolean). */
   onProgress?: (progress: ExportProgress) => void;
+  /** Preview path: tessellate inserts and skip STEP until download. */
+  skipStep?: boolean;
 };
 
 export type ExportPartsOptions = {

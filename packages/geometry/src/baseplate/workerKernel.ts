@@ -7,6 +7,7 @@ import type {
   GeometryKernel,
 } from "../types.js";
 import type { SolidifyStlResult } from "../insert/solidifyStlPreview.js";
+import { documentHasStlMeshTools } from "../insert/meshBooleanCavity.js";
 import { BaseplateMeshKernel, applyExportGeometry, withPeanutKeys } from "./kernel.js";
 
 type WorkerResponse =
@@ -66,19 +67,34 @@ export function isEvaluationCancelled(error: unknown): boolean {
 
 function transferableAssetBytes(
   assetBytes: CadAssetBytes | undefined,
-): { bytes: CadAssetBytes | undefined; transfer: Transferable[] } {
+  sentAssets: Map<string, ArrayBuffer>,
+): {
+  bytes: CadAssetBytes | undefined;
+  cachedAssetKeys: string[];
+  transfer: Transferable[];
+} {
   if (!assetBytes) {
-    return { bytes: undefined, transfer: [] };
+    return { bytes: undefined, cachedAssetKeys: [], transfer: [] };
   }
   const bytes: CadAssetBytes = {};
+  const cachedAssetKeys: string[] = [];
   const transfer: Transferable[] = [];
   for (const [key, buffer] of Object.entries(assetBytes)) {
+    if (sentAssets.get(key) === buffer) {
+      cachedAssetKeys.push(key);
+      continue;
+    }
     // Clone so the main thread keeps its copy when transferring.
     const copy = buffer.slice(0);
     bytes[key] = copy;
     transfer.push(copy);
+    sentAssets.set(key, buffer);
   }
-  return { bytes, transfer };
+  return {
+    bytes: Object.keys(bytes).length > 0 ? bytes : undefined,
+    cachedAssetKeys,
+    transfer,
+  };
 }
 
 /**
@@ -94,6 +110,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
   private worker: Worker | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, PendingSlot>();
+  private sentAssets = new Map<string, ArrayBuffer>();
 
   constructor(workerOrFactory?: Worker | (() => Worker)) {
     if (typeof workerOrFactory === "function") {
@@ -109,6 +126,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
 
   private attach(worker: Worker): void {
     this.worker = worker;
+    this.sentAssets = new Map();
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const payload = event.data;
       const slot = this.pending.get(payload.id);
@@ -134,6 +152,20 @@ export class WorkerGeometryKernel implements GeometryKernel {
         slot.reject(new Error(payload.error));
       }
     };
+    worker.onerror = (event: ErrorEvent) => {
+      const message = event.message || "Geometry worker crashed";
+      for (const slot of this.pending.values()) {
+        slot.reject(new Error(message));
+      }
+      this.pending.clear();
+      worker.terminate();
+      if (this.worker === worker) {
+        this.worker = null;
+      }
+      if (this.createWorker) {
+        this.attach(this.createWorker());
+      }
+    };
   }
 
   private ensureWorker(): Worker | null {
@@ -148,19 +180,10 @@ export class WorkerGeometryKernel implements GeometryKernel {
   }
 
   cancel(): void {
-    const hadWork = this.pending.size > 0;
     for (const slot of this.pending.values()) {
       slot.reject(new EvaluationCancelledError());
     }
     this.pending.clear();
-    if (!hadWork) {
-      return;
-    }
-    this.worker?.terminate();
-    this.worker = null;
-    if (this.createWorker) {
-      this.attach(this.createWorker());
-    }
   }
 
   async evaluate(
@@ -176,6 +199,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
         type: "evaluate",
         document,
         assetBytes: options?.assetBytes,
+        skipStep: options?.skipStep === true,
       },
       options?.onProgress
         ? (progress) => {
@@ -257,10 +281,20 @@ export class WorkerGeometryKernel implements GeometryKernel {
     }
     let next = evaluation;
     const needMesh = options?.mesh === true && Boolean(options.document);
+    const document = options?.document;
+    const missingPlateSolids =
+      Boolean(document?.features.some((feature) => feature.kind === "baseplate")) &&
+      !evaluation.solids.some((solid) => solid.role === "baseplate-segment");
+    const missingInsertSolids =
+      Boolean(document?.features.some((feature) => feature.kind === "binShell")) &&
+      !(document ? documentHasStlMeshTools(document) : false) &&
+      !evaluation.solids.some(
+        (solid) => solid.role === "bin" || solid.role === "insert",
+      );
     const needStep =
       options?.step === true &&
-      Boolean(options.document) &&
-      !evaluation.solids.some((solid) => solid.role === "baseplate-segment");
+      Boolean(document) &&
+      (missingPlateSolids || missingInsertSolids);
     if (needMesh || needStep) {
       options?.onProgress?.({
         label: needMesh
@@ -271,7 +305,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
       const built = await this.request(
         {
           type: "exportSolids",
-          document: options.document!,
+          document: document!,
           mesh: needMesh,
           step: needStep,
           assetBytes: options.assetBytes,
@@ -320,6 +354,7 @@ export class WorkerGeometryKernel implements GeometryKernel {
           type: "evaluate";
           document: StudioDocument;
           assetBytes?: CadAssetBytes;
+          skipStep?: boolean;
         }
       | { type: "peanuts" }
       | {
@@ -338,8 +373,11 @@ export class WorkerGeometryKernel implements GeometryKernel {
     }
     const id = this.nextId;
     this.nextId += 1;
-    const { bytes, transfer } = transferableAssetBytes(assetBytes);
-    const message = { id, ...payload, assetBytes: bytes };
+    const { bytes, cachedAssetKeys, transfer } = transferableAssetBytes(
+      assetBytes,
+      this.sentAssets,
+    );
+    const message = { id, ...payload, assetBytes: bytes, cachedAssetKeys };
     return new Promise<EvaluationResult>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, onProgress });
       worker.postMessage(message, transfer);
@@ -350,5 +388,6 @@ export class WorkerGeometryKernel implements GeometryKernel {
     this.cancel();
     this.worker?.terminate();
     this.worker = null;
+    this.sentAssets = new Map();
   }
 }

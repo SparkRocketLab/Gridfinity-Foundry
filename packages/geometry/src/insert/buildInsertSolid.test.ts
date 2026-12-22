@@ -11,7 +11,7 @@ import {
   identityTransform2D,
 } from "@gridfinity-studio/document";
 import { buildBinShellFeature } from "@gridfinity-studio/gridfinity";
-import { evaluateDocument } from "../baseplate/kernel.js";
+import { evaluateDocument, exportDocumentSolids } from "../baseplate/kernel.js";
 import { buildInsertSolid } from "./buildInsertSolid.js";
 import type { InsertMeshParams } from "./buildInsertMesh.js";
 
@@ -78,9 +78,16 @@ describe("buildInsertSolid magnet and screw holes", () => {
     await loadOpenCascadeForTests();
   }, 60_000);
 
+  it("tessellates without writing STEP when skipStep is set", async () => {
+    const built = await buildInsertSolid(binParams(), { skipStep: true });
+    expect(built.mesh.positions.length).toBeGreaterThan(0);
+    expect(built.step.byteLength).toBe(0);
+  }, 60_000);
+
   it("builds a plain tray without hole diagnostics", async () => {
     const built = await buildInsertSolid(binParams());
     expect(built.mesh.positions.length).toBeGreaterThan(0);
+    expect(built.step.byteLength).toBeGreaterThan(0);
     expect(built.diagnostics.filter((item) => item.severity === "error")).toEqual(
       [],
     );
@@ -206,5 +213,28 @@ describe("buildInsertSolid magnet and screw holes", () => {
       true,
     );
     expect(result.meshPreview).toHaveLength(0);
+  }, 60_000);
+
+  it("skips insert STEP during preview evaluation and rebuilds it for export", async () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    const preview = await evaluateDocument(
+      { ...doc, features: [bin] },
+      { skipStep: true },
+    );
+    expect(preview.meshPreview.length).toBeGreaterThan(0);
+    expect(preview.solids).toHaveLength(0);
+
+    const exported = await exportDocumentSolids(
+      { ...doc, features: [bin] },
+      { step: true },
+    );
+    expect(exported.solids.length).toBeGreaterThan(0);
+    expect(exported.solids[0]?.step.byteLength).toBeGreaterThan(0);
   }, 60_000);
 });
