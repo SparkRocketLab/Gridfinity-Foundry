@@ -51,13 +51,10 @@ import {
 } from "./meshSilhouette";
 import { LayoutCanvas } from "../inserts/LayoutCanvas";
 import { InsertPreview } from "../inserts/InsertPreview";
-import {
-  DEFAULT_BIN_COLOR,
-  DEFAULT_INSERT_COLOR,
-} from "../inserts/colorInsertMeshes";
 import { issueToolIds } from "../inserts/insertIssues";
 import { useDesignSave } from "../../persist/useDesignSave";
 import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
+import { readPreviewColors } from "../../persist/preferences";
 
 function createInitialMeshSession(
   saved: StudioDocument | undefined,
@@ -143,8 +140,9 @@ export function MeshCutoutWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [assetBytes, setAssetBytes] = useState<Record<string, ArrayBuffer>>({});
-  const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
-  const [insertColor, setInsertColor] = useState(DEFAULT_INSERT_COLOR);
+  const previewColors = readPreviewColors();
+  const [binColor, setBinColor] = useState(previewColors.baseColor);
+  const [insertColor, setInsertColor] = useState(previewColors.insertColor);
   const [meshVertices, setMeshVertices] = useState<Vec3[] | null>(null);
   const [meshPositions, setMeshPositions] = useState<Float32Array | null>(null);
   const [pendingOrient, setPendingOrient] = useState<{
@@ -226,6 +224,7 @@ export function MeshCutoutWorkspace({
         format,
       );
     },
+    colors: { baseColor: binColor, insertColor },
   });
 
   const dispatch = useCallback(

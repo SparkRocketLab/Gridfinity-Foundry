@@ -24,7 +24,7 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { baseplateExportFilename } from "@gridfinity-studio/exporters";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
-import { DEFAULT_BASEPLATE_COLOR } from "../../geometry/meshColors";
+import { readPreviewColors } from "../../persist/preferences";
 import {
   formatLength,
   formatLengthProduct,
@@ -181,7 +181,8 @@ export function BaseplateWorkspace({
   const [depthSpacers, setDepthSpacers] = useState(seed.depthSpacers);
   const [widthBias, setWidthBias] = useState(seed.widthBias);
   const [depthBias, setDepthBias] = useState(seed.depthBias);
-  const [plateColor, setPlateColor] = useState(DEFAULT_BASEPLATE_COLOR);
+  const [previewColors] = useState(readPreviewColors);
+  const [plateColor, setPlateColor] = useState(previewColors.baseColor);
 
   const plate = doc.features.find((feature) => feature.kind === "baseplate");
   const plateStyle = plate
@@ -204,6 +205,10 @@ export function BaseplateWorkspace({
         format,
       ),
     splitZip: (evaluation) => evaluation.meshPreview.length > 1,
+    colors: {
+      baseColor: plateColor,
+      insertColor: previewColors.insertColor,
+    },
   });
 
   const previewMeshes = useMemo(

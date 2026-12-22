@@ -34,9 +34,9 @@ import { binExportFilename } from "@gridfinity-studio/exporters";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
 import {
   colorInsertMeshes,
-  DEFAULT_BIN_COLOR,
   DEFAULT_INSERT_COLOR,
 } from "../inserts/colorInsertMeshes";
+import { readPreviewColors } from "../../persist/preferences";
 import { formatLengthProduct } from "../../units";
 import { LengthField, NumericField } from "../../studio/DraftNumericField";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
@@ -110,7 +110,8 @@ export function BinWorkspace({
     [],
   );
   const [doc, setDoc] = useState(session.Document);
-  const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
+  const [previewColors] = useState(readPreviewColors);
+  const [binColor, setBinColor] = useState(previewColors.baseColor);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const bin = binShellFeature(doc);
@@ -125,6 +126,10 @@ export function BinWorkspace({
         bin?.heightUnits ?? 1,
         format,
       ),
+    colors: {
+      baseColor: binColor,
+      insertColor: previewColors.insertColor,
+    },
   });
 
   const outer = bin

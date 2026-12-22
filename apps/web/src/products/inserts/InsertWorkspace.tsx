@@ -35,6 +35,7 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { useDesignSave } from "../../persist/useDesignSave";
 import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
+import { readPreviewColors } from "../../persist/preferences";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
@@ -43,10 +44,6 @@ import { InsertLayoutDock } from "./InsertLayoutDock";
 import { InsertPhotoDock } from "./InsertPhotoDock";
 import { InsertPreview } from "./InsertPreview";
 import { InsertPreviewDock } from "./InsertPreviewDock";
-import {
-  DEFAULT_BIN_COLOR,
-  DEFAULT_INSERT_COLOR,
-} from "./colorInsertMeshes";
 import {
   issueToolIds,
   isBoundsWarning,
@@ -124,8 +121,9 @@ export function InsertWorkspace({
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const defaultDepth = INSERT_POCKET_DEPTH_DEFAULT_MM;
   const [error, setError] = useState<string | null>(null);
-  const [binColor, setBinColor] = useState(DEFAULT_BIN_COLOR);
-  const [insertColor, setInsertColor] = useState(DEFAULT_INSERT_COLOR);
+  const previewColors = readPreviewColors();
+  const [binColor, setBinColor] = useState(previewColors.baseColor);
+  const [insertColor, setInsertColor] = useState(previewColors.insertColor);
 
   const bin = binShellFeature(doc);
   const outer = bin
@@ -247,6 +245,7 @@ export function InsertWorkspace({
       ),
     splitZip: (evaluation) =>
       evaluation.meshPreview.filter((m) => m.role === "insert").length > 1,
+    colors: { baseColor: binColor, insertColor },
   });
 
   const dispatch = (
