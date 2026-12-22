@@ -726,6 +726,19 @@ export function BinWorkspace({
               {pipeline.error}
             </p>
           ) : null}
+          {(pipeline.evaluation?.diagnostics ?? []).some(
+            (item) => item.severity === "warning",
+          ) ? (
+            <ul className="layout-issues">
+              {(pipeline.evaluation?.diagnostics ?? [])
+                .filter((item) => item.severity === "warning")
+                .map((note, index) => (
+                  <li key={`warn-${index}`} className="is-warn">
+                    {note.message}
+                  </li>
+                ))}
+            </ul>
+          ) : null}
           <section className="dock-status">
             <GeometryPipelineStatus
               mesh={meshPipelineStatus(pipeline.busy)}

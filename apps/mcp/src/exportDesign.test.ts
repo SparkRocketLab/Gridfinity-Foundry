@@ -1,7 +1,11 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createEmptyDocument } from "@gridfinity-studio/document";
+import {
+  createEmptyDocument,
+  identityTransform2D,
+} from "@gridfinity-studio/document";
+import { buildBinShellFeature } from "@gridfinity-studio/gridfinity";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configureBin, createDocument } from "./design.js";
 import { exportDesign } from "./exportDesign.js";
@@ -37,6 +41,43 @@ describe("export", () => {
       exportDesign({ path: documentPath, format: "stl" }),
     ).rejects.toThrow(/No mesh/);
   });
+
+  it("refuses export when a pocket cut fails", async () => {
+    const documentPath = fileIn("bad-pocket.json");
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    await writeDocumentFile(documentPath, {
+      ...createEmptyDocument({ title: "Bad pocket" }),
+      features: [bin],
+      tools: [
+        {
+          id: "bad-pocket",
+          name: "flat",
+          outlines: [
+            {
+              id: "o",
+              points: [
+                { x: 10, y: 10 },
+                { x: 20, y: 10 },
+                { x: 10, y: 10 },
+              ],
+            },
+          ],
+          transform: identityTransform2D(),
+          depthProfile: { kind: "constant", depthMm: 8 },
+          clearanceMm: 0,
+          outlineSpace: "world",
+        },
+      ],
+    });
+    await expect(
+      exportDesign({ path: documentPath, format: "stl" }),
+    ).rejects.toThrow(/Invalid pocket|Skipped pocket|pocket/i);
+  }, 60_000);
 
   it(
     "writes bin and baseplate STL, STEP, and 3MF bytes",

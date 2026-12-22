@@ -6,6 +6,12 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadOpenCascadeForTests } from "../opencascade/loadOpenCascadeForTests.js";
+import {
+  createEmptyDocument,
+  identityTransform2D,
+} from "@gridfinity-studio/document";
+import { buildBinShellFeature } from "@gridfinity-studio/gridfinity";
+import { evaluateDocument } from "../baseplate/kernel.js";
 import { buildInsertSolid } from "./buildInsertSolid.js";
 import type { InsertMeshParams } from "./buildInsertMesh.js";
 
@@ -142,5 +148,63 @@ describe("buildInsertSolid magnet and screw holes", () => {
         ),
       ).toBe(true);
     }
+  }, 60_000);
+
+  it("reports an error when a pocket cut cannot be built", async () => {
+    const built = await buildInsertSolid(
+      binParams({
+        pockets: [
+          {
+            points: [
+              { x: 10, y: 10 },
+              { x: 20, y: 10 },
+              { x: 10, y: 10 },
+            ],
+            depthMm: 8,
+          },
+        ],
+      }),
+    );
+    expect(built.diagnostics.some((item) => item.severity === "error")).toBe(
+      true,
+    );
+  }, 60_000);
+
+  it("fails document evaluation when a pocket cut cannot be built", async () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    const result = await evaluateDocument({
+      ...doc,
+      features: [bin],
+      tools: [
+        {
+          id: "bad-pocket",
+          name: "flat",
+          outlines: [
+            {
+              id: "o",
+              points: [
+                { x: 10, y: 10 },
+                { x: 20, y: 10 },
+                { x: 10, y: 10 },
+              ],
+            },
+          ],
+          transform: identityTransform2D(),
+          depthProfile: { kind: "constant", depthMm: 8 },
+          clearanceMm: 0,
+          outlineSpace: "world",
+        },
+      ],
+    });
+    expect(result.diagnostics.some((item) => item.severity === "error")).toBe(
+      true,
+    );
+    expect(result.meshPreview).toHaveLength(0);
   }, 60_000);
 });

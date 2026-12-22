@@ -677,6 +677,17 @@ async function appendOpenCascadeInserts(
     const allPockets = hasMesh
       ? meshPocketsFromDocument(document, raw)
       : pocketsFromDocument(document, raw);
+    const invalidPocket = allPockets.find((pocket) => pocket.points.length < 3);
+    if (invalidPocket) {
+      result.diagnostics.push({
+        message:
+          invalidPocket.role === "fingerNotch"
+            ? "Invalid finger notch: outline needs at least 3 points"
+            : "Invalid pocket outline: needs at least 3 points",
+        severity: "error",
+      });
+      continue;
+    }
     const allTopLabels = topLabelsFromDocument(document, raw);
     const multi = plan.segments.length > 1;
 
@@ -797,6 +808,11 @@ async function appendOpenCascadeInserts(
           // Manifold replaces the preview mesh; skip discarded OC tessellate/STEP.
           skipMeshAndStep: useManifoldMeshCut,
         });
+        result.diagnostics.push(...built.diagnostics);
+        if (built.diagnostics.some((d) => d.severity === "error")) {
+          // Fail closed: do not publish an incomplete OpenCascade solid.
+          continue;
+        }
         let mesh = built.mesh;
         let step = built.step;
         let pushSolid = true;
@@ -853,7 +869,6 @@ async function appendOpenCascadeInserts(
             step,
           });
         }
-        result.diagnostics.push(...built.diagnostics);
       } catch (error) {
         result.diagnostics.push({
           message:

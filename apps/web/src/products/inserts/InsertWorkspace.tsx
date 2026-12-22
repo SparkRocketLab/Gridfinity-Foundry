@@ -565,6 +565,7 @@ export function InsertWorkspace({
                 insertColor={insertColor}
                 busy={pipeline.busy}
                 layoutIssues={layoutIssues}
+                diagnostics={pipeline.evaluation?.diagnostics ?? []}
                 error={error ?? pipeline.error}
                 onBinColorChange={setBinColor}
                 onInsertColorChange={setInsertColor}

@@ -474,7 +474,7 @@ function cutSafe(
         error instanceof Error
           ? `Skipped ${label}: ${error.message}`
           : `Skipped ${label}`,
-      severity: "warning",
+      severity: "error",
     });
     return body;
   }
@@ -579,7 +579,7 @@ function fuseSafe(
         error instanceof Error
           ? `Skipped ${label}: ${error.message}`
           : `Skipped ${label}`,
-      severity: "warning",
+      severity: "error",
     });
     return body;
   }
@@ -736,7 +736,7 @@ function fuseLabelLedges(
           error instanceof Error
             ? `Skipped label ledge ${index + 1}: ${error.message}`
             : `Skipped label ledge ${index + 1}`,
-        severity: "warning",
+        severity: "error",
       });
     }
   }
@@ -852,7 +852,7 @@ export async function buildInsertSolid(
           error instanceof Error
             ? `Skipped stacking lip: ${error.message}`
             : "Skipped stacking lip",
-        severity: "warning",
+        severity: "error",
       });
     }
   }
@@ -863,6 +863,18 @@ export async function buildInsertSolid(
 
   // Mesh cutouts skip the default open tray, but still cut any explicit
   // layout pockets (silhouette prisms from Orient/Layout).
+  for (const [index, pocket] of (params.pockets ?? []).entries()) {
+    if (pocket.points.length >= 3) {
+      continue;
+    }
+    diagnostics.push({
+      message:
+        pocket.role === "fingerNotch"
+          ? `Invalid finger notch ${index + 1}: outline needs at least 3 points`
+          : `Invalid pocket ${index + 1}: outline needs at least 3 points`,
+      severity: "error",
+    });
+  }
   const pockets =
     params.suppressOpenBinCavity === true
       ? (params.pockets ?? []).filter((p) => p.points.length >= 3)
@@ -885,7 +897,7 @@ export async function buildInsertSolid(
           error instanceof Error
             ? `Invalid pocket ${index + 1}: ${error.message}`
             : "Invalid pocket outline",
-        severity: "warning",
+        severity: "error",
       });
     }
   }
@@ -908,7 +920,7 @@ export async function buildInsertSolid(
           error instanceof Error
             ? `Skipped lightweight scoop ${index + 1}: ${error.message}`
             : `Skipped lightweight scoop ${index + 1}`,
-        severity: "warning",
+        severity: "error",
       });
     }
   }
@@ -918,7 +930,7 @@ export async function buildInsertSolid(
     if (!slot) {
       diagnostics.push({
         message: `Finger notch ${index + 1} is missing a slot pose`,
-        severity: "warning",
+        severity: "error",
       });
       continue;
     }
@@ -936,7 +948,7 @@ export async function buildInsertSolid(
           error instanceof Error
             ? `Invalid finger notch ${index + 1}: ${error.message}`
             : "Invalid finger notch",
-        severity: "warning",
+        severity: "error",
       });
     }
   }

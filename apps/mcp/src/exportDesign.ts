@@ -146,7 +146,10 @@ export async function exportDesign(
   const loaded = await readDocumentFile(input.path);
   const documentPath = resolveDocumentPath(input.path);
   const evaluation = await evaluateForExport(loaded.document);
-  if (evaluation.meshPreview.length === 0) {
+  const exportErrors = evaluation.diagnostics.filter(
+    (item) => item.severity === "error",
+  );
+  if (exportErrors.length > 0 || evaluation.meshPreview.length === 0) {
     const detail = evaluation.diagnostics.map((item) => item.message).join(" ");
     throw new ToolFailure(detail || "No mesh available to export.");
   }

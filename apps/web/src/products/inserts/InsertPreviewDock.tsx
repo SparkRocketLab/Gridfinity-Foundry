@@ -1,4 +1,5 @@
 import type { ToolOutlineIssue } from "@gridfinity-studio/document";
+import type { EvaluationResult } from "@gridfinity-studio/geometry";
 import { isBoundsWarning, outlineIssueMessage } from "./insertIssues";
 
 type InsertPreviewDockProps = {
@@ -6,6 +7,7 @@ type InsertPreviewDockProps = {
   insertColor: string;
   busy: boolean;
   layoutIssues: ToolOutlineIssue[];
+  diagnostics: EvaluationResult["diagnostics"];
   error: string | null;
   onBinColorChange: (color: string) => void;
   onInsertColorChange: (color: string) => void;
@@ -16,10 +18,14 @@ export function InsertPreviewDock({
   insertColor,
   busy,
   layoutIssues,
+  diagnostics,
   error,
   onBinColorChange,
   onInsertColorChange,
 }: InsertPreviewDockProps) {
+  const notes = diagnostics.filter(
+    (item) => item.severity === "warning" || item.severity === "error",
+  );
   return (
     <section>
       <h2>Preview</h2>
@@ -53,6 +59,18 @@ export function InsertPreviewDock({
               className={isBoundsWarning(issue) ? "is-warn" : undefined}
             >
               {outlineIssueMessage(issue, "layout")}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {notes.length > 0 ? (
+        <ul className="layout-issues">
+          {notes.map((note, index) => (
+            <li
+              key={`${note.severity}-${index}`}
+              className={note.severity === "warning" ? "is-warn" : undefined}
+            >
+              {note.message}
             </li>
           ))}
         </ul>
