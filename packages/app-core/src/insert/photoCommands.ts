@@ -10,7 +10,6 @@ export function upsertAssetCommand(asset: AssetRef): Command {
       ...doc,
       assets: [...doc.assets.filter((a) => a.id !== asset.id), asset],
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -28,6 +27,5 @@ export function upsertCalibrationCommand(calibration: Calibration): Command {
         calibration,
       ],
     }),
-    invert: (doc) => doc,
   };
 }

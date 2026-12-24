@@ -11,7 +11,6 @@ export function upsertToolCommand(tool: Tool): Command {
       ...doc,
       tools: [...doc.tools.filter((t) => t.id !== tool.id), tool],
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -31,7 +30,6 @@ export function deleteToolCommand(toolId: string): Command {
         (f) => !(f.kind === "cavitySubtract" && f.toolId === toolId),
       ),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -53,7 +51,6 @@ export function setToolTransformCommand(
         ),
       })),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -66,7 +63,6 @@ export function setToolNameCommand(toolId: string, name: string): Command {
       ...doc,
       tools: doc.tools.map((t) => (t.id === toolId ? { ...t, name } : t)),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -82,7 +78,6 @@ export function setToolOutlinesCommand(
       ...doc,
       tools: doc.tools.map((t) => (t.id === toolId ? { ...t, outlines } : t)),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -115,6 +110,5 @@ export function duplicateToolCommand(toolId: string): Command {
       };
       return { ...doc, tools: [...doc.tools, copy] };
     },
-    invert: (doc) => doc,
   };
 }

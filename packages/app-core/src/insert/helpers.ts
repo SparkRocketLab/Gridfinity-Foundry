@@ -206,6 +206,5 @@ export function syncCavitiesCommand(): Command {
         ],
       };
     },
-    invert: (doc) => doc,
   };
 }

@@ -172,7 +172,6 @@ export function addInsertShapeCommand(
         syncCavitiesCommand().apply(withShapePlacement(withTool, tool)),
       );
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -208,7 +207,6 @@ export function setPocketShapeSizeCommand(
         };
       }),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -230,7 +228,6 @@ export function setPocketShapeDepthCommand(
             : tool,
         ),
       }),
-    invert: (doc) => doc,
   };
 }
 
@@ -281,7 +278,6 @@ export function addInsertTopTextCommand(options?: {
       const withTool = upsertToolCommand(tool).apply(doc);
       return syncCavitiesCommand().apply(withShapePlacement(withTool, tool));
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -315,7 +311,6 @@ export function setTopTextContentCommand(
         };
       }),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -342,7 +337,6 @@ export function setTopTextSizeCommand(toolId: string, sizeMm: number): Command {
         };
       }),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -369,7 +363,6 @@ export function setFingerNotchDiameterCommand(
         };
       }),
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -391,7 +384,6 @@ export function setFingerNotchDepthCommand(
             : tool,
         ),
       }),
-    invert: (doc) => doc,
   };
 }
 
@@ -426,6 +418,5 @@ export function setFingerNotchSlotCommand(
         ),
       })),
     }),
-    invert: (doc) => doc,
   };
 }

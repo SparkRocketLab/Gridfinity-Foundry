@@ -281,7 +281,6 @@ function setBinGridSizeCommand(gridSizeMm: number): Command {
         gridfinity: { ...doc.gridfinity, gridSizeMm: nextSize },
       });
     },
-    invert: (doc) => doc,
   };
 }
 

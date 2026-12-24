@@ -73,7 +73,6 @@ export function setInsertLipDesignCommand(lipDesign: LipDesign): Command {
         clearanceMm,
       }).apply(updated);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -118,7 +117,6 @@ export function setAllToolsPocketDepthCommand(depthMm: number): Command {
         }),
       });
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -140,7 +138,6 @@ export function setInsertPocketOffsetCommand(pocketOffsetMm: number): Command {
         }).apply(doc),
       );
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -152,7 +149,6 @@ export function setTraceOffsetCommand(level: TraceOffsetLevel): Command {
     label: `Trace offset ${level}`,
     apply: (doc) =>
       autosizeInsertBinCommand().apply(applyTraceOffset(doc, offsetMm)),
-    invert: (doc) => doc,
   };
 }
 
@@ -203,7 +199,6 @@ export function autosizeInsertBinCommand(): Command {
         }).apply(shifted),
       );
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -338,7 +333,6 @@ export function prepareInsertLayoutCommand(options: {
       };
       return syncCavitiesCommand().apply(next);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -359,7 +353,6 @@ export function setInsertGridUnitsCommand(
           customGrid: true,
         }).apply(doc),
       ),
-    invert: (doc) => doc,
   };
 }
 
@@ -375,7 +368,6 @@ export function setInsertCustomGridCommand(enabled: boolean): Command {
       }).apply(doc);
       return enabled ? next : autosizeInsertBinCommand().apply(next);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -385,7 +377,6 @@ export function setInsertSplitToBuildPlateCommand(enabled: boolean): Command {
     type: "SetInsertSplitToBuildPlate",
     label: enabled ? "Split to build plate" : "Single piece",
     apply: (doc) => patchBinShell(doc, { splitToBuildPlate: enabled }),
-    invert: (doc) => doc,
   };
 }
 
@@ -403,7 +394,6 @@ export function setInsertBuildPlateSizeCommand(
         buildPlateDepthMm: clampBuildPlateMm(depthMm),
         splitToBuildPlate: true,
       }),
-    invert: (doc) => doc,
   };
 }
 
@@ -428,7 +418,6 @@ export function setInsertGridSizeMmCommand(gridSizeMm: number): Command {
       }
       return autosizeInsertBinCommand().apply(flagged);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -455,7 +444,6 @@ export function setInsertCustomGridSizeCommand(enabled: boolean): Command {
       }
       return autosizeInsertBinCommand().apply(reset);
     },
-    invert: (doc) => doc,
   };
 }
 

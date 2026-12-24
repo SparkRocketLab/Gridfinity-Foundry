@@ -259,7 +259,6 @@ export function useInsertPhotoSession({
           imageCorners: clamped,
           scaleSegment: segment,
         }).apply(migratePhotoToolsToImageSpace(doc)),
-      invert: (d) => d,
     });
     setPaperImageCorners(clamped);
     setPendingPoints([]);
@@ -345,7 +344,6 @@ export function useInsertPhotoSession({
         }
         return syncCavitiesCommand().apply(doc);
       },
-      invert: (d) => d,
     });
     setSelectedToolId(tools[0]!.id);
     setSelectedVertex(null);
@@ -580,7 +578,6 @@ export function useInsertPhotoSession({
         label: `Tool ${tool.name}`,
         apply: (next) =>
           syncCavitiesCommand().apply(upsertToolCommand(tool).apply(next)),
-        invert: (d) => d,
       });
       setSelectedToolId(tool.id);
       setSelectedVertex(null);

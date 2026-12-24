@@ -183,7 +183,6 @@ export function configureBinShellCommand(
       }
       return { ...doc, features: [...doc.features, feature] };
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -255,7 +254,6 @@ export function configureStandaloneBinCommand(
           options.fingerScoopRadiusMm ?? existing.fingerScoopRadiusMm,
       }).apply(doc);
     },
-    invert: (doc) => doc,
   };
 }
 

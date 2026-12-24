@@ -93,7 +93,7 @@ export class DocumentSession {
       return this.document;
     }
     const current = this.document;
-    const restored = command.invert(current);
+    const restored = command.invert?.(current) ?? current;
     this.document =
       command.type === "SetTitle"
         ? restored
@@ -125,7 +125,6 @@ export function setTitleCommand(title: string): Command {
       ...doc,
       meta: { ...doc.meta, title },
     }),
-    invert: (doc) => doc,
   };
 }
 
@@ -212,7 +211,6 @@ export function configureBaseplateCommand(
         ],
       };
     },
-    invert: (doc) => doc,
   };
 }
 

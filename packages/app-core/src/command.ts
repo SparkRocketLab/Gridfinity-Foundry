@@ -5,7 +5,8 @@ export type Command = {
   type: string;
   label: string;
   apply: (doc: StudioDocument) => StudioDocument;
-  invert: (doc: StudioDocument) => StudioDocument;
+  /** Optional. DocumentSession replaces this with a pre-apply snapshot. */
+  invert?: (doc: StudioDocument) => StudioDocument;
 };
 
 /** Stable slot so consecutive edits of the same fields can coalesce. */

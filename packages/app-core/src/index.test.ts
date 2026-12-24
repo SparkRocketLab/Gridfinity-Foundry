@@ -59,6 +59,22 @@ describe("DocumentSession", () => {
     expect(session.Document.meta.title).toBe("A");
   });
 
+  it("undoes from the session snapshot when a command omits invert", () => {
+    const session = new DocumentSession(createEmptyDocument({ title: "A" }));
+    session.dispatch({
+      id: "set-title-without-invert",
+      type: "SetTitle",
+      label: "Rename without invert",
+      apply: (doc) => ({
+        ...doc,
+        meta: { ...doc.meta, title: "Snapshot" },
+      }),
+    });
+    expect(session.Document.meta.title).toBe("Snapshot");
+    session.undo();
+    expect(session.Document.meta.title).toBe("A");
+  });
+
   it("updates grid size and upserts a baseplate", () => {
     const session = new DocumentSession(createEmptyDocument());
     session.dispatch(

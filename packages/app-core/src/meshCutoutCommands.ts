@@ -123,7 +123,6 @@ export function addMeshToolCommand(options: AddMeshToolOptions): Command {
       const placed = withShapePlacement(withTool, tool);
       return syncCavitiesCommand().apply(applyInsertHeight(placed));
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -168,7 +167,6 @@ export function setMeshClearanceCommand(clearanceMm: number): Command {
       };
       return applyInsertHeight(updated);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -225,7 +223,6 @@ export function setMeshLayoutFaceCommand(
         clearanceMm: updated.arrangements[0]?.clearanceMm,
       }).apply(applyInsertHeight(updated));
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -247,7 +244,6 @@ export function setMeshCutoutModeCommand(mode: MeshCutoutMode): Command {
       };
       return applyInsertHeight(updated);
     },
-    invert: (doc) => doc,
   };
 }
 
@@ -287,7 +283,6 @@ export function prepareMeshCutoutLayoutCommand(options?: {
         clearanceMm,
       }).apply(ensured);
     },
-    invert: (doc) => doc,
   };
 }
 
