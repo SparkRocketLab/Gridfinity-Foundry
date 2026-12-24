@@ -132,9 +132,9 @@ export type MeshCutterBuildResult = {
 };
 
 /**
- * Build B-rep cutters for STEP tools only (legacy / non-Manifold path).
- * 3D STL and STEP cavities normally use Manifold mesh booleans + Z-sweep
- * in {@link cutBinWithStlMeshes}.
+ * Legacy B-rep cutter builder for 3D STEP tools.
+ * Production 3D STL and STEP cavities use Manifold mesh booleans + Z-sweep
+ * in {@link cutBinWithStlMeshes}. The studio kernel does not call this.
  */
 export async function buildMeshCutters(
   document: StudioDocument,

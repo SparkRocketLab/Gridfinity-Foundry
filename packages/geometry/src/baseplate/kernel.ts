@@ -15,7 +15,7 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
 import type { InsertMeshParams } from "../insert/buildInsertMesh.js";
-import { buildMeshCutters, documentHasMeshTools } from "../insert/meshCutters.js";
+import { documentHasMeshTools } from "../insert/meshCutters.js";
 import {
   cutBinWithStlMeshes,
   documentHasStlMeshTools,
@@ -731,43 +731,8 @@ async function appendOpenCascadeInserts(
 
     // 3D STL/STEP tools are cut by Manifold (+ Z-sweep) after the bin solid.
     // 2D mesh tools contribute silhouette pockets here (same as photo cutouts).
-    // Skip slow B-rep mesh cutters when Manifold will handle the cavity.
-    let meshCutters: InsertMeshParams["meshCutters"] = undefined;
+    // Legacy B-rep buildMeshCutters is unused on this production path.
     const useManifoldMeshCut = documentHasStlMeshTools(document);
-    if (hasMesh && !useManifoldMeshCut) {
-      const stackProbe = binFloorStack({
-        unitsX: raw.unitsX,
-        unitsY: raw.unitsY,
-        heightUnits: raw.heightUnits,
-        profile: document.gridfinity,
-        magnets: raw.magnets === true,
-        screws: raw.screws === true,
-        tray: true,
-        wallThicknessMm: raw.wallThicknessMm,
-        interiorWallThicknessMm: raw.interiorWallThicknessMm,
-        compartmentsX: raw.compartmentsX,
-        compartmentsY: raw.compartmentsY,
-        binStyle: raw.binStyle,
-        pocketOffsetMm: raw.pocketOffsetMm,
-        lipDesign: raw.lipDesign ?? "default",
-        pockets: [],
-      });
-      const built = await buildMeshCutters(
-        document,
-        stackProbe.cavityTopZ,
-        assetBytes,
-      );
-      result.diagnostics.push(...built.diagnostics);
-      meshCutters = built.cutters;
-      if (
-        built.diagnostics.some((d) => d.severity === "error") &&
-        built.cutters.length === 0 &&
-        allPockets.length === 0
-      ) {
-        // Fatal for mesh-cutout docs — do not fall back to an open bin.
-        continue;
-      }
-    }
 
     for (const segment of plan.segments) {
       const pockets = pocketsForInsertSegment(
@@ -794,7 +759,6 @@ async function appendOpenCascadeInserts(
       const params = insertParamsForSegment(document, raw, plan, segment, {
         pockets,
         topLabels,
-        meshCutters,
         suppressOpenBinCavity: hasMesh,
       });
       const origin = segmentAssemblyOriginMm(

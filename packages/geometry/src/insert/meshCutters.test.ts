@@ -12,6 +12,7 @@ import { cadBoundsMm } from "../opencascade/importCad.js";
 import { loadOpenCascadeForTests } from "../opencascade/loadOpenCascadeForTests.js";
 import { asSolid } from "../opencascade/solid.js";
 import { MESH_CUT_Z_SWEEP_STEP_MM } from "./meshBooleanCavity.js";
+import { documentHasStlMeshTools } from "./meshBooleanCavity.js";
 import { buildMeshCutters, cutSolidWithZSweep } from "./meshCutters.js";
 
 const FIXTURE_PATH = path.resolve(
@@ -94,6 +95,30 @@ function meshCutoutDocument(options: {
     ],
   };
 }
+
+describe("production 3D cutout path", () => {
+  it("routes 3D STL and STEP tools through Manifold mesh booleans", () => {
+    expect(
+      documentHasStlMeshTools(meshCutoutDocument({ assetKind: "step" })),
+    ).toBe(true);
+    expect(
+      documentHasStlMeshTools(
+        meshCutoutDocument({
+          assetKind: "stl",
+          uri: "cad://benchy/benchy.stl",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves 2D STEP cutouts on the silhouette pocket path", () => {
+    expect(
+      documentHasStlMeshTools(
+        meshCutoutDocument({ assetKind: "step", cutoutMode: "2d" }),
+      ),
+    ).toBe(false);
+  });
+});
 
 describe("buildMeshCutters STEP/STP", () => {
   let stpBytes: ArrayBuffer;
