@@ -424,14 +424,10 @@ export function binExportFilename(
 
 export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
   "stl",
-  "3mf",
   "bambu-3mf",
   "prusa-3mf",
   "step",
   "solidcraft",
-  "dxf",
-  "svg",
-  "pdf",
 ];
 
 export { writeStep } from "./step.js";

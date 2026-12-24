@@ -15,6 +15,7 @@ import {
   exportMeshesStlBundle,
   exportModel,
   insertExportFilename,
+  SUPPORTED_EXPORT_FORMATS,
 } from "./index.js";
 
 function peanutStripBoxMesh(
@@ -189,6 +190,18 @@ function aabbOverlap(
 ): boolean {
   return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
 }
+
+describe("SUPPORTED_EXPORT_FORMATS", () => {
+  it("lists only formats exportModel can write", () => {
+    expect(SUPPORTED_EXPORT_FORMATS).toEqual([
+      "stl",
+      "bambu-3mf",
+      "prusa-3mf",
+      "step",
+      "solidcraft",
+    ]);
+  });
+});
 
 describe("exportModel stl", () => {
   it("writes a binary STL with the triangle count header", async () => {
