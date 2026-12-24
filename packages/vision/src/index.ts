@@ -10,7 +10,17 @@ export type {
 } from "./types.js";
 export type { VisionBackend } from "./backend.js";
 export { StubVisionBackend } from "./stub.js";
-export { SamOnnxVisionBackend, DEFAULT_SAM_MODELS } from "./samOnnx.js";
+export {
+  SamOnnxVisionBackend,
+  DEFAULT_SAM_MODELS,
+  configureOrtWasmPaths,
+  ortWasmPathsFor,
+} from "./samOnnx.js";
+export type {
+  OrtWasmAssets,
+  OrtWasmFilePaths,
+  OrtWasmRuntime,
+} from "./samOnnx.js";
 export { detectToolsOnPaper } from "./detectTools.js";
 export type { DetectedTool } from "./detectTools.js";
 export { maskToPolygons } from "./maskToPolygons.js";

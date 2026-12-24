@@ -15,6 +15,31 @@ export const DEFAULT_SAM_MODELS: SamModelUrls = {
 
 type OrtModule = typeof import("onnxruntime-web");
 
+export type OrtWasmRuntime = "wasm" | "webgpu";
+
+export type OrtWasmFilePaths = {
+  wasm: string;
+  mjs: string;
+};
+
+export type OrtWasmAssets = {
+  wasm: OrtWasmFilePaths;
+  webgpu: OrtWasmFilePaths;
+};
+
+let configuredOrtWasmPaths: OrtWasmAssets | null = null;
+
+/** Point ONNX Runtime at WASM files shipped with the app. */
+export function configureOrtWasmPaths(paths: OrtWasmAssets): void {
+  configuredOrtWasmPaths = paths;
+}
+
+export function ortWasmPathsFor(
+  runtime: OrtWasmRuntime,
+): OrtWasmFilePaths | null {
+  return configuredOrtWasmPaths?.[runtime] ?? null;
+}
+
 async function decodeImage(
   request: TraceRequest,
 ): Promise<{ width: number; height: number; data: Uint8ClampedArray } | null> {
@@ -51,11 +76,13 @@ async function decodeImage(
   }
 }
 
-async function loadOrt(): Promise<OrtModule | null> {
+async function loadOrt(runtime: OrtWasmRuntime): Promise<OrtModule | null> {
   try {
     const ort = await import("onnxruntime-web");
-    ort.env.wasm.wasmPaths =
-      "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/";
+    const paths = ortWasmPathsFor(runtime);
+    if (paths) {
+      ort.env.wasm.wasmPaths = paths;
+    }
     return ort;
   } catch {
     return null;
@@ -113,7 +140,9 @@ export class SamOnnxVisionBackend implements VisionBackend {
       return false;
     }
     this.loadAttempted = true;
-    this.ort = await loadOrt();
+    const runtime: OrtWasmRuntime =
+      typeof navigator !== "undefined" && "gpu" in navigator ? "webgpu" : "wasm";
+    this.ort = await loadOrt(runtime);
     if (!this.ort) {
       return false;
     }
@@ -126,9 +155,7 @@ export class SamOnnxVisionBackend implements VisionBackend {
     }
     try {
       const providers: import("onnxruntime-web").InferenceSession.SessionOptions["executionProviders"] =
-        typeof navigator !== "undefined" && "gpu" in navigator
-          ? ["webgpu", "wasm"]
-          : ["wasm"];
+        runtime === "webgpu" ? ["webgpu", "wasm"] : ["wasm"];
       this.encoder = await this.ort.InferenceSession.create(encBuf, {
         executionProviders: providers,
       });

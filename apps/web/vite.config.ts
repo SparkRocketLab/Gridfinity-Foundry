@@ -57,6 +57,7 @@ export default defineConfig({
       "@gridfinity-studio/labels",
       "replicad",
       "replicad-opencascadejs",
+      "onnxruntime-web",
     ],
     include: ["heic2any"],
   },
