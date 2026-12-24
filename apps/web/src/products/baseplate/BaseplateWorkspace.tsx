@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DocumentSession,
   configureBaseplateCommand,
-  type Command,
   type ConfigureBaseplateOptions,
 } from "@gridfinity-studio/app-core";
 import {
@@ -38,10 +37,12 @@ import {
   solidPipelineStatus,
 } from "../../studio/GeometryPipelineStatus";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
-import type { ProductWorkspaceProps } from "../../studio/types";
-import { useDesignSave } from "../../persist/useDesignSave";
 import {
-  LIBRARY_SCHEMA_VERSION,
+  useDocumentWorkspace,
+  useWorkspaceChrome,
+} from "../../studio/useDocumentWorkspace";
+import type { ProductWorkspaceProps } from "../../studio/types";
+import {
   defaultBaseplateEditor,
   type BaseplateEditorState,
 } from "../../persist/projectStore";
@@ -160,16 +161,10 @@ export function BaseplateWorkspace({
     widthMm: DEFAULT_BUILD_PLATE_MM,
     depthMm: DEFAULT_BUILD_PLATE_MM,
   };
-  const session = useMemo(
-    () => createInitialSession(saved?.project.document, buildPlate),
-    // This workspace remounts when a different design is opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
   const seed = saved?.project.editor ?? defaultBaseplateEditor();
-  const [doc, setDoc] = useState(session.Document);
   const [customGridSize, setCustomGridSize] = useState(
-    seed.customGridSize || (session.Document.gridfinity.gridSizeMm !== 42),
+    seed.customGridSize ||
+      ((saved?.project.document?.gridfinity.gridSizeMm ?? 42) !== 42),
   );
   const [sizeByDrawer, setSizeByDrawer] = useState(seed.sizeByDrawer);
   const [drawerFitMode, setDrawerFitMode] = useState<DrawerFitMode>(
@@ -183,6 +178,35 @@ export function BaseplateWorkspace({
   const [depthBias, setDepthBias] = useState(seed.depthBias);
   const [previewColors] = useState(readPreviewColors);
   const [plateColor, setPlateColor] = useState(previewColors.baseColor);
+  const editor: BaseplateEditorState = {
+    customGridSize,
+    sizeByDrawer,
+    drawerFitMode,
+    drawerWidth,
+    drawerDepth,
+    widthSpacers,
+    depthSpacers,
+    widthBias,
+    depthBias,
+  };
+  const applyDocRef = useRef<(next: StudioDocument) => void>(() => undefined);
+  const {
+    session,
+    doc,
+    setDoc,
+    dispatch,
+    undo,
+    redo,
+    saveAndRename,
+  } = useDocumentWorkspace({
+    saved,
+    product: "baseplate",
+    createSession: () =>
+      createInitialSession(saved?.project.document, buildPlate),
+    onSaveError,
+    editor,
+    replaceHistoryDoc: (next) => applyDocRef.current(next),
+  });
 
   const plate = doc.features.find((feature) => feature.kind === "baseplate");
   const plateStyle = plate
@@ -297,15 +321,6 @@ export function BaseplateWorkspace({
       )
     : null;
 
-  const dispatch = (
-    command: Command,
-    options?: { coalesce?: boolean },
-  ): StudioDocument => {
-    const next = session.dispatch(command, options);
-    setDoc(next);
-    return next;
-  };
-
   const patchPlate = (
     patch: ConfigureBaseplateOptions,
     options?: { coalesce?: boolean },
@@ -371,73 +386,21 @@ export function BaseplateWorkspace({
     setDepthBias(endShareFromSpacers(base.spacerSouthMm, base.spacerNorthMm));
   };
 
-  const undo = () => applyDoc(session.undo());
-  const redo = () => applyDoc(session.redo());
+  applyDocRef.current = applyDoc;
 
-  const editor: BaseplateEditorState = {
-    customGridSize,
-    sizeByDrawer,
-    drawerFitMode,
-    drawerWidth,
-    drawerDepth,
-    widthSpacers,
-    depthSpacers,
-    widthBias,
-    depthBias,
-  };
-  const saveDesign = useDesignSave({
-    initial: saved
-      ? { id: saved.project.id, title: saved.project.title }
-      : null,
-    buildProject: (id, title) => ({
-      id,
-      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
-      product: "baseplate",
-      title,
-      updatedAt: new Date().toISOString(),
-      document: {
-        ...doc,
-        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
-      },
-      editor,
-    }),
-    onError: onSaveError,
-  });
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    onChromeChange({
-      canUndo: session.CanUndo,
-      canRedo: session.CanRedo,
-      canExport: pipeline.canExport,
-      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
-      projectTitle: doc.meta.title,
-      onSaveDesign: async (title) => {
-        const stored = await saveDesign(title);
-        if (stored && stored.title !== session.Document.meta.title) {
-          setDoc(session.rename(stored.title));
-        }
-      },
-      onUndo: undo,
-      onRedo: redo,
-      onExport: (format) => {
-        if (format === "png") {
-          return;
-        }
-        void pipeline.download(format);
-      },
-    });
-  }, [
+  useWorkspaceChrome({
     active,
-    pipeline.canExport,
-    pipeline.download,
     onChromeChange,
-    session.CanUndo,
-    session.CanRedo,
+    session,
     doc,
-  ]);
+    saveAndRename,
+    undo,
+    redo,
+    canExport: pipeline.canExport,
+    onExport: (format) => {
+      void pipeline.download(format);
+    },
+  });
 
   const toggleSizeByDrawer = (enabled: boolean) => {
     if (enabled && plate && plate.kind === "baseplate") {

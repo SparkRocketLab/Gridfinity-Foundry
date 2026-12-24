@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   DocumentSession,
   binShellFeature,
   configureStandaloneBinCommand,
-  type Command,
   type ConfigureStandaloneBinOptions,
 } from "@gridfinity-studio/app-core";
 import {
@@ -46,9 +45,11 @@ import {
   solidPipelineStatus,
 } from "../../studio/GeometryPipelineStatus";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
+import {
+  useDocumentWorkspace,
+  useWorkspaceChrome,
+} from "../../studio/useDocumentWorkspace";
 import type { ProductWorkspaceProps } from "../../studio/types";
-import { useDesignSave } from "../../persist/useDesignSave";
-import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import {
   interiorWallLimitMessage,
   wallLimitMessage,
@@ -103,16 +104,23 @@ export function BinWorkspace({
     widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
     depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
   };
-  const session = useMemo(
-    () => createInitialSession(saved?.project.document, plate),
-    // This workspace remounts when a different design is opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-  const [doc, setDoc] = useState(session.Document);
   const [previewColors] = useState(readPreviewColors);
   const [binColor, setBinColor] = useState(previewColors.baseColor);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const {
+    session,
+    doc,
+    dispatch,
+    undo,
+    redo,
+    saveAndRename,
+  } = useDocumentWorkspace({
+    saved,
+    product: "box",
+    createSession: () => createInitialSession(saved?.project.document, plate),
+    onSaveError,
+    onAfterHistory: () => setValidationError(null),
+  });
 
   const bin = binShellFeature(doc);
 
@@ -166,15 +174,6 @@ export function BinWorkspace({
     [pipeline.evaluation?.meshPreview, binColor],
   );
 
-  const dispatch = (
-    command: Command,
-    options?: { coalesce?: boolean },
-  ): StudioDocument => {
-    const next = session.dispatch(command, options);
-    setDoc(next);
-    return next;
-  };
-
   const patchBin = (
     patch: ConfigureStandaloneBinOptions,
     options?: { coalesce?: boolean },
@@ -202,69 +201,19 @@ export function BinWorkspace({
     );
   };
 
-  const undo = () => {
-    setDoc(session.undo());
-    setValidationError(null);
-  };
-
-  const redo = () => {
-    setDoc(session.redo());
-    setValidationError(null);
-  };
-
-  const saveDesign = useDesignSave({
-    initial: saved
-      ? { id: saved.project.id, title: saved.project.title }
-      : null,
-    buildProject: (id, title) => ({
-      id,
-      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
-      product: "box",
-      title,
-      updatedAt: new Date().toISOString(),
-      document: {
-        ...doc,
-        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
-      },
-    }),
-    onError: onSaveError,
-  });
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    onChromeChange({
-      canUndo: session.CanUndo,
-      canRedo: session.CanRedo,
-      canExport: pipeline.canExport && Boolean(bin),
-      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
-      projectTitle: doc.meta.title,
-      onSaveDesign: async (title) => {
-        const stored = await saveDesign(title);
-        if (stored && stored.title !== session.Document.meta.title) {
-          setDoc(session.rename(stored.title));
-        }
-      },
-      onUndo: undo,
-      onRedo: redo,
-      onExport: (format) => {
-        if (format === "png") {
-          return;
-        }
-        void pipeline.download(format);
-      },
-    });
-  }, [
+  useWorkspaceChrome({
     active,
-    pipeline.canExport,
-    pipeline.download,
     onChromeChange,
-    session.CanUndo,
-    session.CanRedo,
-    bin,
+    session,
     doc,
-  ]);
+    saveAndRename,
+    undo,
+    redo,
+    canExport: pipeline.canExport && Boolean(bin),
+    onExport: (format) => {
+      void pipeline.download(format);
+    },
+  });
 
   return (
     <>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DocumentSession,
   binShellFeature,
@@ -33,12 +33,14 @@ import {
   traceOffsetLevelFromMm,
   traceOffsetMm,
 } from "@gridfinity-studio/gridfinity";
-import { useDesignSave } from "../../persist/useDesignSave";
-import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import { readPreviewColors } from "../../persist/preferences";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
+import {
+  useDocumentWorkspace,
+  useWorkspaceChrome,
+} from "../../studio/useDocumentWorkspace";
 import { formatLength } from "../../units";
 import { InsertLayoutDock } from "./InsertLayoutDock";
 import { InsertPhotoDock } from "./InsertPhotoDock";
@@ -108,13 +110,25 @@ export function InsertWorkspace({
     widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
     depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
   };
-  const session = useMemo(
-    () => createInitialInsertSession(saved?.project.document, plate),
-    // This workspace remounts when a different design is opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-  const [doc, setDoc] = useState(session.Document);
+  const photoSyncRef = useRef<(document: StudioDocument) => void>(() => undefined);
+  const photoBlobsRef = useRef<Map<string, Blob>>(new Map());
+  const {
+    session,
+    doc,
+    setDoc,
+    dispatch,
+    undo,
+    redo,
+    saveAndRename,
+  } = useDocumentWorkspace({
+    saved,
+    product: "inserts",
+    createSession: () =>
+      createInitialInsertSession(saved?.project.document, plate),
+    onSaveError,
+    getBlobs: () => photoBlobsRef.current,
+    onAfterHistory: (next) => photoSyncRef.current(next),
+  });
   const [mode, setMode] = useState<InsertMode>(
     session.Document.tools.length > 0 ? "layout" : "photo",
   );
@@ -248,15 +262,6 @@ export function InsertWorkspace({
     colors: { baseColor: binColor, insertColor },
   });
 
-  const dispatch = (
-    command: Parameters<DocumentSession["dispatch"]>[0],
-    options?: { coalesce?: boolean },
-  ) => {
-    const next = session.dispatch(command, options);
-    setDoc(next);
-    return next;
-  };
-
   const photo = useInsertPhotoSession({
     session,
     doc,
@@ -306,35 +311,8 @@ export function InsertWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const saveDesign = useDesignSave({
-    initial: saved
-      ? { id: saved.project.id, title: saved.project.title }
-      : null,
-    buildProject: (id, title) => ({
-      id,
-      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
-      product: "inserts",
-      title,
-      updatedAt: new Date().toISOString(),
-      document: {
-        ...doc,
-        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
-      },
-    }),
-    getBlobs: () => photo.blobs.current,
-    onError: onSaveError,
-  });
-
-  const undo = () => {
-    const next = session.undo();
-    setDoc(next);
-    photo.syncPaperCornersFromDoc(next);
-  };
-  const redo = () => {
-    const next = session.redo();
-    setDoc(next);
-    photo.syncPaperCornersFromDoc(next);
-  };
+  photoSyncRef.current = photo.syncPaperCornersFromDoc;
+  photoBlobsRef.current = photo.blobs.current;
 
   const download = async (
     format: "stl" | "step" | "bambu-3mf" | "prusa-3mf" | "solidcraft",
@@ -406,64 +384,47 @@ export function InsertWorkspace({
     dispatch(setToolNameCommand(toolId, name), { coalesce: true });
   };
 
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    onChromeChange({
-      canUndo: session.CanUndo,
-      canRedo: session.CanRedo,
-      canExport:
-        Boolean(photo.photoUrl) &&
-        mode === "preview" &&
-        pipeline.canExport &&
-        layoutIssues.length === 0,
-      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
-      showExport: Boolean(photo.photoUrl) && mode === "preview",
-      showHistory: Boolean(photo.photoUrl),
-      projectTitle: doc.meta.title,
-      onSaveDesign: async (title) => {
-        const stored = await saveDesign(title);
-        if (stored && stored.title !== session.Document.meta.title) {
-          setDoc(session.rename(stored.title));
-        }
-      },
-      onUndo: undo,
-      onRedo: redo,
-      onExport: (format) => {
-        if (
-          format !== "stl" &&
-          format !== "step" &&
-          format !== "bambu-3mf" &&
-          format !== "prusa-3mf" &&
-          format !== "solidcraft"
-        ) {
-          return;
-        }
-        void download(format);
-      },
-      insertWorkflow: photo.photoUrl
+  const insertWorkflowRef = useRef({
+    goToTrace,
+    goToLayout,
+    goToPreview,
+  });
+  insertWorkflowRef.current = { goToTrace, goToLayout, goToPreview };
+
+  const insertWorkflow = useMemo(
+    () =>
+      photo.photoUrl
         ? {
             mode,
             canPreview: doc.tools.length > 0,
-            onGoTrace: goToTrace,
-            onGoLayout: goToLayout,
-            onGoPreview: goToPreview,
+            onGoTrace: () => insertWorkflowRef.current.goToTrace(),
+            onGoLayout: () => insertWorkflowRef.current.goToLayout(),
+            onGoPreview: () => insertWorkflowRef.current.goToPreview(),
           }
         : undefined,
-    });
-  }, [
+    [doc.tools.length, mode, photo.photoUrl],
+  );
+
+  useWorkspaceChrome({
     active,
-    doc.meta.title,
-    doc.tools.length,
-    pipeline.canExport,
-    layoutIssues.length,
-    mode,
     onChromeChange,
-    photo.photoUrl,
-    session.CanUndo,
-    session.CanRedo,
-  ]);
+    session,
+    doc,
+    saveAndRename,
+    undo,
+    redo,
+    canExport:
+      Boolean(photo.photoUrl) &&
+      mode === "preview" &&
+      pipeline.canExport &&
+      layoutIssues.length === 0,
+    showExport: Boolean(photo.photoUrl) && mode === "preview",
+    showHistory: Boolean(photo.photoUrl),
+    onExport: (format) => {
+      void download(format);
+    },
+    insertWorkflow,
+  });
 
   return (
     <>

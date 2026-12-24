@@ -6,7 +6,6 @@ import {
   defaultMeshToolName,
   setMeshLayoutFaceCommand,
   setToolTransformCommand,
-  type Command,
 } from "@gridfinity-studio/app-core";
 import {
   createEmptyDocument,
@@ -34,6 +33,10 @@ import { createStudioGeometryKernel } from "../../geometry/createKernel";
 import { GeometryExportDialog } from "../../studio/ExportDialog";
 import type { ProductWorkspaceProps } from "../../studio/types";
 import { useGeometryPipeline } from "../../studio/useGeometryPipeline";
+import {
+  useDocumentWorkspace,
+  useWorkspaceChrome,
+} from "../../studio/useDocumentWorkspace";
 import { CadUploadGate } from "./CadUploadGate";
 import { MeshCutoutLayoutDock } from "./MeshCutoutLayoutDock";
 import { MeshCutoutOrientDock } from "./MeshCutoutOrientDock";
@@ -52,8 +55,6 @@ import {
 import { LayoutCanvas } from "../inserts/LayoutCanvas";
 import { InsertPreview } from "../inserts/InsertPreview";
 import { issueToolIds } from "../inserts/insertIssues";
-import { useDesignSave } from "../../persist/useDesignSave";
-import { LIBRARY_SCHEMA_VERSION } from "../../persist/projectStore";
 import { readPreviewColors } from "../../persist/preferences";
 
 function createInitialMeshSession(
@@ -125,14 +126,22 @@ export function MeshCutoutWorkspace({
     widthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
     depthMm: DEFAULT_INSERT_BUILD_PLATE_MM,
   };
-  const session = useMemo(
-    () => createInitialMeshSession(saved?.project.document, plate),
-    // This workspace remounts when a different design is opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  const cadBlobsRef = useRef<Map<string, Blob>>(new Map());
+  const {
+    session,
+    doc,
+    dispatch,
+    undo,
+    redo,
+    saveAndRename,
+  } = useDocumentWorkspace({
+    saved,
+    product: "meshCutout",
+    createSession: () => createInitialMeshSession(saved?.project.document, plate),
+    onSaveError,
+    getBlobs: () => cadBlobsRef.current,
+  });
   const measureKernel = useMemo(() => createStudioGeometryKernel(), []);
-  const [doc, setDoc] = useState(session.Document);
   const [mode, setMode] = useState<MeshCutoutMode>(
     session.Document.tools.some((tool) => isMeshTool(tool)) ? "layout" : "upload",
   );
@@ -226,13 +235,6 @@ export function MeshCutoutWorkspace({
     },
     colors: { baseColor: binColor, insertColor },
   });
-
-  const dispatch = useCallback(
-    (command: Command, options?: { coalesce?: boolean }) => {
-      setDoc(session.dispatch(command, options));
-    },
-    [session],
-  );
 
   const loadCadFile = useCallback(
     async (file: File) => {
@@ -429,81 +431,43 @@ export function MeshCutoutWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const saveDesign = useDesignSave({
-    initial: saved
-      ? { id: saved.project.id, title: saved.project.title }
-      : null,
-    buildProject: (id, title) => ({
-      id,
-      librarySchemaVersion: LIBRARY_SCHEMA_VERSION,
-      product: "meshCutout",
-      title,
-      updatedAt: new Date().toISOString(),
-      document: {
-        ...doc,
-        meta: { ...doc.meta, title, updatedAt: new Date().toISOString() },
-      },
-    }),
-    getBlobs: () => cadBlobs(doc, assetBytes),
-    onError: onSaveError,
-  });
+  cadBlobsRef.current = cadBlobs(doc, assetBytes);
 
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    onChromeChange({
-      canUndo: session.CanUndo,
-      canRedo: session.CanRedo,
-      canExport: pipeline.canExport,
-      exportFormats: ["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"],
-      showExport: hasModel,
-      showHistory: hasModel,
-      projectTitle: doc.meta.title,
-      onSaveDesign: async (title) => {
-        const stored = await saveDesign(title);
-        if (stored && stored.title !== session.Document.meta.title) {
-          setDoc(session.rename(stored.title));
-        }
-      },
-      onUndo: () => setDoc(session.undo()),
-      onRedo: () => setDoc(session.redo()),
-      onExport: (format) => {
-        if (
-          format !== "stl" &&
-          format !== "step" &&
-          format !== "bambu-3mf" &&
-          format !== "prusa-3mf" &&
-          format !== "solidcraft"
-        ) {
-          return;
-        }
-        void pipeline.download(format);
-      },
-      meshWorkflow: hasModel
+  const goModeRef = useRef(goMode);
+  goModeRef.current = goMode;
+
+  const meshWorkflow = useMemo(
+    () =>
+      hasModel
         ? {
             mode,
             canPreview: hasModel,
             canOrient: hasModel,
-            onGoUpload: () => goMode("upload"),
-            onGoOrient: () => goMode("orient"),
-            onGoLayout: () => goMode("layout"),
-            onGoPreview: () => goMode("preview"),
+            onGoUpload: () => goModeRef.current("upload"),
+            onGoOrient: () => goModeRef.current("orient"),
+            onGoLayout: () => goModeRef.current("layout"),
+            onGoPreview: () => goModeRef.current("preview"),
           }
         : undefined,
-    });
-  }, [
+    [hasModel, mode],
+  );
+
+  useWorkspaceChrome({
     active,
-    doc.meta.title,
-    goMode,
-    hasModel,
-    mode,
     onChromeChange,
-    pipeline.canExport,
-    pipeline.download,
-    session.CanUndo,
-    session.CanRedo,
-  ]);
+    session,
+    doc,
+    saveAndRename,
+    undo,
+    redo,
+    canExport: pipeline.canExport,
+    showExport: hasModel,
+    showHistory: hasModel,
+    onExport: (format) => {
+      void pipeline.download(format);
+    },
+    meshWorkflow,
+  });
 
   useEffect(() => {
     if (!selectedToolId && meshTools[0]) {
