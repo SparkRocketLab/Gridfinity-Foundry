@@ -391,6 +391,7 @@ export function useGeometryPipeline({
           filament,
           baseColor: paint?.baseColor,
           insertColor: paint?.insertColor,
+          assetBytes: assetBytesRef.current,
           ...(splitZip !== undefined ? { splitZip } : {}),
         });
         setExportUi((current) =>

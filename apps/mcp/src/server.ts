@@ -26,7 +26,7 @@ const serverInstructions = [
   "Gridfinity Foundry designs bins, baseplates, and pocketed inserts.",
   "Each design is a JSON file you pass as path. The desktop app library is a separate store.",
   "Lengths are millimeters. unitsX and unitsY count 42 mm grid cells. heightUnits count 7 mm.",
-  "Call describe_document to read sizes and kernel diagnostics. Call export_model to write STL, STEP, or 3MF.",
+  "Call describe_document to read sizes and kernel diagnostics. Call export_model to write STL, STEP, 3MF, or SolidCraft.",
   "The first geometry call loads OpenCascade and can take longer than later calls.",
 ].join(" ");
 
@@ -221,10 +221,10 @@ export function createServer(): McpServer {
     {
       title: "Export model",
       description:
-        "Write an STL, STEP, Bambu Studio 3MF, or Prusa 3MF next to the document, or to outputPath. format is stl, step, bambu-3mf, or prusa-3mf. filament is PLA or PETG and applies to 3MF files. Several separate parts become a zip for STL and STEP.",
+        "Write an STL, STEP, Bambu Studio 3MF, Prusa 3MF, or SolidCraft model next to the document, or to outputPath. format is stl, step, bambu-3mf, prusa-3mf, or solidcraft. filament is PLA or PETG and applies to 3MF files. Several separate parts become a zip for STL, STEP, and SolidCraft.",
       inputSchema: {
         path: pathField,
-        format: z.enum(["stl", "step", "bambu-3mf", "prusa-3mf"]),
+        format: z.enum(["stl", "step", "bambu-3mf", "prusa-3mf", "solidcraft"]),
         outputPath: z
           .string()
           .min(1)

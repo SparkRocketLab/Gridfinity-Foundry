@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -28,6 +28,40 @@ function fileIn(name: string): string {
 function triangleCount(bytes: Uint8Array): number {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return view.getUint32(80, true);
+}
+
+function cubeStl(): Uint8Array {
+  const triangles: Array<
+    [[number, number, number], [number, number, number], [number, number, number]]
+  > = [
+    [[0, 0, 0], [10, 0, 0], [10, 10, 0]],
+    [[0, 0, 0], [10, 10, 0], [0, 10, 0]],
+    [[0, 0, 10], [10, 10, 10], [10, 0, 10]],
+    [[0, 0, 10], [0, 10, 10], [10, 10, 10]],
+    [[0, 0, 0], [0, 0, 10], [10, 0, 10]],
+    [[0, 0, 0], [10, 0, 10], [10, 0, 0]],
+    [[0, 10, 0], [10, 10, 0], [10, 10, 10]],
+    [[0, 10, 0], [10, 10, 10], [0, 10, 10]],
+    [[0, 0, 0], [0, 10, 0], [0, 10, 10]],
+    [[0, 0, 0], [0, 10, 10], [0, 0, 10]],
+    [[10, 0, 0], [10, 0, 10], [10, 10, 10]],
+    [[10, 0, 0], [10, 10, 10], [10, 10, 0]],
+  ];
+  const bytes = new Uint8Array(84 + triangles.length * 50);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, triangles.length, true);
+  let offset = 84;
+  for (const [a, b, c] of triangles) {
+    offset += 12;
+    for (const point of [a, b, c]) {
+      view.setFloat32(offset, point[0], true);
+      view.setFloat32(offset + 4, point[1], true);
+      view.setFloat32(offset + 8, point[2], true);
+      offset += 12;
+    }
+    offset += 2;
+  }
+  return bytes;
 }
 
 describe("export", () => {
@@ -156,6 +190,78 @@ describe("export", () => {
     expect(exported.zipped).toBe(true);
     expect(exported.filename.endsWith(".zip")).toBe(true);
     expect(exported.path.endsWith(".zip")).toBe(true);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+  }, 180_000);
+
+  it("writes a SolidCraft bin", async () => {
+    const binPath = fileIn("solidcraft-bin.json");
+    await createDocument({ path: binPath, kind: "bin", title: "SolidCraft bin" });
+    await configureBin({
+      path: binPath,
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+    });
+    const exported = await exportDesign({
+      path: binPath,
+      format: "solidcraft",
+    });
+    const bytes = await readFile(exported.path);
+    expect(exported.path.endsWith(".sc")).toBe(true);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+  }, 180_000);
+
+  it("writes a 3D cutout SolidCraft model from a neighboring STL", async () => {
+    const stlPath = fileIn("cube.stl");
+    await writeFile(stlPath, cubeStl());
+    const documentPath = fileIn("mesh-cutout.json");
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 2,
+      unitsY: 1,
+      heightUnits: 6,
+      pocketOffsetMm: 2,
+    });
+    await writeDocumentFile(documentPath, {
+      ...createEmptyDocument({ title: "Mesh cutout" }),
+      assets: [{ id: "asset-1", kind: "stl", uri: "cube.stl" }],
+      features: [bin],
+      tools: [
+        {
+          id: "mesh-1",
+          name: "Housing",
+          outlines: [
+            {
+              id: "outline",
+              points: [
+                { x: -5, y: -5 },
+                { x: 5, y: -5 },
+                { x: 5, y: 5 },
+                { x: -5, y: 5 },
+              ],
+            },
+          ],
+          transform: {
+            ...identityTransform2D(),
+            translation: { x: 40, y: 20 },
+          },
+          depthProfile: { kind: "constant", depthMm: 24 },
+          outlineSpace: "world",
+          sourceAssetId: "asset-1",
+          meshBoundsMm: { sizeX: 10, sizeY: 10, sizeZ: 10 },
+          meshCutoutMode: "3d",
+          meshLayoutFace: "bottom",
+        },
+      ],
+    });
+    const exported = await exportDesign({
+      path: documentPath,
+      format: "solidcraft",
+    });
+    const bytes = await readFile(exported.path);
+    expect(exported.path.endsWith(".sc")).toBe(true);
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
   }, 180_000);

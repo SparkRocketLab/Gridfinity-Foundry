@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { binShellFeature } from "@gridfinity-studio/app-core";
 import type { StudioDocument } from "@gridfinity-studio/document";
@@ -13,16 +13,24 @@ import {
 import {
   BaseplateMeshKernel,
   applyExportGeometry,
+  documentHasStlMeshTools,
   evaluateDocument,
   exportDocumentSolids,
+  type CadAssetBytes,
   type EvaluationResult,
 } from "@gridfinity-studio/geometry";
 import { ToolFailure } from "./errors.js";
 import { readDocumentFile, resolveDocumentPath } from "./files.js";
+import { ensureManifold } from "./manifold.js";
 import { ensureOpenCascade } from "./opencascade.js";
 import type { DesignDiagnostic } from "./summary.js";
 
-export type ExportModelFormat = "stl" | "step" | "bambu-3mf" | "prusa-3mf";
+export type ExportModelFormat =
+  | "stl"
+  | "step"
+  | "bambu-3mf"
+  | "prusa-3mf"
+  | "solidcraft";
 
 export type ExportModelInput = {
   path: string;
@@ -41,9 +49,23 @@ export type ExportModelResult = {
   diagnostics: DesignDiagnostic[];
 };
 
+function asCadAssetBytes(
+  assetBytes: Record<string, Uint8Array>,
+): CadAssetBytes {
+  const converted: CadAssetBytes = {};
+  for (const [key, bytes] of Object.entries(assetBytes)) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    converted[key] = copy.buffer;
+  }
+  return converted;
+}
+
 async function evaluateForExport(
   document: StudioDocument,
+  assetBytes: Record<string, Uint8Array>,
 ): Promise<EvaluationResult> {
+  const cadBytes = asCadAssetBytes(assetBytes);
   const hasBaseplate = document.features.some(
     (feature) => feature.kind === "baseplate",
   );
@@ -51,11 +73,15 @@ async function evaluateForExport(
   if (hasBaseplate || hasBin) {
     await ensureOpenCascade();
   }
-  let evaluation = await evaluateDocument(document);
+  if (documentHasStlMeshTools(document)) {
+    await ensureManifold();
+  }
+  let evaluation = await evaluateDocument(document, { assetBytes: cadBytes });
   if (hasBaseplate) {
     const built = await exportDocumentSolids(document, {
       mesh: true,
       step: true,
+      assetBytes: cadBytes,
     });
     evaluation = applyExportGeometry(evaluation, built);
   }
@@ -125,7 +151,34 @@ function exportFilename(
   if (format === "prusa-3mf") {
     return `${slug}-prusa.3mf`;
   }
+  if (format === "solidcraft") {
+    return `${slug}.sc`;
+  }
   return `${slug}.stl`;
+}
+
+async function loadAssetBytes(
+  document: StudioDocument,
+  documentPath: string,
+): Promise<Record<string, Uint8Array>> {
+  const directory = path.dirname(documentPath);
+  const bytes: Record<string, Uint8Array> = {};
+  for (const asset of document.assets) {
+    if (asset.kind !== "stl" && asset.kind !== "step") {
+      continue;
+    }
+    const candidate = path.isAbsolute(asset.uri)
+      ? asset.uri
+      : path.join(directory, asset.uri);
+    try {
+      const file = await readFile(candidate);
+      bytes[asset.uri] = file;
+      bytes[asset.id] = file;
+    } catch {
+      // Missing bytes are reported by the SolidCraft writer for 3D cavities.
+    }
+  }
+  return bytes;
 }
 
 export async function exportDesign(
@@ -133,7 +186,8 @@ export async function exportDesign(
 ): Promise<ExportModelResult> {
   const loaded = await readDocumentFile(input.path);
   const documentPath = resolveDocumentPath(input.path);
-  const evaluation = await evaluateForExport(loaded.document);
+  const assetBytes = await loadAssetBytes(loaded.document, documentPath);
+  const evaluation = await evaluateForExport(loaded.document, assetBytes);
   const exportErrors = evaluation.diagnostics.filter(
     (item) => item.severity === "error",
   );
@@ -146,6 +200,7 @@ export async function exportDesign(
     gridSizeMm: loaded.document.gridfinity.gridSizeMm,
     document: loaded.document,
     filament: input.filament,
+    assetBytes,
   });
   const destination = exportDestination(
     documentPath,
