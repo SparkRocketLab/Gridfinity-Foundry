@@ -31,6 +31,7 @@ export {
 export type { InsertMeshParams, PocketRegion, TopTextLabelRegion } from "./insert/buildInsertMesh.js";
 export { lipSidesForSegment } from "./insert/lipSides.js";
 export type { LipSides } from "./insert/lipSides.js";
+export { ensureTopTextFont } from "./insert/topTextFont.js";
 export { isOpenCascadeReady } from "./opencascade/runtime.js";
 export { isManifoldReady } from "./opencascade/manifoldRuntime.js";
 export {

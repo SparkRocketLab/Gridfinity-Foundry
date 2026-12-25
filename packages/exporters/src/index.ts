@@ -1,7 +1,8 @@
 import { zipSync } from "fflate";
 import type { StudioDocument } from "@gridfinity-studio/document";
 import type { EvaluationResult, MeshPreview, SolidPreview } from "@gridfinity-studio/geometry";
-import { writeSolidCraft } from "./solidcraft.js";
+import { ensureTopTextFont } from "@gridfinity-studio/geometry";
+import { writeSolidCraftExport } from "./solidcraft.js";
 import { writeStep } from "./step.js";
 import { writeBambu3mf, writePrusa3mf, type FilamentType } from "./threemf.js";
 
@@ -40,6 +41,8 @@ export type ExportOptions = {
   insertColor?: string;
   /** Design parameters for a SolidCraft export. */
   document?: StudioDocument;
+  /** Imported STL/STEP bytes keyed by asset uri or id, for 3D cavities. */
+  assetBytes?: Record<string, ArrayBuffer | Uint8Array>;
 };
 
 function triangleNormal(
@@ -258,11 +261,20 @@ export async function exportModel(
     if (!options.document) {
       throw new Error("No design available to export");
     }
+    if (options.document.tools.some((tool) => tool.builtinShape === "topText")) {
+      await ensureTopTextFont();
+    }
+    const packed = writeSolidCraftExport(options.document, {
+      assetBytes: options.assetBytes,
+    });
+    const requested = options.filename ?? "model.sc";
     return {
       format,
-      mimeType: "application/octet-stream",
-      filename: options.filename ?? "model.sc",
-      bytes: writeSolidCraft(options.document),
+      mimeType: packed.zipped ? "application/zip" : "application/octet-stream",
+      filename: packed.zipped
+        ? requested.replace(/\.sc$/i, ".zip")
+        : requested,
+      bytes: packed.bytes,
     };
   }
 
@@ -432,7 +444,8 @@ export const SUPPORTED_EXPORT_FORMATS: ExportFormat[] = [
 
 export { writeStep } from "./step.js";
 export { writeBambu3mf, writePrusa3mf } from "./threemf.js";
-export { writeSolidCraft } from "./solidcraft.js";
+export { writeSolidCraft, writeSolidCraftExport } from "./solidcraft.js";
+export type { SolidCraftWriteOptions } from "./solidcraft.js";
 export type { FilamentType } from "./threemf.js";
 export {
   DEFAULT_BASE_COLOR,
