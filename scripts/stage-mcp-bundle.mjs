@@ -9,13 +9,20 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  MCP_BUNDLE_PACKAGES,
+  assertLinkedStudioPackages,
+  assertVendorMatchesWorkspace,
+  bundleLinksAndHashesMatch,
+  linkStudioPackages,
+  workspacePackageHashes,
+} from "./mcpBundle.mjs";
 
 const NODE_VERSION = "22.24.0";
 
@@ -29,15 +36,6 @@ function run(file, args, options = {}) {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = path.join(repoRoot, "apps/desktop/src-tauri/resources/mcp");
 const cacheDir = path.join(repoRoot, "apps/desktop/src-tauri/resources/.cache");
-
-const packages = [
-  ["apps/mcp", "mcp"],
-  ["packages/app-core", "app-core"],
-  ["packages/document", "document"],
-  ["packages/exporters", "exporters"],
-  ["packages/geometry", "geometry"],
-  ["packages/gridfinity", "gridfinity"],
-];
 
 function nodeTarget() {
   const { platform, arch } = process;
@@ -60,10 +58,9 @@ function nodeTarget() {
 
 function stampText() {
   const lines = [NODE_VERSION, process.platform, process.arch];
-  for (const [rel] of packages) {
-    const pkg = path.join(repoRoot, rel, "package.json");
-    const dist = path.join(repoRoot, rel, "dist", "index.js");
-    lines.push(`${rel}:${statSync(pkg).mtimeMs}:${existsSync(dist) ? statSync(dist).mtimeMs : "missing"}`);
+  const hashes = workspacePackageHashes(repoRoot);
+  for (const [index, { rel }] of MCP_BUNDLE_PACKAGES.entries()) {
+    lines.push(`${rel}:${hashes[index].hash}`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -196,79 +193,92 @@ set "GRIDFINITY_FOUNDRY_MCP_BIN=%~dp0gridfinity-foundry-mcp.cmd"
   writeFileSync(path.join(directory, "gridfinity-foundry-mcp.cmd"), windows);
 }
 
-const target = nodeTarget();
-run("npm", ["run", "build", "-w", "@gridfinity-studio/mcp"], {
-  cwd: repoRoot,
-  stdio: "inherit",
-});
+async function stageBundle() {
+  const target = nodeTarget();
+  run("npm", ["run", "build", "-w", "@gridfinity-studio/mcp"], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
 
-const stamp = stampText();
-const stampFile = path.join(outputDir, ".stamp");
-const launcherName =
-  process.platform === "win32" ? "gridfinity-foundry-mcp.cmd" : "gridfinity-foundry-mcp";
-if (
-  existsSync(stampFile) &&
-  readFileSync(stampFile, "utf8") === stamp &&
-  existsSync(path.join(outputDir, launcherName)) &&
-  existsSync(path.join(outputDir, target.name))
-) {
-  process.stdout.write(`MCP bundle is up to date at ${outputDir}\n`);
-  process.exit(0);
-}
-
-const stage = path.join(tmpdir(), `gridfinity-foundry-mcp-${process.pid}`);
-rmSync(stage, { recursive: true, force: true });
-mkdirSync(stage, { recursive: true });
-
-try {
-  const vendor = path.join(stage, "vendor");
-  mkdirSync(vendor, { recursive: true });
-  for (const [rel, name] of packages) {
-    copyPackage(rel, name, vendor);
+  const stamp = stampText();
+  const stampFile = path.join(outputDir, ".stamp");
+  const launcherName =
+    process.platform === "win32" ? "gridfinity-foundry-mcp.cmd" : "gridfinity-foundry-mcp";
+  if (
+    existsSync(stampFile) &&
+    readFileSync(stampFile, "utf8") === stamp &&
+    existsSync(path.join(outputDir, launcherName)) &&
+    existsSync(path.join(outputDir, target.name)) &&
+    bundleLinksAndHashesMatch(repoRoot, outputDir)
+  ) {
+    process.stdout.write(`MCP bundle is up to date at ${outputDir}\n`);
+    return;
   }
-  writeFileSync(
-    path.join(stage, "package.json"),
-    `${JSON.stringify(
+
+  const stage = path.join(tmpdir(), `gridfinity-foundry-mcp-${process.pid}`);
+  rmSync(stage, { recursive: true, force: true });
+  mkdirSync(stage, { recursive: true });
+
+  try {
+    const vendor = path.join(stage, "vendor");
+    mkdirSync(vendor, { recursive: true });
+    for (const { rel, name } of MCP_BUNDLE_PACKAGES) {
+      copyPackage(rel, name, vendor);
+    }
+    assertVendorMatchesWorkspace(repoRoot, vendor);
+    writeFileSync(
+      path.join(stage, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "gridfinity-foundry-mcp-bundle",
+          private: true,
+          dependencies: {
+            "@gridfinity-studio/mcp": "file:./vendor/mcp",
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    run(
+      "npm",
+      ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"],
       {
-        name: "gridfinity-foundry-mcp-bundle",
-        private: true,
-        dependencies: {
-          "@gridfinity-studio/mcp": "file:./vendor/mcp",
+        cwd: stage,
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          npm_config_update_notifier: "false",
+          npm_config_install_links: "false",
         },
       },
-      null,
-      2,
-    )}\n`,
-  );
-  run(
-    "npm",
-    ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"],
-    {
-      cwd: stage,
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        npm_config_update_notifier: "false",
-        npm_config_install_links: "false",
-      },
-    },
-  );
-  pruneMultiWasm(path.join(stage, "node_modules"));
-  localizeSymlinks(path.join(stage, "node_modules"), stage);
-  if (lstatSync(path.join(stage, "node_modules", "@gridfinity-studio", "mcp")).isSymbolicLink() === false) {
-    throw new Error("The bundled server was copied instead of linked to vendor/mcp.");
+    );
+    pruneMultiWasm(path.join(stage, "node_modules"));
+    localizeSymlinks(path.join(stage, "node_modules"), stage);
+    linkStudioPackages(stage);
+    assertLinkedStudioPackages(stage);
+    assertVendorMatchesWorkspace(repoRoot, vendor);
+    const nodeBinary = await downloadNode(target);
+    cpSync(nodeBinary, path.join(stage, target.name));
+    if (process.platform !== "win32") {
+      chmodSync(path.join(stage, target.name), 0o755);
+    }
+    writeLaunchers(stage, target.name);
+    writeFileSync(path.join(stage, ".stamp"), stamp);
+    rmSync(outputDir, { recursive: true, force: true });
+    mkdirSync(path.dirname(outputDir), { recursive: true });
+    cpSync(stage, outputDir, { recursive: true, verbatimSymlinks: true });
+    assertVendorMatchesWorkspace(repoRoot, path.join(outputDir, "vendor"));
+    assertLinkedStudioPackages(outputDir);
+    process.stdout.write(`Staged MCP bundle at ${outputDir}\n`);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
   }
-  const nodeBinary = await downloadNode(target);
-  cpSync(nodeBinary, path.join(stage, target.name));
-  if (process.platform !== "win32") {
-    chmodSync(path.join(stage, target.name), 0o755);
-  }
-  writeLaunchers(stage, target.name);
-  writeFileSync(path.join(stage, ".stamp"), stamp);
-  rmSync(outputDir, { recursive: true, force: true });
-  mkdirSync(path.dirname(outputDir), { recursive: true });
-  cpSync(stage, outputDir, { recursive: true, verbatimSymlinks: true });
-  process.stdout.write(`Staged MCP bundle at ${outputDir}\n`);
-} finally {
-  rmSync(stage, { recursive: true, force: true });
+}
+
+const invokedDirectly =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) {
+  await stageBundle();
 }

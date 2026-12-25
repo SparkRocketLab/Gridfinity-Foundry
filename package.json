@@ -14,6 +14,7 @@
     "desktop:build": "npm run build -w @gridfinity-studio/desktop",
     "mcp:build": "npm run build -w @gridfinity-studio/mcp",
     "mcp:stage": "node scripts/stage-mcp-bundle.mjs",
+    "mcp:stage:test": "node --test scripts/mcpBundle.test.mjs",
     "mcp": "npm run mcp:build && node apps/mcp/dist/index.js",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
