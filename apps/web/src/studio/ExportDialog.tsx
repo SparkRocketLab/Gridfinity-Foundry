@@ -90,15 +90,15 @@ export function exportDialogIntro(
   }
   if (format === "solidcraft") {
     if (kind === "bin") {
-      return "Writing a SolidCraft model. Grid, units, height, wall, and floor stay editable.";
+      return "Writing a SolidCraft model. Grid, units, height, wall, floor, dividers, labels, and scoops stay editable.";
     }
     if (kind === "insert") {
       return "Writing a SolidCraft model. Grid, units, height, and each traced pocket stay editable.";
     }
     if (kind === "meshCutout") {
-      return "Writing a SolidCraft model. Grid, units, height, and the footprint pocket stay editable.";
+      return "Writing a SolidCraft model. Grid, units, height, and the 3D cavity stay editable.";
     }
-    return "Writing a SolidCraft socket plate. Columns, rows, grid, and edge spacers stay editable.";
+    return "Writing a SolidCraft socket plate. Columns, rows, grid, edge spacers, magnets, screws, and peanuts stay editable.";
   }
   if (kind === "insert" || kind === "meshCutout") {
     return format === "step"

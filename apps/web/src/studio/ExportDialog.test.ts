@@ -66,6 +66,6 @@ describe("export dialog copy", () => {
     expect(exportDialogIntro("bin", "solidcraft")).toMatch(/editable/i);
     expect(exportDialogIntro("baseplate", "solidcraft")).toMatch(/socket plate/i);
     expect(exportDialogIntro("insert", "solidcraft")).toMatch(/traced pocket/i);
-    expect(exportDialogIntro("meshCutout", "solidcraft")).toMatch(/footprint pocket/i);
+    expect(exportDialogIntro("meshCutout", "solidcraft")).toMatch(/3D cavity/i);
   });
 });

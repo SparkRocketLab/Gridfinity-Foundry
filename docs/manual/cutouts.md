@@ -75,6 +75,6 @@ Preview shows the bin and the insert. Bin color and Insert color start from Pref
 - **STEP.** A solid for SolidWorks and other CAD tools.
 - **Bambu 3MF.** A Bambu Studio project with the insert on the bed, the filament from Preferences, the body in the bin color, and only the pocket floors painted in the insert color.
 - **Prusa 3MF.** A PrusaSlicer project with the same filament and floor paint.
-- **SolidCraft.** A parametric model. Grid, units, height, and each traced pocket stay editable. A pocket's depth and outline points are named dimensions.
+- **SolidCraft.** A parametric model. Grid, units, height, and each traced pocket stay editable. A pocket's depth, clearance, placement, and outline points are named dimensions. Split inserts write a zip of segment designs.
 
 The filament setting is written into the 3MF. It does not change the insert.

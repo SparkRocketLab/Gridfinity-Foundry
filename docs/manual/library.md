@@ -29,7 +29,7 @@ Preferences is in the same menu.
 - **STL** is a mesh of the solid for a slicer. Bins, baseplates, photo cutouts, 3D cutouts, and printed label plates can all write one.
 - **STEP** is the same solid for SolidWorks and other CAD tools. Label plates do not write STEP. They write STL.
 - **Bambu 3MF** and **Prusa 3MF** are for bins, baseplates, photo cutouts, and 3D cutouts. A bin, a photo cutout, or a 3D cutout is one object on the bed. A split plate becomes one plate, or one bed, per segment. The file carries the filament from Preferences. The body uses the color currently selected in the design and is left unpainted. On a photo cutout or a 3D cutout, only the pocket floors are painted, in the insert color currently selected in the design.
-- **SolidCraft** is a parametric model of a bin, a baseplate, a photo cutout, or a 3D cutout. Open it in SolidCraft and edit the named dimensions. A 3D cutout's pocket follows the model's footprint.
+- **SolidCraft** is a parametric model of a bin, a baseplate, a photo cutout, or a 3D cutout. Open it in SolidCraft and edit the named dimensions. A 3D cutout keeps the imported model and cuts a clearance cavity.
 - **PNG** is a tape label, at 9 mm or 12 mm tall.
 
 The theme and the length unit are not in the STL or STEP. Preview color changes stay in the open design. Bambu and Prusa 3MF files keep the colors used at export.

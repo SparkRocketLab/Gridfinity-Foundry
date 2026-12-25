@@ -6,7 +6,7 @@ order: 8
 
 # Agents
 
-An MCP client can design bins, baseplates, and pocketed inserts, then write STL, STEP, and 3MF. The server speaks standard input and output. It has no port. The desktop app can stay closed.
+An MCP client can design bins, baseplates, and pocketed inserts, then write STL, STEP, 3MF, and SolidCraft. The server speaks standard input and output. It has no port. The desktop app can stay closed.
 
 Designs live in a JSON file you choose. The library inside the app stays in that app.
 
@@ -177,12 +177,12 @@ Returns the summary plus `diagnostics`, `meshCount`, and `solidCount`.
 
 ### export_model
 
-Writes a print file. STL and STEP with several separate parts come back as a zip, and `zipped` is true. 3MF stays one file.
+Writes a print file or a SolidCraft model. STL, STEP, and SolidCraft with several separate parts come back as a zip, and `zipped` is true. 3MF stays one file.
 
 | Argument | Meaning |
 | --- | --- |
 | path | Document JSON. |
-| format | `stl`, `step`, `bambu-3mf`, or `prusa-3mf`. |
+| format | `stl`, `step`, `bambu-3mf`, `prusa-3mf`, or `solidcraft`. |
 | outputPath | Optional file to write. Omit it and the export lands beside the JSON. |
 | filament | `PLA` or `PETG`, written into 3MF project settings. |
 
@@ -190,6 +190,6 @@ Returns `path`, `documentPath`, `format`, `filename`, `bytes`, `zipped`, and `di
 
 ## What this server covers
 
-Bins, baseplates, and shaped pockets. STL, STEP, Bambu Studio 3MF, and Prusa 3MF.
+Bins, baseplates, and shaped pockets. STL, STEP, Bambu Studio 3MF, Prusa 3MF, and SolidCraft.
 
-Photo tracing, 3D model cutouts, the Three.js window, and the in-app library stay in the app. This server reads and writes the document JSON path you pass. The library zip remains a whole-library archive.
+Photo tracing, the Three.js window, and the in-app library stay in the app. A 3D cutout document can still export when the STL or STEP sits beside the JSON. This server reads and writes the document JSON path you pass. The library zip remains a whole-library archive.

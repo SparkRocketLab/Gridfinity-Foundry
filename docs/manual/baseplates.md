@@ -54,6 +54,6 @@ Baseplates export five ways.
 - **STEP.** A solid for another CAD tool.
 - **Bambu 3MF.** One plate per segment, with the filament from Preferences and the plate in the plate color.
 - **Prusa 3MF.** One bed per segment, with the same filament and plate color.
-- **SolidCraft.** A parametric socket plate. Columns, rows, grid pitch, and edge spacers stay editable. Magnet pockets, screw holes, ultralight walls, and peanuts stay in the STL and STEP.
+- **SolidCraft.** A parametric socket plate. Columns, rows, grid pitch, edge spacers, magnet pockets, screw holes, ultralight walls, and peanut slots stay editable. Peanut keys are extra bodies. Split plates write a zip of segment designs. Screw-only plates keep the countersink.
 
 The filament setting is written into the 3MF. It does not change the plate.

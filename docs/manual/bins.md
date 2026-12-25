@@ -46,6 +46,6 @@ Bin color starts from the base color in Preferences. The button stays quiet unti
 - **STEP.** A solid for another CAD tool.
 - **Bambu 3MF.** A Bambu Studio project with the bin on the bed, the filament from Preferences, and the bin in the bin color.
 - **Prusa 3MF.** A PrusaSlicer project with the same filament and bin color.
-- **SolidCraft.** A parametric model. Grid, units, height, wall, and floor stay editable. Magnet holes and the stacking lip match the bin. A filled bin keeps the cavity cut suppressed, ready to turn on in the timeline. Labels, scoops, and dividers stay in the STL and STEP.
+- **SolidCraft.** A parametric model. Grid, units, height, wall, floor, dividers, labels, scoops, and top text stay editable. Magnet holes and the stacking lip match the bin. A filled bin keeps the cavity cut suppressed, ready to turn on in the timeline. Split bins write a zip of segment designs.
 
 The filament setting is written into the 3MF. It does not change the bin. A message about the bin not fitting stays in the app. It is a geometry note, and it is not sent anywhere.

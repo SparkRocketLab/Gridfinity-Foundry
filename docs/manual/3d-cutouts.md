@@ -49,6 +49,6 @@ Bin color and Insert color start from Preferences. You can change them for this 
 - **STEP.** A solid for SolidWorks and other CAD tools.
 - **Bambu 3MF.** A Bambu Studio project with the cutout on the bed, the filament from Preferences, the body in the bin color, and only the pocket floor painted in the insert color.
 - **Prusa 3MF.** A PrusaSlicer project with the same filament and floor paint.
-- **SolidCraft.** A parametric model. Grid, units, height, and the footprint pocket stay editable. The pocket is the model's outline cut to the buried depth. The exact 3D surface stays in the STL, STEP, and 3MF.
+- **SolidCraft.** A parametric model. Grid, units, height, placement, and clearance stay editable. A 3D cutout imports the STL or STEP and cuts the cavity, including the Z-sweep that opens the burial. A 2D cutout stays a silhouette pocket. The imported mesh itself is not a parametric feature. SolidCraft cuts a solid.
 
 The filament setting is written into the 3MF. It does not change the cutout.

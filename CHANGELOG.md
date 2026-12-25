@@ -8,17 +8,17 @@ Photo cutouts and 3D cutouts now export the same 3MF and SolidCraft files as bin
 
 - A filled bin is a solid blank for cutting in another CAD tool.
 - Export a Bambu Studio 3MF or a Prusa 3MF. Preferences writes the filament into the project.
-- Export a SolidCraft model. Grid, units, height, wall, and floor stay editable. A filled bin keeps the cavity cut suppressed.
+- Export a SolidCraft model. Grid, units, height, wall, floor, dividers, labels, scoops, and top text stay editable. A filled bin keeps the cavity cut suppressed. Split bins write a zip of segment designs.
 
 ## Baseplates
 
-- Export a SolidCraft socket plate. Columns, rows, grid pitch, and edge spacers stay editable.
+- Export a SolidCraft socket plate. Columns, rows, grid pitch, edge spacers, magnet pockets, screw holes, ultralight walls, and peanut keys stay editable. Split plates write a zip of segment designs. Screw-only plates keep the countersink.
 - Printer presets include the Prusa CORE One beds.
 
 ## Photo cutouts and 3D cutouts
 
 - Export a Bambu Studio 3MF or a Prusa 3MF of the insert.
-- Export a SolidCraft model. Traced pockets stay editable. A 3D cutout pocket follows the model's footprint. The exact 3D surface stays in the STL, STEP, and 3MF.
+- Export a SolidCraft model. Traced pockets stay editable. A 3D cutout imports the STL or STEP and cuts a clearance cavity.
 - The manual walks through a peeler traced from a photo and a whistle loaded from a model.
 
 ## Preferences
@@ -29,7 +29,7 @@ Photo cutouts and 3D cutouts now export the same 3MF and SolidCraft files as bin
 
 - The installer includes `gridfinity-foundry-mcp`. Node is inside that command.
 - **Connect AI assistants…** writes that command into Cursor and Claude Desktop when those apps are already installed. An entry you have edited is left alone.
-- The server designs bins, baseplates, and pocket shapes, then writes STL, STEP, and 3MF. The library inside the app stays in the app.
+- The server designs bins, baseplates, and pocket shapes, then writes STL, STEP, 3MF, and SolidCraft. The library inside the app stays in the app.
 
 ## Installers
 
