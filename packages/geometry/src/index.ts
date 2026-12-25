@@ -55,6 +55,7 @@ export type {
 } from "./opencascade/importCad.js";
 export {
   buildMeshCutters,
+  cutBinWithBrepMeshes,
   cutSolidWithZSweep,
   documentHasMeshTools,
   placeMeshCutter,

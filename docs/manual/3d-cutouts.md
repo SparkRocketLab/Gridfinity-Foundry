@@ -46,7 +46,7 @@ Orbit the pocket to inspect the recess around the ring. If the fit looks too tig
 Bin color and Insert color start from Preferences. You can change them for this design.
 
 - **STL.** A mesh for a slicer.
-- **STEP.** A solid for SolidWorks and other CAD tools.
+- **STEP.** A solid for SolidWorks and other CAD tools. A 3D STEP source is cut as a B-rep solid when that boolean succeeds. If the B-rep cut or clearance offset cannot complete, Foundry writes a faceted STEP from the preview mesh. An STL source is sewn into a solid when OpenCascade can import it; otherwise the download stays faceted.
 - **Bambu 3MF.** A Bambu Studio project with the cutout on the bed, the filament from Preferences, the body in the bin color, and only the pocket floor painted in the insert color.
 - **Prusa 3MF.** A PrusaSlicer project with the same filament and floor paint.
 - **SolidCraft.** A parametric model. Grid, units, height, placement, and clearance stay editable. A 3D cutout imports the STL or STEP and cuts the cavity, including the Z-sweep that opens the burial. A 2D cutout stays a silhouette pocket. The imported mesh itself is not a parametric feature. SolidCraft cuts a solid.

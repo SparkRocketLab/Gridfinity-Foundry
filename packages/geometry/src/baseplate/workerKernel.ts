@@ -7,7 +7,6 @@ import type {
   GeometryKernel,
 } from "../types.js";
 import type { SolidifyStlResult } from "../insert/solidifyStlPreview.js";
-import { documentHasStlMeshTools } from "../insert/meshBooleanCavity.js";
 import { BaseplateMeshKernel, applyExportGeometry, withPeanutKeys } from "./kernel.js";
 
 type WorkerResponse =
@@ -287,7 +286,6 @@ export class WorkerGeometryKernel implements GeometryKernel {
       !evaluation.solids.some((solid) => solid.role === "baseplate-segment");
     const missingInsertSolids =
       Boolean(document?.features.some((feature) => feature.kind === "binShell")) &&
-      !(document ? documentHasStlMeshTools(document) : false) &&
       !evaluation.solids.some(
         (solid) => solid.role === "bin" || solid.role === "insert",
       );

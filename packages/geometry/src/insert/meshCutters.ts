@@ -10,7 +10,13 @@ import {
   normalizeMeshLayoutFace,
   type MeshLayoutFace,
 } from "@gridfinity-studio/gridfinity";
-import type { Shape3D } from "replicad";
+import {
+  cast,
+  downcast,
+  getOC,
+  isShape3D,
+  type Shape3D,
+} from "replicad";
 import {
   cadBoundsMm,
   formatCadError,
@@ -18,6 +24,7 @@ import {
   offsetSolidDetailed,
   type CadImportKind,
 } from "../opencascade/importCad.js";
+import { asSolid } from "../opencascade/solid.js";
 import { MESH_CUT_Z_SWEEP_STEP_MM } from "./meshBooleanCavity.js";
 
 export type CadAssetBytes = Record<string, ArrayBuffer>;
@@ -132,9 +139,9 @@ export type MeshCutterBuildResult = {
 };
 
 /**
- * Legacy B-rep cutter builder for 3D STEP tools.
- * Production 3D STL and STEP cavities use Manifold mesh booleans + Z-sweep
- * in {@link cutBinWithStlMeshes}. The studio kernel does not call this.
+ * B-rep cutter builder for 3D STEP tools.
+ * Preview cavities use Manifold mesh booleans + Z-sweep in
+ * {@link cutBinWithStlMeshes}. STEP download uses {@link cutBinWithBrepMeshes}.
  */
 export async function buildMeshCutters(
   document: StudioDocument,
@@ -216,4 +223,155 @@ export async function buildMeshCutters(
 
 export function documentHasMeshTools(document: StudioDocument): boolean {
   return document.tools.some((tool) => isMeshTool(tool));
+}
+
+function sweepSolidAlongZ(shape: Shape3D, lengthMm: number): Shape3D {
+  if (!Number.isFinite(lengthMm) || lengthMm <= 1e-6) {
+    return shape;
+  }
+  const oc = getOC();
+  const vector = new oc.gp_Vec(0, 0, lengthMm);
+  const prism = new oc.BRepPrimAPI_MakePrism(shape.wrapped, vector, true, true);
+  try {
+    if (typeof prism.IsDone === "function" && !prism.IsDone()) {
+      throw new Error("Z-sweep prism did not complete");
+    }
+    const raw = cast(downcast(prism.Shape()));
+    if (!isShape3D(raw)) {
+      throw new Error("Z-sweep prism did not produce a 3D shape");
+    }
+    return asSolid(raw);
+  } finally {
+    prism.delete();
+    vector.delete();
+  }
+}
+
+function cutSweptSolid(
+  body: Shape3D,
+  placed: Shape3D,
+  cavityTopZ: number,
+): Shape3D {
+  const startMinZ = cadBoundsMm(placed).min.z;
+  const sweepLength =
+    Math.max(0, cavityTopZ - startMinZ) + MESH_CUT_Z_SWEEP_STEP_MM;
+  try {
+    return asSolid(body.cut(sweepSolidAlongZ(placed, sweepLength)));
+  } catch {
+    const swept = cutSolidWithZSweep(
+      body,
+      placed,
+      cavityTopZ,
+      (current, cutter) => asSolid(current.cut(cutter)),
+    );
+    return swept.body;
+  }
+}
+
+export type BrepMeshCutResult = {
+  body: Shape3D | null;
+  diagnostics: Array<{ message: string; severity: "error" | "warning" }>;
+};
+
+/**
+ * Cut a bin solid with 3D STL/STEP tools as B-rep booleans.
+ * Preview still uses Manifold. Callers fall back to a faceted mesh STEP
+ * when this returns a null body.
+ */
+export async function cutBinWithBrepMeshes(
+  body: Shape3D,
+  document: StudioDocument,
+  cavityTopZ: number,
+  assetBytes: CadAssetBytes | undefined,
+): Promise<BrepMeshCutResult> {
+  const diagnostics: BrepMeshCutResult["diagnostics"] = [];
+  const arrangement = document.arrangements[0];
+  const binShell = document.features.find((f) => f.kind === "binShell");
+  const extraBurialMm = Math.max(
+    0,
+    binShell && binShell.kind === "binShell" ? (binShell.pocketOffsetMm ?? 0) : 0,
+  );
+  let current = body;
+  let cutCount = 0;
+
+  for (const tool of document.tools) {
+    if (
+      !isMeshTool(tool) ||
+      !tool.sourceAssetId ||
+      normalizeMeshCutoutMode(tool.meshCutoutMode) !== "3d"
+    ) {
+      continue;
+    }
+    const kind = assetKind(document, tool.sourceAssetId);
+    if (kind !== "stl" && kind !== "step") {
+      diagnostics.push({
+        message: `Mesh tool "${tool.name}" has no STL/STEP asset`,
+        severity: "error",
+      });
+      return { body: null, diagnostics };
+    }
+    const asset = document.assets.find((a) => a.id === tool.sourceAssetId);
+    const key = asset?.uri ?? tool.sourceAssetId;
+    const bytes = assetBytes?.[key] ?? assetBytes?.[tool.sourceAssetId];
+    if (!bytes) {
+      diagnostics.push({
+        message: `Missing CAD bytes for "${tool.name}"`,
+        severity: "error",
+      });
+      return { body: null, diagnostics };
+    }
+    const placement =
+      arrangement?.placements.find((p) => p.toolId === tool.id)?.transform ??
+      tool.transform;
+    const clearance = Math.max(
+      0,
+      tool.clearanceMm ?? arrangement?.clearanceMm ?? 0,
+    );
+    const face = normalizeMeshLayoutFace(tool.meshLayoutFace);
+
+    try {
+      let shape = await importCadSolid(bytes, kind);
+      if (clearance > 1e-6) {
+        const offset = offsetSolidDetailed(shape, clearance);
+        if (offset.method === "aabb-scale") {
+          diagnostics.push({
+            message: `${kind.toUpperCase()} "${tool.name}" needs a mesh clearance fallback, so STEP download stays faceted.`,
+            severity: "warning",
+          });
+          return { body: null, diagnostics };
+        }
+        shape = offset.shape;
+      }
+      const placed = placeMeshCutter(
+        shape,
+        placement,
+        cavityTopZ,
+        face,
+        MESH_EMBED_FRACTION,
+        extraBurialMm,
+      );
+      current = cutSweptSolid(current, placed, cavityTopZ);
+      cutCount += 1;
+    } catch (error) {
+      diagnostics.push({
+        message: `B-rep cavity for "${tool.name}" failed (${formatCadError(error)}). STEP download uses the faceted mesh.`,
+        severity: "warning",
+      });
+      return { body: null, diagnostics };
+    }
+  }
+
+  if (cutCount === 0) {
+    diagnostics.push({
+      message: "No B-rep mesh cavities were cut.",
+      severity: "warning",
+    });
+    return { body: null, diagnostics };
+  }
+
+  diagnostics.push({
+    message: "Wrote a B-rep STEP solid for the 3D cavity.",
+    severity: "warning",
+  });
+  return { body: current, diagnostics };
 }

@@ -15,7 +15,11 @@ import {
 } from "@gridfinity-studio/gridfinity";
 import { buildInsertMesh, meshPocketsFromDocument, pocketsFromDocument, topLabelsFromDocument } from "../insert/buildInsertMesh.js";
 import type { InsertMeshParams } from "../insert/buildInsertMesh.js";
-import { documentHasMeshTools } from "../insert/meshCutters.js";
+import {
+  cutBinWithBrepMeshes,
+  documentHasMeshTools,
+} from "../insert/meshCutters.js";
+import { stepBytesFromShape } from "../insert/tessellate.js";
 import {
   cutBinWithStlMeshes,
   documentHasStlMeshTools,
@@ -672,14 +676,20 @@ export async function exportDocumentSolids(
     }
   }
 
-  if ((wantStep || wantMesh) && !documentHasStlMeshTools(document)) {
-    await appendOpenCascadeInserts(
-      document,
-      result,
-      options?.assetBytes,
-      options?.onProgress,
-      { skipStep: !wantStep, skipMesh: true },
-    );
+  if (wantStep || wantMesh) {
+    const meshTools = documentHasStlMeshTools(document);
+    if (!meshTools || wantStep) {
+      await appendOpenCascadeInserts(
+        document,
+        result,
+        options?.assetBytes,
+        options?.onProgress,
+        {
+          skipStep: !wantStep,
+          skipMesh: meshTools ? false : true,
+        },
+      );
+    }
   }
   return result;
 }
@@ -731,7 +741,7 @@ async function appendOpenCascadeInserts(
 
     // 3D STL/STEP tools are cut by Manifold (+ Z-sweep) after the bin solid.
     // 2D mesh tools contribute silhouette pockets here (same as photo cutouts).
-    // Legacy B-rep buildMeshCutters is unused on this production path.
+    // STEP download tries a B-rep cavity cut and falls back to the mesh.
     const useManifoldMeshCut = documentHasStlMeshTools(document);
 
     for (const segment of plan.segments) {
@@ -809,8 +819,22 @@ async function appendOpenCascadeInserts(
           result.diagnostics.push(...cut.diagnostics);
           if (cut.mesh.positions.length > 0) {
             mesh = cut.mesh;
-            // Faceted STEP comes from the mesh at export time.
+            // Preview stays a Manifold mesh. STEP download tries a B-rep cut.
             pushSolid = false;
+            if (options?.skipStep !== true) {
+              report("Cutting a B-rep cavity for STEP…", 0.88);
+              const brep = await cutBinWithBrepMeshes(
+                built.body,
+                document,
+                stack.cavityTopZ,
+                assetBytes,
+              );
+              result.diagnostics.push(...brep.diagnostics);
+              if (brep.body) {
+                step = await stepBytesFromShape(brep.body);
+                pushSolid = step.byteLength > 0;
+              }
+            }
           } else if (cut.diagnostics.some((d) => d.severity === "error")) {
             continue;
           } else {

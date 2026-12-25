@@ -331,7 +331,7 @@ export function useGeometryPipeline({
             });
             setEvaluation(result);
           }
-          if (format === "step" && kind === "insert") {
+          if (format === "step" && (kind === "insert" || kind === "meshCutout")) {
             result = await kernel.withExportParts(result, {
               step: true,
               document: docRef.current,

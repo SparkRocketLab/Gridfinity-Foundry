@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyDocument } from "@gridfinity-studio/document";
-import { buildBaseplateFeature } from "@gridfinity-studio/gridfinity";
+import {
+  createEmptyDocument,
+  identityTransform2D,
+} from "@gridfinity-studio/document";
+import {
+  buildBaseplateFeature,
+  buildBinShellFeature,
+} from "@gridfinity-studio/gridfinity";
 import {
   EvaluationCancelledError,
   WorkerGeometryKernel,
@@ -250,6 +256,96 @@ describe("WorkerGeometryKernel", () => {
       },
     } as MessageEvent);
     await pending;
+    kernel.dispose();
+  });
+
+  it("requests insert STEP solids for a 3D mesh cutout export", async () => {
+    const workers: FakeWorker[] = [];
+    const kernel = new WorkerGeometryKernel(() => {
+      const worker = createFakeWorker();
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const bin = buildBinShellFeature({
+      id: "mesh-bin",
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 8,
+    });
+    const doc = {
+      ...createEmptyDocument({ title: "3D cutout" }),
+      features: [bin],
+      assets: [{ id: "cad-tool", kind: "step" as const, uri: "cad://tool.step" }],
+      tools: [
+        {
+          id: "tool-1",
+          name: "Cutter",
+          outlines: [
+            {
+              id: "foot",
+              points: [
+                { x: -4, y: -4 },
+                { x: 4, y: -4 },
+                { x: 4, y: 4 },
+                { x: -4, y: 4 },
+              ],
+            },
+          ],
+          transform: identityTransform2D(),
+          depthProfile: { kind: "constant" as const, depthMm: 12 },
+          sourceAssetId: "cad-tool",
+          clearanceMm: 0.5,
+          outlineSpace: "world" as const,
+          meshBoundsMm: { sizeX: 8, sizeY: 8, sizeZ: 8 },
+          meshCutoutMode: "3d" as const,
+        },
+      ],
+    };
+    const preview = {
+      solids: [],
+      curves: [],
+      diagnostics: [],
+      meshPreview: [
+        {
+          positions: new Float32Array([0, 0, 0]),
+          id: bin.id,
+          role: "insert" as const,
+        },
+      ],
+    };
+
+    const pending = kernel.withExportParts(preview, {
+      document: doc,
+      step: true,
+    });
+    expect(postedMessage(workers[0]!)).toMatchObject({
+      type: "exportSolids",
+      mesh: false,
+      step: true,
+    });
+
+    const first = postedMessage(workers[0]!);
+    workers[0]!.onmessage?.({
+      data: {
+        id: first.id,
+        ok: true,
+        result: {
+          solids: [
+            {
+              id: bin.id,
+              label: "insert-2x2x8",
+              role: "insert",
+              step: new Uint8Array([1, 2, 3]),
+            },
+          ],
+          curves: [],
+          diagnostics: [],
+          meshPreview: [],
+        },
+      },
+    } as MessageEvent);
+    const result = await pending;
+    expect(result.solids).toHaveLength(1);
     kernel.dispose();
   });
 
