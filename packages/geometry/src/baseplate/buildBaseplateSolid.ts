@@ -108,12 +108,17 @@ function cutAll(body: Shape3D, tools: Shape3D[]): Shape3D {
   try {
     return asSolid(body.cut(asTool(tools)));
   } catch {
-    let next = body;
-    for (const tool of tools) {
-      next = asSolid(next.cut(tool));
-    }
-    return next;
+    return cutEach(body, tools);
   }
+}
+
+/** Subtract tools one at a time. Compound cuts can succeed and still skip a loft. */
+function cutEach(body: Shape3D, tools: Shape3D[]): Shape3D {
+  let next = body;
+  for (const tool of tools) {
+    next = asSolid(next.cut(tool));
+  }
+  return next;
 }
 
 function fuseAll(body: Shape3D, tools: Shape3D[]): Shape3D {
@@ -355,7 +360,7 @@ export async function buildBaseplateSolid(
       try {
         const holes = padHoles(magnets, screws, profile, padHeight);
         if (holes.length > 0) {
-          protoPad = cutAll(protoPad, holes);
+          protoPad = cutEach(protoPad, holes);
         }
       } catch (error) {
         diagnostics.push({
