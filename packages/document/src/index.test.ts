@@ -178,7 +178,7 @@ describe("migrateDocument", () => {
       ],
     });
     expect(migrated.schemaVersion).toBe(DOCUMENT_SCHEMA_VERSION);
-    expect(DOCUMENT_SCHEMA_VERSION).toBe(12);
+    expect(DOCUMENT_SCHEMA_VERSION).toBe(13);
     expect(migrated.features[0]).toMatchObject({
       labelStyle: "tape12",
       labelLengthMm: 0,

@@ -239,6 +239,19 @@ export const migrations: Migration[] = [
         };
       }),
   },
+  {
+    from: 12,
+    to: 13,
+    migrate: (doc) =>
+      mapBinShells(doc, (feature) => {
+        if (!Array.isArray(feature.occupiedCells)) {
+          const { occupiedCells: _ignored, ...rest } = feature;
+          void _ignored;
+          return rest;
+        }
+        return feature;
+      }),
+  },
 ];
 
 export function migrateDocument(input: unknown): StudioDocument {

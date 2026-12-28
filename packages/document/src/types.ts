@@ -1,5 +1,5 @@
 /** Document schema version. Bump when making incompatible changes; add a migrator. */
-export const DOCUMENT_SCHEMA_VERSION = 12 as const;
+export const DOCUMENT_SCHEMA_VERSION = 13 as const;
 
 /** Which principal face of a mesh sits down into the bin cavity. */
 export const MESH_LAYOUT_FACES = [
@@ -221,6 +221,11 @@ export type Feature =
       kind: "binShell";
       unitsX: number;
       unitsY: number;
+      /**
+       * Occupied grid cells inside the unitsX × unitsY bounds.
+       * Missing or empty means every cell is occupied.
+       */
+      occupiedCells?: Array<{ col: number; row: number }>;
       heightUnits: number;
       wallThicknessMm: number;
       /** Divider wall thickness between compartments (mm). */
