@@ -121,6 +121,7 @@ Changes the bin. Omitted fields stay as they are. A file with no bin gains a 2 b
 | --- | --- |
 | path | Document JSON. |
 | unitsX, unitsY | Grid cells. |
+| occupiedCells | Occupied `{ col, row }` cells inside that grid. Omit for a full rectangle. Cells must stay 4-connected. Pass `null` to restore a full rectangle. |
 | heightUnits | Height in 7 mm units. |
 | gridSizeMm | Grid pitch in millimeters. 42 is the standard. Unit counts stay put. |
 | wallThicknessMm, interiorWallThicknessMm | Outer wall and divider thickness. |

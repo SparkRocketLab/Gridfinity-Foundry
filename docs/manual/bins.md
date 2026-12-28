@@ -12,6 +12,8 @@ Choose **Bin** on the home screen, then **Create a bin**. The dock on the left i
 
 Width and depth are grid units, from 1 to 50. Height is height units, from 1 to 20. One grid unit is 42 mm, and the bin footprint leaves 0.5 mm of clearance, so a 1×1 bin is 41.5 mm on a side. One height unit is 7 mm, so six units is 42 mm tall. The line under the fields shows the outer size in the current unit.
 
+**Edit cells** turns on a grid over the preview. Each occupied cell shows a minus button. Click it to drop that cell and leave an L, U, or other connected footprint. Empty cells inside the bounding grid show a plus button so a removed cell can come back. A removal that would split the bin into separate pieces stays disabled. Width and depth still describe the bounding rectangle. When the shape is not a full rectangle, the size line also shows the occupied cell count. Inner corners use the same radius as the outer corners, and the notch walls keep the 0.5 mm Gridfinity clearance so a neighboring bin can sit beside them. Dividers, labels, the scoop, magnets, the stacking lip, and split-to-build-plate follow the remaining cells.
+
 ## Shell
 
 Style is **Normal**, **Lightweight**, or **Filled**. Wall thickness starts at 1.2 mm and can be set from 0.8 mm to 20 mm.
