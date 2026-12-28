@@ -3,6 +3,8 @@ import {
   DocumentSession,
   binShellFeature,
   configureStandaloneBinCommand,
+  removeBinCellCommand,
+  restoreBinCellCommand,
   type ConfigureStandaloneBinOptions,
 } from "@gridfinity-studio/app-core";
 import {
@@ -27,8 +29,12 @@ import {
   defaultBinScoopSide,
   footprintMm,
   heightMm,
+  isFullRectangleOccupancy,
+  normalizeOccupancy,
   oppositeBinFrontSide,
 } from "@gridfinity-studio/gridfinity";
+import { LucideIcon } from "../../studio/LucideIcon";
+import { BinCellEditor } from "./BinCellEditor";
 import { binExportFilename } from "@gridfinity-studio/exporters";
 import { BaseplateViewport } from "../../geometry/BaseplateViewport";
 import {
@@ -107,6 +113,7 @@ export function BinWorkspace({
   const [previewColors] = useState(readPreviewColors);
   const [binColor, setBinColor] = useState(previewColors.baseColor);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [cellEdit, setCellEdit] = useState(false);
   const {
     session,
     doc,
@@ -277,8 +284,29 @@ export function BinWorkspace({
                       [outer.widthMm, outer.depthMm, printHeight],
                       lengthUnit,
                     )}
+                    {bin &&
+                    !isFullRectangleOccupancy(
+                      bin.unitsX,
+                      bin.unitsY,
+                      bin.occupiedCells,
+                    )
+                      ? ` · ${normalizeOccupancy(bin.unitsX, bin.unitsY, bin.occupiedCells).length} cells`
+                      : ""}
                   </p>
                 ) : null}
+                <button
+                  type="button"
+                  className={
+                    cellEdit
+                      ? "bin-cell-edit-toggle active"
+                      : "bin-cell-edit-toggle"
+                  }
+                  aria-pressed={cellEdit}
+                  onClick={() => setCellEdit((value) => !value)}
+                >
+                  <LucideIcon name="grid-3x3" className="btn-icon" />
+                  Edit cells
+                </button>
               </section>
 
               <section>
@@ -706,6 +734,20 @@ export function BinWorkspace({
               pipeline.busy && !pipeline.evaluation?.meshPreview.length
             }
           />
+          {cellEdit && bin ? (
+            <BinCellEditor
+              unitsX={bin.unitsX}
+              unitsY={bin.unitsY}
+              occupiedCells={bin.occupiedCells}
+              profile={doc.gridfinity}
+              onRemove={(col, row) => {
+                dispatch(removeBinCellCommand(col, row));
+              }}
+              onRestore={(col, row) => {
+                dispatch(restoreBinCellCommand(col, row));
+              }}
+            />
+          ) : null}
         </main>
       </div>
       <GeometryExportDialog
