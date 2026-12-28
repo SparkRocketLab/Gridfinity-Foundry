@@ -44,6 +44,27 @@ export type {
   PrintedLabelPlateSize,
   PrintedLabelPlateSizeOptions,
 } from "./math.js";
+export type { CellRectMm, GridCell } from "./occupancy.js";
+export {
+  binOccupancyOutline,
+  canRemoveOccupancyCell,
+  canRestoreOccupancyCell,
+  cellKey,
+  fullOccupancy,
+  isCellOccupied,
+  isFullRectangleOccupancy,
+  isOccupancyConnected,
+  normalizeOccupancy,
+  occupancyAfterResize,
+  occupancyForSegment,
+  occupancySet,
+  occupiedBoundsMm,
+  occupiedCellRects,
+  offsetClosedRing,
+  removeOccupancyCell,
+  restoreOccupancyCell,
+  roundClosedRing,
+} from "./occupancy.js";
 
 export {
   DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM,
@@ -60,6 +81,7 @@ export type {
   BinShellOptions,
   CavitySubtractOptions,
 } from "./features.js";
+
 
 export {
   PREVIEW_GAP_MM,

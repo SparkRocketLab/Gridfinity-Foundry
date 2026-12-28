@@ -23,6 +23,10 @@ import {
   GRIDFINITY,
   oppositeBinFrontSide,
 } from "./math.js";
+import {
+  isFullRectangleOccupancy,
+  normalizeOccupancy,
+} from "./occupancy.js";
 
 const createId = (): string => {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -43,6 +47,7 @@ export const DEFAULT_BIN_INTERIOR_WALL_THICKNESS_MM = 0.8;
 export type BinShellOptions = {
   unitsX: number;
   unitsY: number;
+  occupiedCells?: Array<{ col: number; row: number }>;
   heightUnits: number;
   wallThicknessMm?: number;
   interiorWallThicknessMm?: number;
@@ -129,6 +134,15 @@ export function buildBinShellFeature(options: BinShellOptions): Feature {
     kind: "binShell",
     unitsX,
     unitsY,
+    ...(isFullRectangleOccupancy(unitsX, unitsY, options.occupiedCells)
+      ? {}
+      : {
+          occupiedCells: normalizeOccupancy(
+            unitsX,
+            unitsY,
+            options.occupiedCells,
+          ),
+        }),
     heightUnits,
     wallThicknessMm,
     interiorWallThicknessMm: clampInteriorWallThicknessMm(
