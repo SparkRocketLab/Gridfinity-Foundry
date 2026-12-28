@@ -1,5 +1,6 @@
 import {
   applyTransform2D,
+  type BinFrontSide,
   type StudioDocument,
 } from "@gridfinity-studio/document";
 import {
@@ -7,13 +8,20 @@ import {
   TOP_TEXT_EXTRUDE_MM,
   TOP_TEXT_FUSE_OVERLAP_MM,
   TOP_TEXT_SIZE_DEFAULT_MM,
+  binOccupancyOutline,
   cellCenterMm,
   clampTopTextSizeMm,
   hasTopTextContent,
+  isCellOccupied,
+  isFullRectangleOccupancy,
   isTopText,
+  magnetCentersInCell,
+  normalizeOccupancy,
+  offsetClosedRing,
   sanitizeTopTextContent,
   topTextGlyphContours,
 } from "@gridfinity-studio/gridfinity";
+import { intersectRings } from "@gridfinity-studio/geometry";
 import binTemplate from "../templates/bin.json" with { type: "json" };
 import {
   cloneDocument,
@@ -23,6 +31,7 @@ import {
 } from "./document.js";
 import { appendPocketCuts, cutoutPockets } from "./pockets.js";
 import {
+  closedRingSketch,
   originPlane,
   polygonSketch,
   roundedRectSketch,
@@ -31,7 +40,7 @@ import {
   scoopProfileSketch,
   xyPlane,
 } from "./sketches.js";
-import type { SolidCraftDocument } from "./types.js";
+import type { SolidCraftDocument, Vec2 } from "./types.js";
 import {
   placementFor,
   type BinConfig,
@@ -122,6 +131,107 @@ function lipBaseExpr(config: BinConfig): string {
     : "Height - LipH";
 }
 
+function binProfile(config: BinConfig) {
+  return {
+    gridSizeMm: config.gridSizeMm,
+    heightUnitMm: config.heightUnitMm,
+    magnetDiameterMm: config.magnetDiameterMm,
+    magnetDepthMm: config.magnetDepthMm,
+  };
+}
+
+function binIsIrregular(config: BinConfig): boolean {
+  return !isFullRectangleOccupancy(
+    config.unitsX,
+    config.unitsY,
+    config.occupiedCells,
+  );
+}
+
+function binOuterRing(config: BinConfig): Vec2[] {
+  return binOccupancyOutline(
+    config.unitsX,
+    config.unitsY,
+    config.occupiedCells,
+    binProfile(config),
+  );
+}
+
+function binCavityRing(config: BinConfig): Vec2[] {
+  return offsetClosedRing(binOuterRing(config), config.wallThicknessMm);
+}
+
+type WallSpan = { along0: number; along1: number; wallPos: number };
+
+function cavitySideSpans(ring: Vec2[], side: BinFrontSide): WallSpan[] {
+  const spans: WallSpan[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (side === "south" && Math.abs(dy) < 0.4 && dx > 1) {
+      spans.push({
+        along0: Math.min(a.x, b.x),
+        along1: Math.max(a.x, b.x),
+        wallPos: (a.y + b.y) / 2,
+      });
+    } else if (side === "north" && Math.abs(dy) < 0.4 && dx < -1) {
+      spans.push({
+        along0: Math.min(a.x, b.x),
+        along1: Math.max(a.x, b.x),
+        wallPos: (a.y + b.y) / 2,
+      });
+    } else if (side === "west" && Math.abs(dx) < 0.4 && dy < -1) {
+      spans.push({
+        along0: Math.min(a.y, b.y),
+        along1: Math.max(a.y, b.y),
+        wallPos: (a.x + b.x) / 2,
+      });
+    } else if (side === "east" && Math.abs(dx) < 0.4 && dy > 1) {
+      spans.push({
+        along0: Math.min(a.y, b.y),
+        along1: Math.max(a.y, b.y),
+        wallPos: (a.x + b.x) / 2,
+      });
+    }
+  }
+  spans.sort((a, b) => a.wallPos - b.wallPos || a.along0 - b.along0);
+  const merged: WallSpan[] = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (
+      last &&
+      Math.abs(last.wallPos - span.wallPos) < 0.6 &&
+      span.along0 <= last.along1 + 0.6
+    ) {
+      last.along0 = Math.min(last.along0, span.along0);
+      last.along1 = Math.max(last.along1, span.along1);
+      continue;
+    }
+    merged.push({ ...span });
+  }
+  return merged.filter((span) => span.along1 - span.along0 >= 4);
+}
+
+function compartmentClipRings(
+  config: BinConfig,
+  cell: { x0: number; y0: number; x1: number; y1: number },
+): Vec2[][] {
+  const rect = [
+    { x: cell.x0, y: cell.y0 },
+    { x: cell.x1, y: cell.y0 },
+    { x: cell.x1, y: cell.y1 },
+    { x: cell.x0, y: cell.y1 },
+  ];
+  if (!binIsIrregular(config)) {
+    return [rect];
+  }
+  return intersectRings(rect, binCavityRing(config)).filter(
+    (ring) => ring.length >= 3,
+  );
+}
+
 function addStackingLip(
   builder: SolidCraftBuilder,
   config: BinConfig,
@@ -139,35 +249,32 @@ function addStackingLip(
     config.widthMm / 2,
     config.depthMm / 2,
   );
+  const irregular = binIsIrregular(config);
+  const outerRing = irregular ? binOuterRing(config) : null;
+  const outerSketch = (ring: Vec2[] | null) =>
+    ring
+      ? closedRingSketch(ring)
+      : roundedRectSketch({
+          x0: 0,
+          y0: 0,
+          x1: config.widthMm,
+          y1: config.depthMm,
+          radius,
+          x1Expr: "Width",
+          y1Expr: "Depth",
+          radiusParam: "CornerR",
+        });
   const outerA = builder.addFeature({
     name: "LipOuterA",
     type: "sketch",
     plane: xyPlane(`${lipBaseExpr(config)} - 0.1 mm`),
-    sketch: roundedRectSketch({
-      x0: 0,
-      y0: 0,
-      x1: config.widthMm,
-      y1: config.depthMm,
-      radius,
-      x1Expr: "Width",
-      y1Expr: "Depth",
-      radiusParam: "CornerR",
-    }),
+    sketch: outerSketch(outerRing),
   });
   const outerB = builder.addFeature({
     name: "LipOuterB",
     type: "sketch",
     plane: xyPlane(`Height + ${config.lipRaiseMm} mm`),
-    sketch: roundedRectSketch({
-      x0: 0,
-      y0: 0,
-      x1: config.widthMm,
-      y1: config.depthMm,
-      radius,
-      x1Expr: "Width",
-      y1Expr: "Depth",
-      radiusParam: "CornerR",
-    }),
+    sketch: outerSketch(outerRing),
   });
   builder.addFeature({
     name: "LipOuter",
@@ -190,18 +297,20 @@ function addStackingLip(
       name,
       type: "sketch",
       plane: xyPlane(plane),
-      sketch: roundedRectSketch({
-        x0: insetMm,
-        y0: insetMm,
-        x1: config.widthMm - insetMm,
-        y1: config.depthMm - insetMm,
-        radius: radiusMm,
-        x0Expr: insetExpr,
-        y0Expr: insetExpr,
-        x1Expr: `Width - (${insetExpr})`,
-        y1Expr: `Depth - (${insetExpr})`,
-        radiusParam: radiusExpr,
-      }),
+      sketch: outerRing
+        ? closedRingSketch(offsetClosedRing(outerRing, insetMm))
+        : roundedRectSketch({
+            x0: insetMm,
+            y0: insetMm,
+            x1: config.widthMm - insetMm,
+            y1: config.depthMm - insetMm,
+            radius: radiusMm,
+            x0Expr: insetExpr,
+            y0Expr: insetExpr,
+            x1Expr: `Width - (${insetExpr})`,
+            y1Expr: `Depth - (${insetExpr})`,
+            radiusParam: radiusExpr,
+          }),
     });
   const filledInsetExpr =
     "LipSmall + LipBig - LipSmall * 0.1 mm / (LipSmall + 0.1 mm)";
@@ -317,8 +426,16 @@ function addLiteScoops(builder: SolidCraftBuilder, config: BinConfig): void {
   builder.addParam("LiteTopR", lengthExpr(topR), "mm");
   builder.addParam("LiteBottomR", lengthExpr(bottomR), "mm");
   let index = 0;
+  const occupied = normalizeOccupancy(
+    config.unitsX,
+    config.unitsY,
+    config.occupiedCells,
+  );
   for (let col = 0; col < config.unitsX; col += 1) {
     for (let row = 0; row < config.unitsY; row += 1) {
+      if (!isCellOccupied(occupied, col, row)) {
+        continue;
+      }
       const c = cellCenterMm(col, row, {
         gridSizeMm: config.gridSizeMm,
         heightUnitMm: config.heightUnitMm,
@@ -386,18 +503,20 @@ function addRimRaiseCollar(builder: SolidCraftBuilder, config: BinConfig): void 
     name: "RimRaiseSketch",
     type: "sketch",
     plane: xyPlane("Height - Lip * LipH + LipRaise - 0.1 mm"),
-    sketch: roundedRectSketch({
-      x0: inset,
-      y0: inset,
-      x1: config.widthMm - inset,
-      y1: config.depthMm - inset,
-      radius,
-      x0Expr: "CollarInset",
-      y0Expr: "CollarInset",
-      x1Expr: "Width - CollarInset",
-      y1Expr: "Depth - CollarInset",
-      radiusParam: "CollarR",
-    }),
+    sketch: binIsIrregular(config)
+      ? closedRingSketch(offsetClosedRing(binOuterRing(config), inset))
+      : roundedRectSketch({
+          x0: inset,
+          y0: inset,
+          x1: config.widthMm - inset,
+          y1: config.depthMm - inset,
+          radius,
+          x0Expr: "CollarInset",
+          y0Expr: "CollarInset",
+          x1Expr: "Width - CollarInset",
+          y1Expr: "Depth - CollarInset",
+          radiusParam: "CollarR",
+        }),
   });
   builder.addFeature({
     name: "RimRaise",
@@ -420,32 +539,41 @@ function addDividerPockets(builder: SolidCraftBuilder, config: BinConfig): void 
   builder.setSuppressed("Cavity", true);
   const radius = Math.max(0.4, GRIDFINITY.socketCornerRadiusMm - config.wallThicknessMm);
   builder.addParam("DividerR", lengthExpr(radius), "mm");
-  compartmentRects(config).forEach((cell, index) => {
-    const n = index + 1;
-    const sketchId = builder.addFeature({
-      name: `DividerPocket${n}Sketch`,
-      type: "sketch",
-      plane: xyPlane("Height - Lip * LipH + 1 mm"),
-      sketch: sampledRoundedRectSketch({
-        cx: (cell.x0 + cell.x1) / 2,
-        cy: (cell.y0 + cell.y1) / 2,
-        width: cell.x1 - cell.x0,
-        depth: cell.y1 - cell.y0,
-        radius,
-      }),
-    });
-    builder.addFeature({
-      name: `DividerPocket${n}`,
-      type: "extrude",
-      sketch: sketchId,
-      profiles: { type: "all" },
-      extent: {
-        distance: "Height - Lip * LipH + 1 mm - FloorZ",
-        convention: "total_distance",
-        direction: "negative",
-      },
-      operation: "cut",
-    });
+  let pocketIndex = 0;
+  compartmentRects(config).forEach((cell) => {
+    const rings = binIsIrregular(config)
+      ? compartmentClipRings(config, cell)
+      : [null];
+    for (const ring of rings) {
+      pocketIndex += 1;
+      const n = pocketIndex;
+      const sketchId = builder.addFeature({
+        name: `DividerPocket${n}Sketch`,
+        type: "sketch",
+        plane: xyPlane("Height - Lip * LipH + 1 mm"),
+        sketch: ring
+          ? polygonSketch(ring)
+          : sampledRoundedRectSketch({
+              cx: (cell.x0 + cell.x1) / 2,
+              cy: (cell.y0 + cell.y1) / 2,
+              width: cell.x1 - cell.x0,
+              depth: cell.y1 - cell.y0,
+              radius,
+            }),
+      });
+      builder.addFeature({
+        name: `DividerPocket${n}`,
+        type: "extrude",
+        sketch: sketchId,
+        profiles: { type: "all" },
+        extent: {
+          distance: "Height - Lip * LipH + 1 mm - FloorZ",
+          convention: "total_distance",
+          direction: "negative",
+        },
+        operation: "cut",
+      });
+    }
   });
 }
 
@@ -460,11 +588,32 @@ function addLabelLedges(builder: SolidCraftBuilder, config: BinConfig): void {
   const thickness = GRIDFINITY.labelLedgeThicknessMm;
   builder.addParam("LabelDepth", lengthExpr(depth), "mm");
   builder.addParam("LabelThick", lengthExpr(thickness), "mm");
-  compartmentRects(config).forEach((cell, index) => {
+  const labelTargets = binIsIrregular(config)
+    ? cavitySideSpans(binCavityRing(config), config.frontSide).map((span) => ({
+        along0: span.along0,
+        along1: span.along1,
+        wallPos: span.wallPos,
+      }))
+    : compartmentRects(config).map((cell) => {
+        const side = config.frontSide;
+        return {
+          along0: side === "east" || side === "west" ? cell.y0 : cell.x0,
+          along1: side === "east" || side === "west" ? cell.y1 : cell.x1,
+          wallPos:
+            side === "south"
+              ? cell.y0
+              : side === "north"
+                ? cell.y1
+                : side === "west"
+                  ? cell.x0
+                  : cell.x1,
+        };
+      });
+  labelTargets.forEach((cell, index) => {
     const n = index + 1;
     const side = config.frontSide;
-    const along0 = side === "east" || side === "west" ? cell.y0 : cell.x0;
-    const along1 = side === "east" || side === "west" ? cell.y1 : cell.x1;
+    const along0 = cell.along0;
+    const along1 = cell.along1;
     const custom =
       config.labelLengthMm > 0
         ? Math.min(config.labelLengthMm, along1 - along0)
@@ -481,8 +630,8 @@ function addLabelLedges(builder: SolidCraftBuilder, config: BinConfig): void {
     let wall: number;
     let tip: number;
     if (side === "south" || side === "north") {
-      wall = side === "south" ? cell.y0 : cell.y1;
-      tip = side === "south" ? cell.y0 + depth : cell.y1 - depth;
+      wall = cell.wallPos;
+      tip = side === "south" ? cell.wallPos + depth : cell.wallPos - depth;
       sketch = polygonSketch([
         { x: wall, y: zTop },
         { x: tip, y: zTop },
@@ -492,8 +641,8 @@ function addLabelLedges(builder: SolidCraftBuilder, config: BinConfig): void {
       plane = originPlane("YZ");
       distance = lengthExpr(a0);
     } else {
-      wall = side === "west" ? cell.x0 : cell.x1;
-      tip = side === "west" ? cell.x0 + depth : cell.x1 - depth;
+      wall = cell.wallPos;
+      tip = side === "west" ? cell.wallPos + depth : cell.wallPos - depth;
       sketch = polygonSketch([
         { x: wall, y: -zTop },
         { x: tip, y: -zTop },
@@ -655,14 +804,41 @@ function addFingerScoops(builder: SolidCraftBuilder, config: BinConfig): void {
   const floorZ =
     config.binStyle === "lightweight" ? config.scoopFloorMm : config.floorMinMm;
   builder.addParam("ScoopR", lengthExpr(config.fingerScoopRadiusMm), "mm");
-  compartmentRects(config).forEach((cell, index) => {
+  const scoopTargets = binIsIrregular(config)
+    ? cavitySideSpans(binCavityRing(config), config.fingerScoopSide).map(
+        (span) => ({
+          along0: span.along0,
+          along1: span.along1,
+          wallPos: span.wallPos,
+          intoSpan: Math.min(config.widthMm, config.depthMm),
+        }),
+      )
+    : compartmentRects(config).map((cell) => {
+        const side = config.fingerScoopSide;
+        return {
+          along0: side === "east" || side === "west" ? cell.y0 : cell.x0,
+          along1: side === "east" || side === "west" ? cell.y1 : cell.x1,
+          wallPos:
+            side === "south"
+              ? cell.y0
+              : side === "north"
+                ? cell.y1
+                : side === "west"
+                  ? cell.x0
+                  : cell.x1,
+          intoSpan:
+            side === "east" || side === "west"
+              ? cell.x1 - cell.x0
+              : cell.y1 - cell.y0,
+        };
+      });
+  scoopTargets.forEach((cell, index) => {
     const n = index + 1;
     const side = config.fingerScoopSide;
-    const along0 = side === "east" || side === "west" ? cell.y0 : cell.x0;
-    const along1 = side === "east" || side === "west" ? cell.y1 : cell.x1;
+    const along0 = cell.along0;
+    const along1 = cell.along1;
     const alongSpan = along1 - along0;
-    const intoSpan =
-      side === "east" || side === "west" ? cell.x1 - cell.x0 : cell.y1 - cell.y0;
+    const intoSpan = cell.intoSpan;
     if (alongSpan < 4) {
       return;
     }
@@ -675,14 +851,7 @@ function addFingerScoops(builder: SolidCraftBuilder, config: BinConfig): void {
       return;
     }
     const radius = Math.max(GRIDFINITY.fingerScoopRadiusMinMm, maxR);
-    const wall =
-      side === "south"
-        ? cell.y0
-        : side === "north"
-          ? cell.y1
-          : side === "west"
-            ? cell.x0
-            : cell.x1;
+    const wall = cell.wallPos;
     const into = side === "south" || side === "west" ? 1 : -1;
     const sketch = scoopProfileSketch({
       wall,
@@ -778,22 +947,87 @@ export function buildBinDesign(
     document.tools.some((tool) => tool.meshCutoutMode === "3d" || tool.meshBoundsMm);
   const trayClosed =
     filled || config.compartmentsX > 1 || config.compartmentsY > 1;
+  const irregular = binIsIrregular(config);
   builder.setSuppressed("Cavity", trayClosed);
-  builder.setSuppressed("MagnetHole", !config.magnets);
-  builder.setSuppressed("MagnetHoles", !config.magnets);
+  builder.setSuppressed("MagnetHole", !config.magnets || irregular);
+  builder.setSuppressed("MagnetHoles", !config.magnets || irregular);
+  if (irregular && config.magnets) {
+    let holeIndex = 0;
+    const occupied = normalizeOccupancy(
+      config.unitsX,
+      config.unitsY,
+      config.occupiedCells,
+    );
+    for (const cell of occupied) {
+      const center = cellCenterMm(cell.col, cell.row, binProfile(config));
+      const cx = center.x - GRIDFINITY.binClearanceMm / 2;
+      const cy = center.y - GRIDFINITY.binClearanceMm / 2;
+      for (const offset of magnetCentersInCell(binProfile(config))) {
+        holeIndex += 1;
+        builder.addFeature({
+          name: `MagnetHole${holeIndex}`,
+          type: "hole",
+          position: [cx + offset.x, cy + offset.y, 0],
+          at: [
+            lengthExpr(cx + offset.x),
+            lengthExpr(cy + offset.y),
+            "0 mm",
+          ],
+          direction: [0, 0, 1],
+          diameter: "MagnetD",
+          depth: "MagnetCut",
+          hole: { type: "simple" },
+        });
+      }
+    }
+  }
   const bodySketch = builder.feature("BodySketch").plane as { distance?: string };
   bodySketch.distance = "BaseH";
   const body = builder.feature("Body");
   const bodyExtent = body.extent as { distance?: string };
   bodyExtent.distance = "BodyH + LipRaise";
+  if (irregular) {
+    builder.feature("BodySketch").sketch = closedRingSketch(binOuterRing(config));
+  }
   const cavityRing = cavityRingExprs(config);
   const cavitySketch = builder.feature("CavitySketch");
   cavitySketch.plane = xyPlane("Height - Lip * LipH + 1 mm");
-  cavitySketch.sketch = polygonSketch(cavityRing.points, cavityRing.exprs);
+  cavitySketch.sketch = irregular
+    ? closedRingSketch(binCavityRing(config))
+    : polygonSketch(cavityRing.points, cavityRing.exprs);
   const cavity = builder.feature("Cavity");
   const cavityExtent = cavity.extent as { distance?: string };
   cavityExtent.distance = "BodyH - Floor + 1 mm";
-  if (config.screws) {
+  if (config.screws && irregular) {
+    let screwIndex = 0;
+    const occupied = normalizeOccupancy(
+      config.unitsX,
+      config.unitsY,
+      config.occupiedCells,
+    );
+    for (const cell of occupied) {
+      const center = cellCenterMm(cell.col, cell.row, binProfile(config));
+      const cx = center.x - GRIDFINITY.binClearanceMm / 2;
+      const cy = center.y - GRIDFINITY.binClearanceMm / 2;
+      for (const offset of magnetCentersInCell(binProfile(config))) {
+        screwIndex += 1;
+        builder.addFeature({
+          name: `ScrewHole${screwIndex}`,
+          type: "hole",
+          position: [cx + offset.x, cy + offset.y, -0.2],
+          at: [
+            lengthExpr(cx + offset.x),
+            lengthExpr(cy + offset.y),
+            "-0.2 mm",
+          ],
+          direction: [0, 0, 1],
+          diameter: `${GRIDFINITY.screwDiameterMm} mm`,
+          depth: "BaseH + 0.6 mm",
+          hole: { type: "simple" },
+        });
+      }
+    }
+  } else if (config.screws) {
     const screwId = builder.addFeature({
       name: "ScrewHole",
       type: "hole",

@@ -171,6 +171,45 @@ describe("writeSolidCraft", () => {
     expect(expr(doc, "Floor")).toContain("PocketOffset");
   });
 
+  it("exports an L-shaped bin from the occupancy outline", () => {
+    const document = {
+      ...createEmptyDocument({ title: "Ell" }),
+      features: [
+        buildBinShellFeature({
+          unitsX: 2,
+          unitsY: 2,
+          heightUnits: 6,
+          occupiedCells: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 0, row: 1 },
+          ],
+          magnets: true,
+          binStyle: "lightweight",
+          labelSlot: true,
+          fingerScoop: true,
+          compartmentsX: 2,
+          compartmentsY: 1,
+        }),
+      ],
+    };
+    const { doc } = unpacked(writeSolidCraft(document));
+    const body = feature(doc, "BodySketch").sketch as {
+      points?: Array<{ id?: string }>;
+    };
+    expect((body.points?.length ?? 0) > 8).toBe(true);
+    expect(suppressed(doc, "MagnetHoles")).toBe(true);
+    expect(feature(doc, "MagnetHole1").type).toBe("hole");
+    expect(doc.features.some((item) => item.name === "MagnetHole12")).toBe(true);
+    expect(doc.features.some((item) => item.name === "MagnetHole13")).toBe(false);
+    expect(feature(doc, "LiteScoop1").type).toBe("loft");
+    expect(doc.features.some((item) => item.name === "LiteScoop4")).toBe(false);
+    expect(feature(doc, "LipOuter").type).toBe("loft");
+    expect(feature(doc, "DividerPocket1").type).toBe("extrude");
+    expect(feature(doc, "LabelLedge1").type).toBe("extrude");
+    expect(feature(doc, "FingerScoop1")).toBeTruthy();
+  });
+
   it("adds lightweight scoops, dividers, labels, and finger scoops", () => {
     const document = {
       ...createEmptyDocument({ title: "Lite" }),

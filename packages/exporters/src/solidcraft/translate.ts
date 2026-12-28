@@ -15,7 +15,9 @@ import {
   heightMm,
   TOP_TEXT_EXTRUDE_MM,
   hasTopTextContent,
+  isFullRectangleOccupancy,
   isTopText,
+  normalizeOccupancy,
   oppositeBinFrontSide,
   sanitizeTopTextContent,
 } from "@gridfinity-studio/gridfinity";
@@ -37,6 +39,7 @@ export type BinConfig = {
   magnetDepthMm: number;
   unitsX: number;
   unitsY: number;
+  occupiedCells?: Array<{ col: number; row: number }>;
   heightUnits: number;
   wallThicknessMm: number;
   interiorWallThicknessMm: number;
@@ -164,6 +167,17 @@ export function translateBin(
     magnetDepthMm: document.gridfinity.magnetDepthMm,
     unitsX: feature.unitsX,
     unitsY: feature.unitsY,
+    occupiedCells: isFullRectangleOccupancy(
+      feature.unitsX,
+      feature.unitsY,
+      feature.occupiedCells,
+    )
+      ? undefined
+      : normalizeOccupancy(
+          feature.unitsX,
+          feature.unitsY,
+          feature.occupiedCells,
+        ),
     heightUnits: feature.heightUnits,
     wallThicknessMm,
     interiorWallThicknessMm,

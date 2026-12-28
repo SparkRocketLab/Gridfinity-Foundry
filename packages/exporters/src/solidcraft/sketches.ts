@@ -200,6 +200,65 @@ export function rectangleSketch(options: {
   };
 }
 
+/** Closed polygon that keeps every vertex so lip lofts can share a ring. */
+export function closedRingSketch(pointsIn: Vec2[]): BuiltSketch {
+  const ring = pointsIn.filter(
+    (point) => Number.isFinite(point.x) && Number.isFinite(point.y),
+  );
+  if (ring.length < 3) {
+    throw new Error("Closed ring needs at least 3 points");
+  }
+  const points: SketchPoint[] = [{ id: "origin", pos: [0, 0], fixed: true }];
+  const curves: SketchCurve[] = [];
+  const constraints: SketchConstraint[] = [];
+  ring.forEach((point, index) => {
+    points.push({
+      id: `v${index + 1}`,
+      pos: [point.x, point.y],
+      fixed: true,
+      exprs: { x: `${point.x}`, y: `${point.y}` },
+    });
+  });
+  ring.forEach((_, index) => {
+    const a = index + 1;
+    const b = ((index + 1) % ring.length) + 1;
+    curves.push({
+      id: `vl${index + 1}`,
+      type: "line",
+      a,
+      b,
+      construction: false,
+    });
+    const dx = Math.abs(ring[index]!.x - ring[(index + 1) % ring.length]!.x);
+    const dy = Math.abs(ring[index]!.y - ring[(index + 1) % ring.length]!.y);
+    if (dy < 1e-6) {
+      constraints.push({
+        id: `k${constraints.length + 1}`,
+        type: "horizontal",
+        l: curves.length - 1,
+      });
+    } else if (dx < 1e-6) {
+      constraints.push({
+        id: `k${constraints.length + 1}`,
+        type: "vertical",
+        l: curves.length - 1,
+      });
+    }
+  });
+  return {
+    points,
+    curves,
+    constraints,
+    counters: {
+      a: 0,
+      corner: 0,
+      k: constraints.length,
+      l: curves.length,
+      p: points.length - 1,
+    },
+  };
+}
+
 export function polygonSketch(
   pointsIn: Vec2[],
   exprs?: Array<{ x: string; y: string }>,

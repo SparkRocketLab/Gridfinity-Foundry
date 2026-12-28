@@ -1,5 +1,6 @@
 import type { StudioDocument } from "@gridfinity-studio/document";
 import {
+  occupancyForSegment,
   spacersForSegment,
   splitBaseplatePlan,
 } from "@gridfinity-studio/gridfinity";
@@ -51,11 +52,22 @@ function writeBinBytes(
     );
     return { bytes: packDesign(built.doc, built.blobs), zipped: false };
   }
-  const segments = plan.segments.map((segment) => {
+  const segments = plan.segments.flatMap((segment) => {
+    const clipped = occupancyForSegment(
+      feature.occupiedCells,
+      segment.originCol,
+      segment.originRow,
+      segment.unitsX,
+      segment.unitsY,
+    );
+    if (clipped.empty) {
+      return [];
+    }
     const localFeature = {
       ...feature,
       unitsX: segment.unitsX,
       unitsY: segment.unitsY,
+      occupiedCells: clipped.occupiedCells,
       splitToBuildPlate: false,
     };
     const originX = segment.originCol * document.gridfinity.gridSizeMm;
@@ -65,11 +77,21 @@ function writeBinBytes(
         ...document,
         features: document.features.map((item) =>
           item.kind === "binShell"
-            ? { ...feature, unitsX: segment.unitsX, unitsY: segment.unitsY }
+            ? {
+                ...feature,
+                unitsX: segment.unitsX,
+                unitsY: segment.unitsY,
+                occupiedCells: clipped.occupiedCells,
+              }
             : item,
         ),
       },
-      { ...feature, unitsX: segment.unitsX, unitsY: segment.unitsY },
+      {
+        ...feature,
+        unitsX: segment.unitsX,
+        unitsY: segment.unitsY,
+        occupiedCells: clipped.occupiedCells,
+      },
     );
     const localDoc = {
       ...document,
@@ -112,11 +134,16 @@ function writeBinBytes(
         },
       },
     );
-    return {
-      name: `bin-${segment.unitsX}x${segment.unitsY}-${segment.tileCol}-${segment.tileRow}.sc`,
-      bytes: packDesign(built.doc, built.blobs),
-    };
+    return [
+      {
+        name: `bin-${segment.unitsX}x${segment.unitsY}-${segment.tileCol}-${segment.tileRow}.sc`,
+        bytes: packDesign(built.doc, built.blobs),
+      },
+    ];
   });
+  if (segments.length === 1) {
+    return { bytes: segments[0]!.bytes, zipped: false };
+  }
   return { bytes: packSegmentZip(segments), zipped: true };
 }
 
