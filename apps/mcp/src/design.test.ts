@@ -73,6 +73,41 @@ describe("document tools", () => {
     expect(stored.features[0]?.magnets).toBe(true);
   });
 
+  it("stores occupied cells for a non-rectangular bin", async () => {
+    const documentPath = fileIn("ell-bin.json");
+    await createDocument({ path: documentPath, kind: "bin" });
+    const configured = await configureBin({
+      path: documentPath,
+      unitsX: 2,
+      unitsY: 2,
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 1, row: 0 },
+        { col: 0, row: 1 },
+      ],
+    });
+    expect(configured.features[0]).toMatchObject({
+      unitsX: 2,
+      unitsY: 2,
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+        { col: 1, row: 0 },
+      ],
+    });
+    const described = await describeDocument({
+      path: documentPath,
+      evaluate: false,
+    });
+    expect(described.features[0]).toMatchObject({
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+        { col: 1, row: 0 },
+      ],
+    });
+  });
+
   it("creates a 3 by 2 baseplate and sets magnets", async () => {
     const documentPath = fileIn("drawer.json");
     const created = await createDocument({

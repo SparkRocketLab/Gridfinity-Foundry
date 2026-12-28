@@ -106,6 +106,7 @@ const BIN_KEYS = [
   "fingerScoopLengthMm",
   "fingerScoopOffsetMm",
   "fingerScoopRadiusMm",
+  "occupiedCells",
 ] as const satisfies readonly (keyof ConfigureStandaloneBinOptions)[];
 
 const PLATE_KEYS = [

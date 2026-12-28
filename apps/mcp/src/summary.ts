@@ -1,5 +1,11 @@
 import type { Feature, StudioDocument, Tool } from "@gridfinity-studio/document";
-import { baseplateSizeMm, footprintMm, heightMm } from "@gridfinity-studio/gridfinity";
+import {
+  baseplateSizeMm,
+  footprintMm,
+  heightMm,
+  isFullRectangleOccupancy,
+  normalizeOccupancy,
+} from "@gridfinity-studio/gridfinity";
 
 export type DesignDiagnostic = {
   message: string;
@@ -21,6 +27,7 @@ export type FeatureSummary =
       id: string;
       unitsX: number;
       unitsY: number;
+      occupiedCells?: Array<{ col: number; row: number }>;
       heightUnits: number;
       widthMm: number;
       depthMm: number;
@@ -114,6 +121,17 @@ function summarizeFeature(
       id: feature.id,
       unitsX: feature.unitsX,
       unitsY: feature.unitsY,
+      occupiedCells: isFullRectangleOccupancy(
+        feature.unitsX,
+        feature.unitsY,
+        feature.occupiedCells,
+      )
+        ? undefined
+        : normalizeOccupancy(
+            feature.unitsX,
+            feature.unitsY,
+            feature.occupiedCells,
+          ),
       heightUnits: feature.heightUnits,
       widthMm: footprint.widthMm,
       depthMm: footprint.depthMm,

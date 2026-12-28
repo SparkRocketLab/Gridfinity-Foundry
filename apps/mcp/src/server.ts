@@ -130,6 +130,18 @@ export function createServer(): McpServer {
         fingerScoopLengthMm: z.number().finite().optional(),
         fingerScoopOffsetMm: z.number().finite().optional(),
         fingerScoopRadiusMm: z.number().finite().optional(),
+        occupiedCells: z
+          .array(
+            z.object({
+              col: z.number().int().nonnegative(),
+              row: z.number().int().nonnegative(),
+            }),
+          )
+          .nullable()
+          .optional()
+          .describe(
+            "Occupied grid cells. Omit or pass null for a full rectangle. Cells must stay 4-connected.",
+          ),
       },
     },
     async (args) => runTool(() => configureBin(args)),
