@@ -70,6 +70,12 @@ import {
   type FingerScoopSpec,
   type LabelLedgeSpec,
 } from "./openBinCavity.js";
+import {
+  binHasCell,
+  binInsetRing,
+  binIsFullRectangle,
+  binOuterRing,
+} from "./binOutline.js";
 
 export type PocketRegion = {
   points: Vec2[];
@@ -95,6 +101,7 @@ export type TopTextLabelRegion = {
 export type InsertMeshParams = {
   unitsX: number;
   unitsY: number;
+  occupiedCells?: Array<{ col: number; row: number }>;
   heightUnits: number;
   profile: GridfinityProfile;
   magnets: boolean;
@@ -743,19 +750,22 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
   const lipSides = params.lipSides ?? ALL_LIP_SIDES;
   const lipOnAllSides = hasAllLipSides(lipSides);
   const corners = cornerRadiiForLipSides(lipSides, radius);
-  const rim = (
-    lipOnAllSides
-      ? roundedRectRing(widthMm / 2, depthMm / 2, widthMm, depthMm, radius, 0, 4)
-      : rectRingWithCornerRadii(
-          widthMm / 2,
-          depthMm / 2,
-          widthMm,
-          depthMm,
-          corners,
-          0,
-          4,
-        )
-  ).map((p) => ({ x: p.x, y: p.y }));
+  const irregular = !binIsFullRectangle(params);
+  const rim = irregular
+    ? binOuterRing(params, widthMm, depthMm, radius, lipSides)
+    : (
+        lipOnAllSides
+          ? roundedRectRing(widthMm / 2, depthMm / 2, widthMm, depthMm, radius, 0, 4)
+          : rectRingWithCornerRadii(
+              widthMm / 2,
+              depthMm / 2,
+              widthMm,
+              depthMm,
+              corners,
+              0,
+              4,
+            )
+      ).map((p) => ({ x: p.x, y: p.y }));
 
   const mb = new MeshBuilder();
 
@@ -765,6 +775,9 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     const cupTop = pitch - GRIDFINITY.binClearanceMm;
     for (let col = 0; col < unitsX; col += 1) {
       for (let row = 0; row < unitsY; row += 1) {
+        if (!binHasCell(params, col, row)) {
+          continue;
+        }
         const c = cellCenterMm(col, row, profile);
         const cx = c.x - GRIDFINITY.binClearanceMm / 2;
         const cy = c.y - GRIDFINITY.binClearanceMm / 2;
@@ -898,7 +911,7 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
 
   if (buildLip) {
     // Outer walls climb through any text raise and the full lip height.
-    if (lipOnAllSides) {
+    if (lipOnAllSides || irregular) {
       addVerticalWalls(mb, rim, cavityTopZ, lipPeakZ, false);
     } else {
       addVerticalWallsOnSides(
@@ -916,35 +929,43 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     // raise is a connected ring rather than a floating outer fence.
     if (lipBaseZ > cavityTopZ + 1e-6) {
       const collarInset = Math.max(0.6, stack.wallThicknessMm);
-      const innerRim = lipOnAllSides
-        ? roundedRectAtInset(widthMm, depthMm, radius, collarInset, 0).map(
-            (p) => ({ x: p.x, y: p.y }),
-          )
-        : lipProfileRing(
-            widthMm,
-            depthMm,
-            lipSides,
-            radius,
-            collarInset,
-            0,
-          ).map((p) => ({ x: p.x, y: p.y }));
+      const innerRim = irregular
+        ? binInsetRing(rim, collarInset)
+        : lipOnAllSides
+          ? roundedRectAtInset(widthMm, depthMm, radius, collarInset, 0).map(
+              (p) => ({ x: p.x, y: p.y }),
+            )
+          : lipProfileRing(
+              widthMm,
+              depthMm,
+              lipSides,
+              radius,
+              collarInset,
+              0,
+            ).map((p) => ({ x: p.x, y: p.y }));
       addVerticalWalls(mb, innerRim, cavityTopZ, lipBaseZ, true);
       addPolygonFace(mb, rim, lipBaseZ, [innerRim], false);
     }
     const lipRings = stackingLipRingsAt(lipBaseZ).map((level) =>
-      lipOnAllSides
-        ? roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm)
-        : lipProfileRing(
-            widthMm,
-            depthMm,
-            lipSides,
-            radius,
-            level.insetMm,
-            level.zMm,
-          ),
+      irregular
+        ? binInsetRing(rim, level.insetMm).map((p) => ({
+            x: p.x,
+            y: p.y,
+            z: level.zMm,
+          }))
+        : lipOnAllSides
+          ? roundedRectAtInset(widthMm, depthMm, radius, level.insetMm, level.zMm)
+          : lipProfileRing(
+              widthMm,
+              depthMm,
+              lipSides,
+              radius,
+              level.insetMm,
+              level.zMm,
+            ),
     );
     for (let i = 0; i < lipRings.length - 1; i += 1) {
-      if (lipOnAllSides) {
+      if (lipOnAllSides || irregular) {
         mb.addLoftClosed(lipRings[i]!, lipRings[i + 1]!, true);
       } else {
         mb.addLoftClosedOnSides(
@@ -959,7 +980,7 @@ export function buildInsertMesh(params: InsertMeshParams): BuiltMesh {
     }
     // Full lip: top face follows the lip opening. Partial lip: extend to the
     // outer rim on cut faces so those edges stay flat.
-    const topOuter = lipOnAllSides
+    const topOuter = lipOnAllSides || irregular
       ? lipRings[0]!.map((p) => ({ x: p.x, y: p.y }))
       : rim;
     if (notchPockets.length === 0) {

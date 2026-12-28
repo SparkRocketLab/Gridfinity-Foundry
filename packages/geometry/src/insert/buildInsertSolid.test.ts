@@ -84,6 +84,31 @@ describe("buildInsertSolid magnet and screw holes", () => {
     expect(built.step.byteLength).toBe(0);
   }, 60_000);
 
+  it("builds an L-shaped tray without diagnostics errors", async () => {
+    const built = await buildInsertSolid(
+      binParams({
+        unitsX: 2,
+        unitsY: 2,
+        occupiedCells: [
+          { col: 0, row: 0 },
+          { col: 1, row: 0 },
+          { col: 0, row: 1 },
+        ],
+        magnets: true,
+        labelSlot: true,
+        fingerScoop: true,
+        compartmentsX: 2,
+        compartmentsY: 1,
+        binStyle: "lightweight",
+      }),
+      { skipStep: true },
+    );
+    expect(built.mesh.positions.length).toBeGreaterThan(0);
+    expect(built.diagnostics.filter((item) => item.severity === "error")).toEqual(
+      [],
+    );
+  }, 60_000);
+
   it("builds a plain tray without hole diagnostics", async () => {
     const built = await buildInsertSolid(binParams());
     expect(built.mesh.positions.length).toBeGreaterThan(0);

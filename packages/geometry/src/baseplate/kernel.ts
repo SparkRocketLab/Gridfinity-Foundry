@@ -4,6 +4,7 @@ import {
   clampPeanutExtraCount,
   normalizeBaseplateFeature,
   normalizeSpacers,
+  occupancyForSegment,
   peanutSlotsForSegment,
   peanutStripBatchSizes,
   peanutStripSizeMm,
@@ -65,6 +66,13 @@ function insertParamsForSegment(
   return {
     unitsX: segment.unitsX,
     unitsY: segment.unitsY,
+    occupiedCells: occupancyForSegment(
+      bin.occupiedCells,
+      segment.originCol,
+      segment.originRow,
+      segment.unitsX,
+      segment.unitsY,
+    ).occupiedCells,
     heightUnits: bin.heightUnits,
     profile: document.gridfinity,
     magnets: bin.magnets === true,
@@ -479,6 +487,17 @@ export function evaluateDocumentMeshes(
           : pocketsFromDocument(document, raw);
         const allTopLabels = topLabelsFromDocument(document, raw);
         for (const segment of plan.segments) {
+          if (
+            occupancyForSegment(
+              raw.occupiedCells,
+              segment.originCol,
+              segment.originRow,
+              segment.unitsX,
+              segment.unitsY,
+            ).empty
+          ) {
+            continue;
+          }
           const pockets = pocketsForInsertSegment(
             allPockets,
             segment,
@@ -745,6 +764,17 @@ async function appendOpenCascadeInserts(
     const useManifoldMeshCut = documentHasStlMeshTools(document);
 
     for (const segment of plan.segments) {
+      if (
+        occupancyForSegment(
+          raw.occupiedCells,
+          segment.originCol,
+          segment.originRow,
+          segment.unitsX,
+          segment.unitsY,
+        ).empty
+      ) {
+        continue;
+      }
       const pockets = pocketsForInsertSegment(
         allPockets,
         segment,

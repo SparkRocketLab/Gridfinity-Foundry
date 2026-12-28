@@ -13,6 +13,63 @@ import { buildInsertMesh, pocketsFromDocument } from "./buildInsertMesh.js";
 import { evaluateDocumentMeshes } from "../baseplate/kernel.js";
 
 describe("buildInsertMesh", () => {
+  it("omits the missing cell of an L-shaped bin", () => {
+    const mesh = buildInsertMesh({
+      unitsX: 2,
+      unitsY: 2,
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 1, row: 0 },
+        { col: 0, row: 1 },
+      ],
+      heightUnits: 6,
+      profile: DEFAULT_GRIDFINITY_PROFILE,
+      magnets: false,
+      tray: true,
+      wallThicknessMm: 1.2,
+      lipDesign: "default",
+      pockets: [],
+    });
+    const missing = { x: 62.75, y: 62.75 };
+    let nearMissingCup = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      if (z < 1 && Math.hypot(x - missing.x, y - missing.y) < 8) {
+        nearMissingCup += 1;
+      }
+    }
+    expect(nearMissingCup).toBe(0);
+    expect(mesh.positions.length).toBeGreaterThan(0);
+  });
+
+  it("skips a split tile that has no occupied cells", () => {
+    const doc = createEmptyDocument();
+    const bin = buildBinShellFeature({
+      id: "bin",
+      unitsX: 3,
+      unitsY: 1,
+      heightUnits: 3,
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 1, row: 0 },
+      ],
+      splitToBuildPlate: true,
+      buildPlateWidthMm: 90,
+      buildPlateDepthMm: 90,
+    });
+    const result = evaluateDocumentMeshes({
+      ...doc,
+      features: [bin],
+    });
+    expect(result.meshPreview.length).toBeGreaterThan(0);
+    expect(result.meshPreview.length).toBeLessThan(3);
+    for (const mesh of result.meshPreview) {
+      expect(mesh.positions.length).toBeGreaterThan(0);
+    }
+  });
+
   it("matches Gridfinity footprint and height", () => {
     const mesh = buildInsertMesh({
       unitsX: 2,

@@ -43,6 +43,12 @@ import {
   type FingerScoopSpec,
   type LabelLedgeSpec,
 } from "./openBinCavity.js";
+import {
+  binHasCell,
+  binInsetRing,
+  binIsFullRectangle,
+  binOuterRing,
+} from "./binOutline.js";
 import { ensureTopTextFont } from "./topTextFont.js";
 
 export type InsertSolidResult = {
@@ -222,7 +228,14 @@ function trayBody(params: InsertMeshParams, topZ: number): Shape3D {
   const lipSides = params.lipSides ?? ALL_LIP_SIDES;
   const corners = cornerRadiiForLipSides(lipSides, radius);
   let body: Shape3D;
-  if (hasAllLipSides(lipSides)) {
+  if (!binIsFullRectangle(params)) {
+    body = asSolid(
+      sketchFromRing(
+        binOuterRing(params, widthMm, depthMm, radius, lipSides),
+        baseZ,
+      ).extrude(Math.max(0.4, topZ - baseZ)),
+    );
+  } else if (hasAllLipSides(lipSides)) {
     body = asSolid(
       drawRoundedRectangle(widthMm, depthMm, radius)
         .translate(widthMm / 2, depthMm / 2)
@@ -254,6 +267,9 @@ function trayBody(params: InsertMeshParams, topZ: number): Shape3D {
   const rTop = GRIDFINITY.socketCornerRadiusMm;
   for (let col = 0; col < unitsX; col += 1) {
     for (let row = 0; row < unitsY; row += 1) {
+      if (!binHasCell(params, col, row)) {
+        continue;
+      }
       const c = cellCenterMm(col, row, profile);
       const cx = c.x - GRIDFINITY.binClearanceMm / 2;
       const cy = c.y - GRIDFINITY.binClearanceMm / 2;
@@ -299,6 +315,38 @@ function lipSection(
     8,
   ).map((p) => ({ x: p.x, y: p.y }));
   return sketchFromRing(outline, zMm);
+}
+
+function stackingLipFromRing(outer: Vec2[], lipBaseZ: number): Shape3D {
+  const overlap = GRIDFINITY.stackingLipOverlapMm;
+  const baseZ = lipBaseZ - overlap;
+  const peakZ = lipBaseZ + GRIDFINITY.stackingLipHeightMm;
+  const levels = stackingLipProfileLevelsMm();
+  const outerBottom = sketchFromRing(outer, baseZ);
+  const outerTop = sketchFromRing(outer, peakZ);
+  if (!("loftWith" in outerBottom) || typeof outerBottom.loftWith !== "function") {
+    throw new Error("OpenCascade sketch does not support loft");
+  }
+  const shell = asSolid(outerBottom.loftWith(outerTop as never, { ruled: true }));
+  const innerSketches = levels.map((level) => {
+    const inset = level.insetMm <= 1e-6 ? 0.05 : level.insetMm;
+    return sketchFromRing(
+      binInsetRing(outer, inset),
+      lipBaseZ + level.zMm - (level.zMm <= 0 ? overlap : 0),
+    );
+  });
+  const [innerFirst, ...innerRest] = innerSketches;
+  if (
+    !innerFirst ||
+    !("loftWith" in innerFirst) ||
+    typeof innerFirst.loftWith !== "function"
+  ) {
+    throw new Error("OpenCascade sketch does not support loft");
+  }
+  const inner = asSolid(
+    innerFirst.loftWith(innerRest as never, { ruled: true }),
+  );
+  return asSolid(shell.cut(inner));
 }
 
 function stackingLipSolid(
@@ -525,6 +573,9 @@ function cutMagnetAndScrewHoles(
   const tools: Array<{ shape: Shape3D; label: string }> = [];
   for (let col = 0; col < params.unitsX; col += 1) {
     for (let row = 0; row < params.unitsY; row += 1) {
+      if (!binHasCell(params, col, row)) {
+        continue;
+      }
       const c = cellCenterMm(col, row, params.profile);
       const cx = c.x - GRIDFINITY.binClearanceMm / 2;
       const cy = c.y - GRIDFINITY.binClearanceMm / 2;
@@ -839,7 +890,12 @@ export async function buildInsertSolid(
       }
       body = asSolid(
         body.fuse(
-          stackingLipSolid(widthMm, depthMm, radius, lipBaseZ, lipSideMask),
+          binIsFullRectangle(params)
+            ? stackingLipSolid(widthMm, depthMm, radius, lipBaseZ, lipSideMask)
+            : stackingLipFromRing(
+                binOuterRing(params, widthMm, depthMm, radius),
+                lipBaseZ,
+              ),
         ),
       );
       body = cutDisabledLipSides(

@@ -16,6 +16,12 @@ import {
   rectRingWithCornerRadii,
   roundedRectRing,
 } from "../baseplate/meshBuilder.js";
+import {
+  binCavityRing,
+  binHasCell,
+  binIsFullRectangle,
+} from "./binOutline.js";
+import { intersectRings } from "./polygonBoolean.js";
 import { cavityTopZForLip } from "./stackingLip.js";
 import type { InsertMeshParams, PocketRegion } from "./buildInsertMesh.js";
 import {
@@ -157,20 +163,31 @@ function compartmentRect(
 }
 
 function openBinMainPockets(
+  params: InsertMeshParams,
   stack: BinFloorStack,
   corners: CornerRadiiMm | undefined,
 ): PocketRegion[] {
   const depthMm = Math.max(0.4, stack.cavityTopZ - stack.floorMin);
   if (stack.compartmentsX <= 1 && stack.compartmentsY <= 1) {
+    const irregular = binCavityRing(
+      params,
+      stack.widthMm,
+      stack.depthMm,
+      stack.radius,
+      stack.wallThicknessMm,
+    );
     return [
       {
-        points: openBinCavityRing(
-          stack.widthMm,
-          stack.depthMm,
-          stack.radius,
-          stack.wallThicknessMm,
-          corners,
-        ),
+        points:
+          irregular.length >= 3
+            ? irregular
+            : openBinCavityRing(
+                stack.widthMm,
+                stack.depthMm,
+                stack.radius,
+                stack.wallThicknessMm,
+                corners,
+              ),
         depthMm,
         role: "pocket",
       },
@@ -209,15 +226,39 @@ function openBinMainPockets(
 
   const pockets: PocketRegion[] = [];
   const cornerR = Math.max(0.4, stack.radius - outerWall);
+  const cavity = binIsFullRectangle(params)
+    ? openBinCavityRing(
+        stack.widthMm,
+        stack.depthMm,
+        stack.radius,
+        stack.wallThicknessMm,
+        corners,
+      )
+    : binCavityRing(
+        params,
+        stack.widthMm,
+        stack.depthMm,
+        stack.radius,
+        stack.wallThicknessMm,
+      );
   for (let col = 0; col < stack.compartmentsX; col += 1) {
     for (let row = 0; row < stack.compartmentsY; row += 1) {
       const x0 = outerWall + col * (cellW + innerWall);
       const y0 = outerWall + row * (cellD + innerWall);
-      pockets.push({
-        points: compartmentRect(x0, y0, cellW, cellD, cornerR),
-        depthMm,
-        role: "pocket",
-      });
+      const rect = compartmentRect(x0, y0, cellW, cellD, cornerR);
+      const clipped = binIsFullRectangle(params)
+        ? [rect]
+        : intersectRings(rect, cavity);
+      for (const points of clipped) {
+        if (points.length < 3) {
+          continue;
+        }
+        pockets.push({
+          points,
+          depthMm,
+          role: "pocket",
+        });
+      }
     }
   }
   return pockets;
@@ -304,6 +345,9 @@ export function lightweightScoopSpecs(
 
   for (let col = 0; col < params.unitsX; col += 1) {
     for (let row = 0; row < params.unitsY; row += 1) {
+      if (!binHasCell(params, col, row)) {
+        continue;
+      }
       const c = cellCenterMm(col, row, params.profile);
       const cx = c.x - GRIDFINITY.binClearanceMm / 2;
       const cy = c.y - GRIDFINITY.binClearanceMm / 2;
@@ -380,7 +424,7 @@ export function pocketsWithOpenBinCavity(
   const corners = hasAllLipSides(lipSides)
     ? undefined
     : cornerRadiiForLipSides(lipSides, stack.radius);
-  return openBinMainPockets(stack, corners);
+  return openBinMainPockets(params, stack, corners);
 }
 
 export type LabelLedgeSpec = {
@@ -478,6 +522,85 @@ function labelStyleDepthMm(style: "tape12" | "printed"): number {
     : GRIDFINITY.labelTape12DepthMm;
 }
 
+type WallSpan = {
+  along0: number;
+  along1: number;
+  wallPos: number;
+};
+
+function cavityRingForParams(
+  params: InsertMeshParams,
+  stack: BinFloorStack,
+): Vec2[] {
+  if (binIsFullRectangle(params)) {
+    return openBinCavityRing(
+      stack.widthMm,
+      stack.depthMm,
+      stack.radius,
+      stack.wallThicknessMm,
+    );
+  }
+  return binCavityRing(
+    params,
+    stack.widthMm,
+    stack.depthMm,
+    stack.radius,
+    stack.wallThicknessMm,
+  );
+}
+
+/** Axis-aligned cavity edges that face `side`, merged into continuous spans. */
+function cavitySideSpans(ring: Vec2[], side: BinFrontSide): WallSpan[] {
+  const spans: WallSpan[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (side === "south" && Math.abs(dy) < 0.4 && dx > 1) {
+      spans.push({
+        along0: Math.min(a.x, b.x),
+        along1: Math.max(a.x, b.x),
+        wallPos: (a.y + b.y) / 2,
+      });
+    } else if (side === "north" && Math.abs(dy) < 0.4 && dx < -1) {
+      spans.push({
+        along0: Math.min(a.x, b.x),
+        along1: Math.max(a.x, b.x),
+        wallPos: (a.y + b.y) / 2,
+      });
+    } else if (side === "west" && Math.abs(dx) < 0.4 && dy < -1) {
+      spans.push({
+        along0: Math.min(a.y, b.y),
+        along1: Math.max(a.y, b.y),
+        wallPos: (a.x + b.x) / 2,
+      });
+    } else if (side === "east" && Math.abs(dx) < 0.4 && dy > 1) {
+      spans.push({
+        along0: Math.min(a.y, b.y),
+        along1: Math.max(a.y, b.y),
+        wallPos: (a.x + b.x) / 2,
+      });
+    }
+  }
+  spans.sort((a, b) => a.wallPos - b.wallPos || a.along0 - b.along0);
+  const merged: WallSpan[] = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (
+      last &&
+      Math.abs(last.wallPos - span.wallPos) < 0.6 &&
+      span.along0 <= last.along1 + 0.6
+    ) {
+      last.along0 = Math.min(last.along0, span.along0);
+      last.along1 = Math.max(last.along1, span.along1);
+      continue;
+    }
+    merged.push({ ...span });
+  }
+  return merged.filter((span) => span.along1 - span.along0 >= 4);
+}
+
 /**
  * Interior label ledges: one tab per compartment on `frontSide`.
  * Default along-wall length spans the full side; `labelLengthMm` > 0 centers a
@@ -507,6 +630,40 @@ export function labelLedgeSpecs(
       ? params.labelLengthMm
       : 0;
   const specs: LabelLedgeSpec[] = [];
+
+  if (!binIsFullRectangle(params)) {
+    const depth = Math.min(depthMm, 12);
+    for (const span of cavitySideSpans(cavityRingForParams(params, stack), side)) {
+      const alongSpan = span.along1 - span.along0;
+      const along =
+        customLength > 0
+          ? Math.min(Math.max(GRIDFINITY.labelLengthMinMm, customLength), alongSpan)
+          : alongSpan;
+      if (along < 4) {
+        continue;
+      }
+      const mid = (span.along0 + span.along1) / 2;
+      const along0 = customLength > 0 ? mid - along / 2 : span.along0;
+      const along1 = customLength > 0 ? mid + along / 2 : span.along1;
+      const wallPos = span.wallPos;
+      const tipPos =
+        side === "south" || side === "west" ? wallPos + depth : wallPos - depth;
+      const zFlatBottom = zTop - thickness;
+      const ledge: LabelLedgeSpec = {
+        side,
+        style,
+        along0,
+        along1,
+        wallPos,
+        tipPos,
+        zTop,
+        zFlatBottom,
+        zWedgeBottom: zFlatBottom - depth,
+      };
+      specs.push(ledge);
+    }
+    return specs;
+  }
 
   for (const cell of compartmentBounds(stack)) {
     const spanX = cell.x1 - cell.x0;
@@ -639,6 +796,26 @@ export function fingerScoopSpecs(
     params.fingerScoopRadiusMm ?? GRIDFINITY.fingerScoopRadiusMm,
   );
   const specs: FingerScoopSpec[] = [];
+
+  if (!binIsFullRectangle(params)) {
+    for (const span of cavitySideSpans(cavityRingForParams(params, stack), side)) {
+      const alongSpan = span.along1 - span.along0;
+      const maxR = Math.min(requestedR, cavityHeight * 0.55, alongSpan * 0.45);
+      if (maxR < GRIDFINITY.fingerScoopRadiusMinMm - 1e-6) {
+        continue;
+      }
+      specs.push({
+        side,
+        along0: span.along0,
+        along1: span.along1,
+        wallPos: span.wallPos,
+        intoSign: side === "south" || side === "west" ? 1 : -1,
+        floorZ,
+        radiusMm: Math.max(GRIDFINITY.fingerScoopRadiusMinMm, maxR),
+      });
+    }
+    return specs;
+  }
 
   for (const cell of compartmentBounds(stack)) {
     const spanX = cell.x1 - cell.x0;
