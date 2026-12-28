@@ -35,6 +35,8 @@ import {
   setAllToolsPocketDepthCommand,
   binShellFeature,
   configureStandaloneBinCommand,
+  removeBinCellCommand,
+  restoreBinCellCommand,
 } from "./index.js";
 
 describe("DocumentSession", () => {
@@ -1008,6 +1010,46 @@ describe("standalone bin commands", () => {
     expect(binShellFeature(session.Document)!.unitsX).toBe(4);
     session.undo();
     expect(binShellFeature(session.Document)!.unitsX).toBe(2);
+  });
+
+  it("removes and restores bin cells without changing the bounding grid", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    session.dispatch(removeBinCellCommand(1, 1));
+    expect(binShellFeature(session.Document)).toMatchObject({
+      unitsX: 2,
+      unitsY: 2,
+      occupiedCells: [
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+        { col: 1, row: 0 },
+      ],
+    });
+    session.dispatch(removeBinCellCommand(0, 0));
+    expect(binShellFeature(session.Document)?.occupiedCells).toHaveLength(3);
+    session.dispatch(restoreBinCellCommand(1, 1));
+    expect(binShellFeature(session.Document)?.occupiedCells).toBeUndefined();
+  });
+
+  it("keeps occupancy connected when the bin is resized", () => {
+    const session = sessionWithBin({
+      id: "a",
+      unitsX: 2,
+      unitsY: 2,
+      heightUnits: 6,
+    });
+    session.dispatch(removeBinCellCommand(1, 1));
+    session.dispatch(configureStandaloneBinCommand({ unitsX: 3 }));
+    const grown = binShellFeature(session.Document);
+    expect(grown?.unitsX).toBe(3);
+    expect(grown?.occupiedCells?.some((cell) => cell.col === 2)).toBe(true);
+    expect(
+      grown?.occupiedCells?.some((cell) => cell.col === 1 && cell.row === 1),
+    ).toBe(false);
   });
 
   it("does not coalesce a size edit into a previous magnet toggle", () => {

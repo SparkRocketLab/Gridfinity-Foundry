@@ -218,6 +218,8 @@ export {
   binShellFeature,
   configureBinShellCommand,
   configureStandaloneBinCommand,
+  removeBinCellCommand,
+  restoreBinCellCommand,
 } from "./binCommands.js";
 export type {
   ConfigureBinShellOptions,

@@ -17,6 +17,9 @@ import {
   clampUnitCount,
   clampWallThicknessMm,
   floorThicknessForBinStyle,
+  occupancyAfterResize,
+  removeOccupancyCell,
+  restoreOccupancyCell,
 } from "@gridfinity-studio/gridfinity";
 import { commandPatchSlot, type Command } from "./command.js";
 
@@ -24,6 +27,7 @@ export type ConfigureBinShellOptions = {
   id?: string;
   unitsX?: number;
   unitsY?: number;
+  occupiedCells?: Array<{ col: number; row: number }> | null;
   heightUnits?: number;
   wallThicknessMm?: number;
   interiorWallThicknessMm?: number;
@@ -58,6 +62,7 @@ export type ConfigureBinShellOptions = {
 export type ConfigureStandaloneBinOptions = {
   unitsX?: number;
   unitsY?: number;
+  occupiedCells?: Array<{ col: number; row: number }> | null;
   heightUnits?: number;
   wallThicknessMm?: number;
   interiorWallThicknessMm?: number;
@@ -113,10 +118,25 @@ export function configureBinShellCommand(
       const unitsY = clampUnitCount(
         options.unitsY ?? existingBin?.unitsY ?? 1,
       );
+      const occupiedCells =
+        options.occupiedCells === null
+          ? undefined
+          : options.occupiedCells !== undefined
+            ? options.occupiedCells
+            : existingBin
+              ? occupancyAfterResize(
+                  existingBin.unitsX,
+                  existingBin.unitsY,
+                  unitsX,
+                  unitsY,
+                  existingBin.occupiedCells,
+                )
+              : undefined;
       const feature = buildBinShellFeature({
         id: options.id ?? existingBin?.id ?? "insert-bin",
         unitsX,
         unitsY,
+        occupiedCells,
         heightUnits: clampInsertHeightUnits(
           options.heightUnits ?? existingBin?.heightUnits ?? 6,
           20,
@@ -225,6 +245,7 @@ export function configureStandaloneBinCommand(
         id: existing.id,
         unitsX,
         unitsY,
+        occupiedCells: options.occupiedCells,
         heightUnits,
         wallThicknessMm,
         interiorWallThicknessMm,
@@ -252,6 +273,62 @@ export function configureStandaloneBinCommand(
           options.fingerScoopOffsetMm ?? existing.fingerScoopOffsetMm ?? 0,
         fingerScoopRadiusMm:
           options.fingerScoopRadiusMm ?? existing.fingerScoopRadiusMm,
+      }).apply(doc);
+    },
+  };
+}
+
+export function removeBinCellCommand(col: number, row: number): Command {
+  return {
+    id: `remove-bin-cell-${col}-${row}`,
+    type: "RemoveBinCell",
+    label: "Remove bin cell",
+    apply: (doc) => {
+      const bin = binShellFeature(doc);
+      if (!bin) {
+        return doc;
+      }
+      const next = removeOccupancyCell(
+        bin.unitsX,
+        bin.unitsY,
+        bin.occupiedCells,
+        col,
+        row,
+      );
+      if (!next) {
+        return doc;
+      }
+      return configureBinShellCommand({
+        id: bin.id,
+        occupiedCells: next,
+      }).apply(doc);
+    },
+  };
+}
+
+export function restoreBinCellCommand(col: number, row: number): Command {
+  return {
+    id: `restore-bin-cell-${col}-${row}`,
+    type: "RestoreBinCell",
+    label: "Restore bin cell",
+    apply: (doc) => {
+      const bin = binShellFeature(doc);
+      if (!bin) {
+        return doc;
+      }
+      const next = restoreOccupancyCell(
+        bin.unitsX,
+        bin.unitsY,
+        bin.occupiedCells,
+        col,
+        row,
+      );
+      if (next === null) {
+        return doc;
+      }
+      return configureBinShellCommand({
+        id: bin.id,
+        occupiedCells: next ?? null,
       }).apply(doc);
     },
   };
