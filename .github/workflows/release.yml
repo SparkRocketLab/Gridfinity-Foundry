@@ -77,7 +77,7 @@ jobs:
         with:
           bundle: gridfinity-foundry.flatpak
           manifest-path: flatpak/com.sparkrocketlab.GridfinityFoundry.yml
-          cache-key: flatpak-0.2.0-npm
+          cache-key: flatpak-0.3.0-npm
           arch: x86_64
           artifact-name: gridfinity-foundry-flatpak
 

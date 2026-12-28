@@ -59,7 +59,8 @@ describe("parseReleaseNotes", () => {
     const headings = blocks
       .filter((block) => block.kind === "heading")
       .map((block) => inlineText(block.text));
-    expect(headings[0]).toBe("0.2.0");
+    expect(headings[0]).toBe("0.3.0");
+    expect(headings).toContain("0.2.0");
     expect(headings).toContain("0.1.0");
     expect(headings).toEqual(
       expect.arrayContaining([
@@ -67,6 +68,9 @@ describe("parseReleaseNotes", () => {
         "Baseplates",
         "Photo cutouts",
         "3D cutouts",
+        "SolidCraft",
+        "Preferences",
+        "Agents",
         "Labels",
         "Library",
         "Installers",

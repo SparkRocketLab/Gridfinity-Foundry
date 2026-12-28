@@ -4,7 +4,7 @@ description: The Gridfinity Foundry manual. Install the app, then make bins, bas
 order: 0
 ---
 
-Gridfinity Foundry designs bins, baseplates, fitted inserts, and labels on your computer. This manual follows the controls in version 0.2.0. A list of what the app makes, without the steps, is on the [features page](https://sparkrocketlab.com/software/gridfinity-foundry/features/).
+Gridfinity Foundry designs bins, baseplates, fitted inserts, and labels on your computer. This manual follows the controls in version 0.3.0. A list of what the app makes, without the steps, is on the [features page](https://sparkrocketlab.com/software/gridfinity-foundry/features/).
 
 - [Getting started](getting-started.md). Install the app, open the home screen, and save a design.
 - [Bins](bins.md). Size, magnets, labels, scoops, dividers, and the stacking lip.
